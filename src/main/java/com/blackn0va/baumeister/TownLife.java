@@ -14,6 +14,7 @@ import com.blackn0va.baumeister.town.Route;
 import com.blackn0va.baumeister.town.SafeGround;
 import com.blackn0va.baumeister.town.TalkBudget;
 import com.blackn0va.baumeister.town.TickCost;
+import com.blackn0va.baumeister.town.TickReport;
 import com.blackn0va.baumeister.town.TownLines;
 import com.blackn0va.baumeister.town.TownSettings;
 import com.blackn0va.baumeister.town.TownTalk;
@@ -142,6 +143,7 @@ final class TownLife implements Listener {
     private final List<Resident> residents = new ArrayList<>();
     private final HostWatch host = new HostWatch();
     private final TickCost cost = new TickCost();
+    private final TickReport report = new TickReport();
     private final Map<String, Long> meetings = new HashMap<>();
     /** Wann ein Spieler einen Bewohner zuletzt angesprochen hat (Abklingzeit, nur im Speicher). */
     private final Map<String, Long> addressed = new HashMap<>();
@@ -1189,15 +1191,36 @@ final class TownLife implements Listener {
             // Immer gemessen, auch ausgeschaltet: Das ist die Nulllinie der Messtabelle (AK-25).
             long took = System.nanoTime() - t0;
             cost.add(took);
-            if (took > worstNanos) {
+            boolean hourWorst = report.add(took);
+            if (took > worstNanos || hourWorst) {
                 // Für die Frage „woher kommen einzelne 36-ms-Ticks auf Paper?“: was in genau diesem Tick geschah.
-                worstNanos = took;
-                worstCause = "bewohner=" + residents.size() + " erschienen=" + tickSpawns + " teleports="
+                String cause = "bewohner=" + residents.size() + " erschienen=" + tickSpawns + " teleports="
                         + tickTeleports + " wegsuchen=" + tickSearches;
+                if (took > worstNanos) {
+                    worstNanos = took;
+                    worstCause = cause;
+                }
+                if (hourWorst) {
+                    report.cause(cause);
+                }
             }
+            reportCost(System.currentTimeMillis());
             tickSpawns = 0;
             tickTeleports = 0;
             tickSearches = 0;
+        }
+    }
+
+    /**
+     * Stündlich den Takt ins Log (TickReport), nur wenn das Stadtleben an ist – ausgeschaltet misst tick() zwar die
+     * Nulllinie weiter, aber eine Zeile je Stunde über nichts wäre Rauschen.
+     */
+    void reportCost(long nowMillis) {
+        if (report.due(nowMillis)) {
+            String line = report.line(nowMillis, cost.millis(), cost.size(), residents.size());
+            if (settings.enabled()) {
+                LOG.info(line);
+            }
         }
     }
 

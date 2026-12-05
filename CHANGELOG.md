@@ -50,6 +50,8 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 - Ist die Baumeister-App länger aus, erinnert das Log seltener daran: erste Stunde alle 15 Minuten, bis zu einem Tag
   stündlich, danach alle 6 Stunden. Vorher blieb es bei 15 Minuten – auf dem Testserver waren nach 10 Tagen ohne App
   fast 3000 von 3362 Logzeilen dieselbe Meldung.
+- Bei eingeschaltetem Stadtleben steht einmal pro Stunde der Takt im Log (`stadtleben | takt |`: Mittel und p99 der
+  letzten Minute, teuerster Tick der Stunde samt Ursache). Vorher zeigte ihn nur `/bm stadtleben status`.
 
 ### Behoben
 - Spielernamen in Chatzeilen gingen unverändert an die KI; sie werden jetzt durch das Pseudonym ersetzt.

@@ -769,4 +769,46 @@ class TownLifeTest {
         // Der Satz kommt im selben runTask wie budget.end – kurz warten, bis der Zähler steht.
         Thread.sleep(50);
     }
+
+    /**
+     * Stündliche Taktzeile (TickReport): an → genau eine Zeile je Stunde, aus → keine. Vorher stand der Takt nur in
+     * /bm stadtleben status, auf dev01 sah ihn niemand.
+     */
+    @Test
+    void costIsLoggedHourlyOnlyWhileOn() {
+        List<String> lines = new CopyOnWriteArrayList<>();
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger("Baumeister");
+        java.util.logging.Handler h = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord r) {
+                if (r.getMessage() != null && r.getMessage().startsWith("stadtleben | takt |")) {
+                    lines.add(r.getMessage());
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        log.addHandler(h);
+        try {
+            Town t = new Town(3);
+            t.life.configure(on(), null);
+            t.life.reportCost(1_000);
+            t.life.reportCost(1_000 + com.blackn0va.baumeister.town.TickReport.EVERY_MILLIS - 1);
+            assertEquals(0, lines.size(), "vor Ablauf der Stunde nichts");
+            t.life.reportCost(1_000 + com.blackn0va.baumeister.town.TickReport.EVERY_MILLIS);
+            assertEquals(1, lines.size());
+            assertTrue(lines.getFirst().contains("bewohner=") && lines.getFirst().contains("p99_ms="), lines.getFirst());
+            t.life.configure(TownSettings.defaults(), null);
+            t.life.reportCost(1_000 + 2 * com.blackn0va.baumeister.town.TickReport.EVERY_MILLIS);
+            assertEquals(1, lines.size(), "ausgeschaltet keine Zeile");
+        } finally {
+            log.removeHandler(h);
+        }
+    }
 }
