@@ -52,6 +52,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   fast 3000 von 3362 Logzeilen dieselbe Meldung.
 - Bei eingeschaltetem Stadtleben steht einmal pro Stunde der Takt im Log (`stadtleben | takt |`: Mittel und p99 der
   letzten Minute, teuerster Tick der Stunde samt Ursache). Vorher zeigte ihn nur `/bm stadtleben status`.
+- Relay: Ist keine App verbunden, steht das einmal im Log und danach einmal pro Stunde als Summe. Vorher 20 Zeilen
+  plus Summe je Minute – auf dem Testserver 306 195 gleiche Zeilen in 10 Tagen, 99 % des Relay-Journals.
+  Abweisungen von außen bleiben bei 20 Zeilen je Minute.
 
 ### Behoben
 - Spielernamen in Chatzeilen gingen unverändert an die KI; sie werden jetzt durch das Pseudonym ersetzt.

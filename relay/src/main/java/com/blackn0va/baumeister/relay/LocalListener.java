@@ -133,7 +133,7 @@ final class LocalListener {
             }
             if (!relay.hub().hasApp()) {
                 Io.reset(s);
-                relay.throttle().reject("lokal_ohne_app", "relay | lokal_ohne_app | aktion=rst");
+                relay.throttle().state("lokal_ohne_app", "relay | lokal_ohne_app | aktion=rst");
                 continue;
             }
             if (active.incrementAndGet() > relay.limits().maxLocal()) {
