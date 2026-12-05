@@ -47,6 +47,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   Umweg); Teleport nur noch als letzter Ausweg und nie, wenn ein Spieler hinsieht. Wasser, Lava und hohe Kanten
   meiden sie. Gemessen mit 12 Bewohnern im Parcours (Spigot 1.21.11, 10 min): Teleports je Bewohner-Stunde 18,8 → 0.
 - Bewohner-Chat vorher grün „[Lotte, Bäckerin] …“, jetzt im Spielerformat.
+- Ist die Baumeister-App länger aus, erinnert das Log seltener daran: erste Stunde alle 15 Minuten, bis zu einem Tag
+  stündlich, danach alle 6 Stunden. Vorher blieb es bei 15 Minuten – auf dem Testserver waren nach 10 Tagen ohne App
+  fast 3000 von 3362 Logzeilen dieselbe Meldung.
 
 ### Behoben
 - Spielernamen in Chatzeilen gingen unverändert an die KI; sie werden jetzt durch das Pseudonym ersetzt.

@@ -3,8 +3,8 @@ package com.blackn0va.baumeister;
 import java.util.function.LongSupplier;
 
 /**
- * Wann ein Ausfall des Hosts ins Log gehört: beim ersten Fehler, danach nur alle 15 Minuten als Erinnerung, und einmal,
- * wenn er wieder antwortet.
+ * Wann ein Ausfall des Hosts ins Log gehört: beim ersten Fehler, danach als Erinnerung (erst alle 15 Minuten, bei langen
+ * Ausfällen seltener, siehe remindAfter), und einmal, wenn er wieder antwortet.
  *
  * Vorfall dev01 2026-11-04 19:26–20:19: Die App lief nicht, Begleiter-Abholung und GUI-Bericht schrieben je eine Zeile
  * pro Minute – 106 gleiche Zeilen „host_nicht_erreichbar“ in 53 Minuten, dazwischen gingen die echten Meldungen unter.
@@ -17,7 +17,24 @@ import java.util.function.LongSupplier;
 final class OutageLog {
 
     static final long REMIND_NANOS = 15L * 60 * 1_000_000_000L;
+    private static final long HOUR_NANOS = 60L * 60 * 1_000_000_000L;
     static final int UP = -1;
+
+    /**
+     * Abstand der Erinnerung nach Dauer des Ausfalls: erste Stunde 15 min, bis zu einem Tag stündlich, danach 6 h.
+     * Vorher immer 15 min – gemessen auf dev01 (KI-Host vom 2026-11-25 an aus): je Dienst ~1000 gleiche Zeilen in
+     * 10 Tagen, drei Dienste zusammen 2978 von 3362 Logzeilen. Jetzt ~60 je Dienst. Wer das auf feste 15 min
+     * zurückdreht, schreibt bei einem Ausfall über Tage wieder das Log voll (OutageLogTest.longOutagesRemindLessOften).
+     */
+    static long remindAfter(long downNanos) {
+        if (downNanos < HOUR_NANOS) {
+            return REMIND_NANOS;
+        }
+        if (downNanos < 24 * HOUR_NANOS) {
+            return HOUR_NANOS;
+        }
+        return 6 * HOUR_NANOS;
+    }
 
     private final LongSupplier clock;
     private boolean down;
@@ -37,7 +54,7 @@ final class OutageLog {
             lastLog = now;
             return 0;
         }
-        if (now - lastLog >= REMIND_NANOS) {
+        if (now - lastLog >= remindAfter(now - downSince)) {
             lastLog = now;
             return (now - downSince) / 60_000_000_000L;
         }
