@@ -103,6 +103,9 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             // Stadtleben (2026-11-21, Vertrag v008): status für jeden mit baumeister.bauen, an/aus/messung nur Admins
             // (geprüft in townLife).
             new Sub("stadtleben", false, List.of()),
+            // Rechenknoten (2026-12-06, Vertrag v014): Liste und „anmelden“ für jeden mit baumeister.bauen,
+            // freigeben/entziehen prüft NodeAdmin (baumeister.knoten).
+            new Sub("knoten", false, List.of("nodes")),
             // Modulverzeichnis (2026-11-22, Vertrag v012): Anzeige wie die Karte für Bauende und Reisende; Schalten
             // prüft ModuleSwitch selbst (baumeister.admin, fail-closed).
             new Sub("module", false, false, true, List.of("modul", "modules")),
@@ -380,6 +383,13 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             case "ort" -> place(sender, label, args);
             case "begleiter", "companion" -> companion(sender, args);
             case "stadtleben" -> townLife(sender, args, plugin == null ? null : plugin.town());
+            case "knoten", "nodes" -> {
+                if (plugin.nodes() == null) {
+                    Texts.info(sender, "Die Knotenverwaltung ist noch nicht geladen.");
+                } else {
+                    plugin.nodes().command(sender, args);
+                }
+            }
             case "module", "modul", "modules" -> {
                 if (plugin.modules() == null) {
                     Texts.info(sender, "Das Modulverzeichnis ist noch nicht geladen.");
@@ -592,6 +602,10 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
                             + "(nur mit stadtleben.weltänderung) · stadtleben feld bauen <name> an|aus – Baufeld, in "
                             + "dem Bewohner kleine Dinge bauen (nur mit stadtleben.bauen.an) · stadtleben feld rückgängig <name> – letzten "
                             + "Bau der Bewohner dort zurücknehmen" : ""));
+            out.add(bm + " knoten – wer mitrechnet · knoten anmelden <fingerabdruck> – deine Grafikkarte über die "
+                    + "Baumeister-App anbieten (bekommt nur Baupläne von Spielern ohne Admin-Recht)"
+                    + (has.test(NodeAdmin.PERMISSION) ? " · knoten freigeben <spieler> [fingerabdruck] · knoten "
+                            + "entziehen <name>" : ""));
         }
         if (has.test(TRAVEL)) {
             out.add(bm + " karte – Minikarte in die Hand; Linksklick zoomt hinein, Rechtsklick hinaus "
@@ -1452,6 +1466,9 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             case "begleiter" -> args.length == 2 ? COMPANION_VERBS
                     : args.length == 3 && args[1].equalsIgnoreCase("abenteuer") ? ADVENTURE_VERBS : List.of();
             case "bauteil" -> args.length == 3 ? DIRECTIONS : List.of();
+            case "knoten" -> args.length == 2 ? (admin
+                    ? List.of("liste", "anmelden", "freigeben", "entziehen") : List.of("liste", "anmelden"))
+                    : List.of();
             case "spawn" -> args.length == 2 ? players : List.of();
             case "bauenbei" -> args.length == 2 ? worlds : args.length == 6 ? DIRECTIONS : List.of();
             case "einrichten", "setup" -> args.length == 2 ? List.of("spawn") : List.of();

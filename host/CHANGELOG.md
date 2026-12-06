@@ -4,6 +4,13 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+### Neu
+- Rechenknoten: Einstellung „Meine Grafikkarte diesem Server zur Verfügung stellen“ (Fernverbindung). Dann zählt auch
+  integrierte Grafik, das hallo meldet gemessene Token/s und das Gerät, und über die Verbindung gehen nur
+  `POST /v1/chat/completions`, `GET /v1/models` und `GET /health` an den eigenen Server – alles andere beantwortet die
+  App selbst mit 403 (kein Mithören über Mikrofon-Pfade). „Befehl kopieren“ legt `/bm knoten anmelden <fingerabdruck>`
+  in die Zwischenablage.
+
 ## [0.2.0] – 2026-11-22
 
 ### Neu

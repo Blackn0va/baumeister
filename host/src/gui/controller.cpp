@@ -13,7 +13,9 @@
 #include "voice/tones.hpp"
 #include "win/secret_store.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <ctime>
 #include <cstdio>
 #include <exception>
@@ -233,7 +235,7 @@ void Controller::ensure_model() {
         // lagerte dann aus.
         std::uint64_t vram = 0;
         for (const llm::GpuDevice& g : llm::LlamaEngine::gpu_devices()) {
-            if ((cfg.allow_integrated || !g.integrated) && g.memory_total > vram) {
+            if ((cfg.allow_integrated || cfg.share_gpu || !g.integrated) && g.memory_total > vram) {
                 vram = g.memory_total;
             }
         }
@@ -268,20 +270,23 @@ std::pair<std::string, bool> Controller::prepare_backend() {
             console(ConsoleKind::Info, line);
         }
     }
+    // Rechenknoten (grafik_teilen): integrierte Grafik zählt mit – ein Laptop mit Intel- oder AMD-Grafik soll beitragen
+    // können. Für die eigene Nutzung bleibt sie ohne Häkchen aus (neben Minecraft zu langsam, gemessen 5,5 Token/s).
+    const bool integrated = cfg.allow_integrated || cfg.share_gpu;
     if (cfg.compute == "vulkan" || cuda == nullptr) {
-        return {"Vulkan", cfg.allow_integrated};
+        return {"Vulkan", integrated};
     }
     const components::Status st = store.status(*cuda);
     if (st.state != components::State::Installed || !st.terms_accepted) {
         if (cfg.compute == "cuda") {
             console(ConsoleKind::Warn, "Rechenweg CUDA gewählt, aber nicht installiert – es rechnet Vulkan.");
         }
-        return {"Vulkan", cfg.allow_integrated};
+        return {"Vulkan", integrated};
     }
     std::string error;
     if (!accel::Runtime::get().load_component(*cuda, store.dir(*cuda), error)) {
         console(ConsoleKind::Warn, (error.empty() ? std::string("CUDA nicht ladbar") : error) + " – es rechnet Vulkan.");
-        return {"Vulkan", cfg.allow_integrated};
+        return {"Vulkan", integrated};
     }
     return {"CUDA", false};
 }
@@ -1159,6 +1164,21 @@ bool Controller::start_relay() {
     lc.server_pins = cfg.relay_pins;
     lc.local_port = cfg.server_port;
     lc.app_name = app_id();
+    lc.compute_only = cfg.share_gpu;
+    // Für das hallo (v014): zuletzt gemessenes Tempo und Gerät. Vor dem ersten Auftrag 0 – dann misst das Relay selbst.
+    lc.capability = [this]() -> std::pair<int, std::string> {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const int leistung = static_cast<int>(std::lround(std::max(0.0, snap_.last_tps) * 10.0));
+        std::string device = snap_.device;
+        if (!device.empty() && !snap_.backend.empty()) {
+            device += " (" + snap_.backend + ")";
+        }
+        return {leistung, device};
+    };
+    if (cfg.share_gpu) {
+        console(ConsoleKind::Info, "Rechenknoten: Der Server bekommt nur Rechenaufträge (Baupläne) – kein Mikrofon, "
+                                   "keine Stimme, keine Stadt. Auf dem Server: /bm knoten anmelden <dein Fingerabdruck>.");
+    }
     if (lc.server_pins.empty()) {
         // Kein Fehler, aber auch keine Verbindung: Ohne Pin vertraut die App keinem Server (fail-closed).
         console(ConsoleKind::Info, "Fernverbindung aus: noch kein Fingerabdruck des Servers eingetragen (Einstellungen "

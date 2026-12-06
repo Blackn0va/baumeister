@@ -78,6 +78,8 @@ final class LocalExchange implements Runnable {
     private volatile Session session;
     private volatile long id;
     private volatile long writingSince;
+    /** Darf an Rechenknoten (LocalRequest.openToNodes); vor dem Einreihen gesetzt. */
+    private volatile boolean openToNodes;
 
     /** Nur der eigene Thread: */
     private BufferedInputStream in;
@@ -89,6 +91,7 @@ final class LocalExchange implements Runnable {
     private int status;
     private long bytesIn;
     private long bytesOut;
+    private long assignedAt;
 
     LocalExchange(Relay relay, Socket socket, Runnable onEnd) {
         this.relay = relay;
@@ -255,6 +258,7 @@ final class LocalExchange implements Runnable {
         } finally {
             headerDeadline.cancel(false);
         }
+        openToNodes = req.openToNodes();
         if (!hub.enqueue(this)) {
             return "warteschlange_voll";
         }
@@ -266,7 +270,21 @@ final class LocalExchange implements Runnable {
         if (failed != null) {
             return failed;
         }
-        return receive(s);
+        String result = receive(s);
+        if (result.equals("ok") && status == 200 && req.target().equals(LocalRequest.CHAT_PATH)) {
+            // Nur fertige Chat-Antworten messen: /health oder ein Long-Poll sagt nichts über die Rechenleistung.
+            hub.measured(s, bytesOut, System.nanoTime() - assignedAt);
+        }
+        return result;
+    }
+
+    boolean openToNodes() {
+        return openToNodes;
+    }
+
+    /** Zeitpunkt der Annahme (System.nanoTime) – der Hub hält eine Anfrage für eine schnellere App nur kurz zurück. */
+    long started() {
+        return started;
     }
 
     /** Wartet auf eine App. null: Frist (30 s), Plugin hat aufgelegt oder Austausch beendet. */
@@ -295,6 +313,7 @@ final class LocalExchange implements Runnable {
             if (e instanceof Assigned a) {
                 slotHeld = true;
                 session = a.session();
+                assignedAt = System.nanoTime();
                 if (giveUp) {
                     return null;
                 }

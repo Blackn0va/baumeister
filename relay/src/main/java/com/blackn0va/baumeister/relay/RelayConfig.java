@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
  * Threads: unveränderlich. Fehler: ConfigException.
  */
 record RelayConfig(Path file, InetSocketAddress local, InetSocketAddress external, Path keystore, Path password,
-        Path status, Map<String, String> pins) {
+        Path status, Map<String, String> pins, Map<String, String> nodes, Path nodeFile) {
 
     static final Path DEFAULT_FILE = Path.of("/etc/baumeister-relay/relay.properties");
     static final String LOCAL_ADDRESS = "lokal.adresse";
@@ -46,6 +46,13 @@ record RelayConfig(Path file, InetSocketAddress local, InetSocketAddress externa
     static final String PASSWORD = "schlüssel.passwort";
     static final String STATUS = "status.datei";
     static final String PIN_PREFIX = "erlaubt.";
+    /**
+     * Rechenknoten (Vertrag v014, AK-46): Pins von Mitspielern. Sie bekommen nur, was das Plugin ausdrücklich freigibt
+     * (Hub, LocalRequest.openToNodes) – nie Sprache, Vera, Admin-Bauten. erlaubt.* sieht weiter alles.
+     */
+    static final String NODE_PREFIX = "knoten.";
+    /** Zweite, vom Plugin beschreibbare Datei mit knoten.*-Zeilen; fehlt der Schlüssel, gibt es nur die hier. */
+    static final String NODE_FILE = "knoten.datei";
 
     private static final int MAX_FILE = 64 * 1024;
     private static final Pattern IPV4 = Pattern.compile("(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
@@ -56,37 +63,50 @@ record RelayConfig(Path file, InetSocketAddress local, InetSocketAddress externa
 
     RelayConfig {
         pins = Collections.unmodifiableMap(new LinkedHashMap<>(pins));
+        nodes = Collections.unmodifiableMap(new LinkedHashMap<>(nodes));
+    }
+
+    /** Ohne Rechenknoten (Tests und Aufrufer aus der Zeit vor v014). */
+    RelayConfig(Path file, InetSocketAddress local, InetSocketAddress external, Path keystore, Path password,
+            Path status, Map<String, String> pins) {
+        this(file, local, external, keystore, password, status, pins, Map.of(), null);
     }
 
     /** env: Umgebung des Prozesses (für $CREDENTIALS_DIRECTORY). */
     static RelayConfig load(Path file, Map<String, String> env) throws ConfigException {
         Map<String, String> values = read(file);
         Map<String, String> pins = new LinkedHashMap<>();
+        Map<String, String> nodes = new LinkedHashMap<>();
         Map<String, String> seen = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : values.entrySet()) {
             String key = e.getKey();
             if (key.startsWith(PIN_PREFIX)) {
-                String name = key.substring(PIN_PREFIX.length());
-                if (!Pins.NAME.matcher(name).matches()) {
-                    throw new ConfigException("Name „" + name + "“ in " + key + " ungültig: erlaubt sind 1–32 Zeichen "
-                            + "aus a–z, 0–9 und „-“.");
-                }
-                if (!Pins.PIN.matcher(e.getValue()).matches()) {
-                    throw new ConfigException(key + ": Pin muss „sha256:“ plus 64 kleine Hex-Zeichen sein.");
-                }
-                String other = seen.putIfAbsent(e.getValue(), name);
-                if (other != null) {
-                    throw new ConfigException("Pin von „" + name + "“ steht schon bei „" + other
-                            + "“ – je Zertifikat genau ein Name (er steht in X-Baumeister-App).");
-                }
-                pins.put(name, e.getValue());
+                pinEntry(key, PIN_PREFIX, e.getValue(), seen, pins);
+            } else if (key.startsWith(NODE_PREFIX) && !key.equals(NODE_FILE)) {
+                pinEntry(key, NODE_PREFIX, e.getValue(), seen, nodes);
             } else if (!key.equals(LOCAL_ADDRESS) && !key.equals(LOCAL_PORT) && !key.equals(EXTERNAL_ADDRESS)
                     && !key.equals(EXTERNAL_PORT) && !key.equals(KEYSTORE) && !key.equals(PASSWORD)
-                    && !key.equals(STATUS)) {
+                    && !key.equals(STATUS) && !key.equals(NODE_FILE)) {
                 throw new ConfigException("Unbekannter Schlüssel „" + key + "“ in " + file
                         + " (Tippfehler? Bekannt: " + String.join(", ", LOCAL_ADDRESS, LOCAL_PORT, EXTERNAL_ADDRESS,
-                        EXTERNAL_PORT, KEYSTORE, PASSWORD, STATUS) + ", " + PIN_PREFIX + "<name>).");
+                        EXTERNAL_PORT, KEYSTORE, PASSWORD, STATUS, NODE_FILE) + ", " + PIN_PREFIX + "<name>, "
+                        + NODE_PREFIX + "<name>).");
             }
+        }
+        // Ein Name gehört genau einer Klasse: X-Baumeister-App trägt nur den Namen, und die Plugin-Bindung von
+        // Gesprochenem (fernverbindung.apps.<name>) darf nie an einen Knoten gleichen Namens fallen.
+        for (String name : nodes.keySet()) {
+            if (pins.containsKey(name)) {
+                throw new ConfigException("„" + name + "“ steht als " + PIN_PREFIX + name + " und als " + NODE_PREFIX
+                        + name + " – je Name genau eine Klasse.");
+            }
+        }
+        Path nodeFile = null;
+        if (values.containsKey(NODE_FILE)) {
+            if (!absolute(values.get(NODE_FILE))) {
+                throw new ConfigException(NODE_FILE + " muss ein absoluter Pfad sein.");
+            }
+            nodeFile = path(values.get(NODE_FILE), NODE_FILE);
         }
         InetAddress localAddress = address(values.getOrDefault(LOCAL_ADDRESS, "127.0.0.1"), LOCAL_ADDRESS);
         if (!localAddress.isLoopbackAddress()) {
@@ -108,7 +128,46 @@ record RelayConfig(Path file, InetSocketAddress local, InetSocketAddress externa
             throw new ConfigException(STATUS + " muss ein absoluter Pfad sein.");
         }
         Path status = path(statusText, STATUS);
-        return new RelayConfig(file, local, external, keystore, password, status, pins);
+        return new RelayConfig(file, local, external, keystore, password, status, pins, nodes, nodeFile);
+    }
+
+    /** Eine Zeile <präfix><name>=<pin> prüfen und eintragen; seen: Pin → Name über alle Klassen der Datei. */
+    static void pinEntry(String key, String prefix, String pin, Map<String, String> seen, Map<String, String> into)
+            throws ConfigException {
+        String name = key.substring(prefix.length());
+        if (!Pins.NAME.matcher(name).matches()) {
+            throw new ConfigException("Name „" + name + "“ in " + key + " ungültig: erlaubt sind 1–32 Zeichen "
+                    + "aus a–z, 0–9 und „-“.");
+        }
+        if (!Pins.PIN.matcher(pin).matches()) {
+            throw new ConfigException(key + ": Pin muss „sha256:“ plus 64 kleine Hex-Zeichen sein.");
+        }
+        String other = seen.putIfAbsent(pin, name);
+        if (other != null) {
+            throw new ConfigException("Pin von „" + name + "“ steht schon bei „" + other
+                    + "“ – je Zertifikat genau ein Name (er steht in X-Baumeister-App).");
+        }
+        into.put(name, pin);
+    }
+
+    /**
+     * Die vom Plugin gepflegte Knotendatei: nur Zeilen knoten.<name>=<pin>, sonst nichts (kein Port, kein Schlüssel –
+     * wer die Datei schreiben darf, soll damit nichts anderes umstellen können). Fehlt sie: leer, kein Fehler.
+     */
+    static Map<String, String> readNodeFile(Path file) throws ConfigException {
+        if (!Files.exists(file)) {
+            return Map.of();
+        }
+        Map<String, String> nodes = new LinkedHashMap<>();
+        Map<String, String> seen = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : read(file).entrySet()) {
+            if (!e.getKey().startsWith(NODE_PREFIX) || e.getKey().equals(NODE_FILE)) {
+                throw new ConfigException("„" + e.getKey() + "“ in " + file + ": dort stehen nur " + NODE_PREFIX
+                        + "<name>-Zeilen.");
+            }
+            pinEntry(e.getKey(), NODE_PREFIX, e.getValue(), seen, nodes);
+        }
+        return nodes;
     }
 
     /** Zeilen „schlüssel=wert“ in Dateireihenfolge; doppelte Schlüssel sind ein Fehler. */

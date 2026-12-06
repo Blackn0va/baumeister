@@ -77,6 +77,8 @@ private:
     QLineEdit* relay_pin2_ = nullptr;
     QLineEdit* own_pin_ = nullptr;
     QPushButton* copy_pin_ = nullptr;
+    QCheckBox* share_gpu_ = nullptr;
+    QPushButton* copy_join_ = nullptr;
     QPushButton* make_key_ = nullptr;
     CreateKeyFn create_key_;
     QLineEdit* plink_ = nullptr;

@@ -128,7 +128,10 @@ final class Relay implements AutoCloseable {
                 pins.refresh();
             }
             for (Session s : hub.sessions()) {
-                if (!s.app.equals(pins.nameFor(s.pin))) {
+                PinStore.Peer peer = pins.peerFor(s.pin);
+                // Auch ein Klassenwechsel (knoten ↔ erlaubt) beendet die Sitzung: Die neue Anmeldung bekommt die neue
+                // Klasse; vorher liefe ein herabgestufter Knoten mit den Rechten einer eigenen App weiter.
+                if (peer == null || !s.app.equals(peer.name()) || s.node != peer.node()) {
                     s.close(1008, "pin_entzogen", "pin_entzogen");
                     continue;
                 }
@@ -152,6 +155,7 @@ final class Relay implements AutoCloseable {
                     e.abort("plugin_liest_nicht");
                 }
             }
+            hub.tick();
             gate.cleanup(now);
             throttle.flush();
             if (now - lastMemoryLog >= MEMORY_LOG_NANOS) {

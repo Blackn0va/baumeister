@@ -140,8 +140,17 @@ final class LlmClient {
      * Auftrag 13 s auf dieselbe Absage warten.
      */
     CompletableFuture<Reply> complete(List<JsonObject> messages) {
+        return complete(messages, false);
+    }
+
+    /**
+     * openToNodes: Die Anfrage darf an einen Rechenknoten (Kopf X-Baumeister-Knoten: offen, Vertrag v014). Nur
+     * BuildService setzt das, und nur für Baupläne von Spielern ohne Admin- und Gefahr-Recht. Vera, Bewohner und alles
+     * andere bleiben bei der eigenen App.
+     */
+    CompletableFuture<Reply> complete(List<JsonObject> messages, boolean openToNodes) {
         boolean known = outage.down();
-        return tracked(send(request(messages, maxTokens), 0, known ? 0 : retryDelaysMs.length), known)
+        return tracked(send(request(messages, maxTokens, openToNodes), 0, known ? 0 : retryDelaysMs.length), known)
                 .thenCompose(a -> {
                     if (!askAgain(a.truncated(), a.reply().tokens(), maxTokens, lengthRetryTokens)) {
                         return CompletableFuture.completedFuture(a.reply());
@@ -154,7 +163,7 @@ final class LlmClient {
                     LOG.info(() -> "llm | nachfrage | grund=abgeschnitten schema=" + schemaName + " max_tokens="
                             + maxTokens + " neu=" + lengthRetryTokens + " tokens=" + a.reply().tokens());
                     boolean nowKnown = outage.down();
-                    return tracked(send(request(messages, lengthRetryTokens), 0,
+                    return tracked(send(request(messages, lengthRetryTokens, openToNodes), 0,
                             nowKnown ? 0 : retryDelaysMs.length), nowKnown)
                             .handle((b, err) -> {
                                 if (err != null) {
@@ -183,15 +192,20 @@ final class LlmClient {
         return tokens <= 0 || tokens >= asked * 9L / 10;
     }
 
-    private HttpRequest request(List<JsonObject> messages, int tokens) {
+    /** Kopf für das Relay: diese Anfrage darf an einen Rechenknoten (relay LocalRequest.NODE_HEADER). */
+    static final String NODE_HEADER = "X-Baumeister-Knoten";
+
+    HttpRequest request(List<JsonObject> messages, int tokens, boolean openToNodes) {
         // Körper und Auswertung seit 2026-10-31 in der Plan-Logik (LlmProtocol), gleich für die Client-Mod.
         JsonObject body = com.blackn0va.baumeister.plan.LlmProtocol.body(model, messages, schema, schemaName,
                 settings.temperature(), tokens);
-        return HttpRequest.newBuilder(settings.llmUrl())
+        HttpRequest.Builder b = HttpRequest.newBuilder(settings.llmUrl())
                 .timeout(settings.llmTimeout())
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body), StandardCharsets.UTF_8))
-                .build();
+                .header("Content-Type", "application/json");
+        if (openToNodes) {
+            b.header(NODE_HEADER, "offen");
+        }
+        return b.POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body), StandardCharsets.UTF_8)).build();
     }
 
     /**

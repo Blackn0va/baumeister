@@ -51,6 +51,9 @@ def add(name, richtung, kopf, daten=b'', groß=False):
 
 
 add('hallo der App', 'app->relay', {'t': 'hallo', 'v': 1, 'app': 'BaumeisterHost/test', 'max': 6})
+# Rechenknoten (Vertrag v014): optionale Felder leistung (Zehntel-Token/s) und geraet im hallo der App.  # umlaut-ok: Protokollfeld
+add('hallo der App mit Leistung und Gerät', 'app->relay', {'t': 'hallo', 'v': 1, 'app': 'BaumeisterHost/test', 'max': 6,
+                                                         'leistung': 395, 'geraet': 'NVIDIA GeForce RTX 4070 Ti (CUDA)'})  # umlaut-ok: Protokollfeld
 add('hallo des Relays', 'relay->app', {'t': 'hallo', 'v': 1, 'relay': 'baumeister-relay/test'})
 add('anfrage komplett in einem Rahmen', 'relay->app',
     {'t': 'anfrage', 'id': 1, 'm': 'POST', 'p': '/v1/chat/completions', 'ct': 'application/json', 'len': 7},

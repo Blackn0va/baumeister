@@ -32,15 +32,43 @@ Baumeister-App (dein PC) ══ wss:// TLS, beide Seiten gepinnt ══ <dein-se
 
 ### Was sie bewusst nicht schützt
 
-- **Jede eingetragene App sieht alles.** Das Relay gibt jeden Auftrag an die zuerst angemeldete App mit freiem Platz:
-  Bau-Aufträge von Admins, Gespräche mit Vera, Sprachaufnahmen aller Spieler – und ihre Antworten gelten für alle.
-  Die Bindung an Spieler gilt nur für „gehört“. Deshalb **nur eigene Geräte eintragen**, nie die App eines Mitspielers.
+- **Jede als `erlaubt.*` eingetragene App sieht alles.** Bau-Aufträge von Admins, Gespräche mit Vera,
+  Sprachaufnahmen aller Spieler – und ihre Antworten gelten für alle. Die Bindung an Spieler gilt nur für „gehört“.
+  Deshalb als `erlaubt.*` **nur eigene Geräte** eintragen. Die Grafikkarte eines Mitspielers kommt als Rechenknoten
+  (`knoten.*`, siehe unten) – der sieht nur Baupläne von Spielern ohne Admin- und Gefahr-Recht.
+- **Ein Rechenknoten sieht die Baupläne, die er rechnet**: den Auftragstext, die Umgebung des Bauplatzes und die
+  Rechte-Zeile. Seine Antwort kann Unsinn sein – sie läuft durch dieselbe Plan-Prüfung wie jede andere und baut
+  höchstens bis „Inhalte“ (kein TNT, keine Lava, keine Befehlsblöcke), und nur dort, wo der Spieler selbst bauen darf.
 - **18080 nimmt jeden Prozess auf dem Server an**, wie ein SSH-Tunnel auch. Ein fremder Prozess dort hätte ohnehin
   mehr Möglichkeiten.
 - **Bauteile, die ein Admin gespeichert hat**, gelten als vertrauenswürdig – auch ihre Befehlsblöcke laufen ohne Klick,
   wenn das Modell so ein Bauteil in einen Admin-Bau setzt. Bauteile von Nicht-Admins tragen keine Daten.
 - **Ohne TPM** liegt der Schlüssel der App im Schlüsselspeicher von Windows. Das Export-Verbot ist dort keine harte
   Sperre: Schadcode im selben Windows-Konto könnte ihn kopieren. Dann den Pin auf dem Server entziehen.
+
+## Rechenknoten – Grafikkarten von Mitspielern (seit 2026-12-06)
+
+Mehrere PCs rechnen gleichzeitig: Das Relay gibt jeden freigegebenen Bauplan an den freien Rechner mit der höchsten
+gemessenen Leistung. Zwei Spieler, zwei Baupläne, zwei Knoten – beide laufen parallel statt nacheinander.
+
+1. Der Mitspieler installiert die Baumeister-App, trägt Adresse und Server-Fingerabdruck ein (wie oben) und setzt
+   **„Meine Grafikkarte diesem Server zur Verfügung stellen“**. Dann zählt auch integrierte Grafik, und die App leitet
+   nur Rechenaufträge weiter – kein Mikrofon, keine Stimme, keine Stadt.
+2. „Befehl kopieren“ in der App, im Spiel einfügen: `/bm knoten anmelden sha256:…`.
+3. Ein Admin (Recht `baumeister.knoten`): `/bm knoten freigeben <spieler>`. Das Plugin schreibt die Knotendatei,
+   das Relay nimmt den PC binnen 2 s an. `/bm knoten` zeigt, wer mitrechnet, `/bm knoten entziehen <name>` trennt.
+
+Einrichtung einmalig: in `relay.properties` `knoten.datei=/var/lib/baumeister-knoten/knoten.properties`, im Plugin
+`fernverbindung.knoten.datei` auf denselben Pfad. Der Ordner gehört dem Minecraft-Benutzer, das Relay liest nur
+(nicht unter `/home` – die Unit läuft mit `ProtectHome`). Ist die Datei kaputt, gilt **kein** Knoten aus ihr; eigene
+Apps bleiben unberührt.
+
+| Gefahr | Gegenmittel | Norm |
+|---|---|---|
+| Ein Knoten bekommt Sprache, Vera oder Admin-Bauten | Das Relay gibt Knoten nur `POST /v1/chat/completions` mit `X-Baumeister-Knoten: offen`; das Plugin setzt den Kopf nur für Spieler ohne Admin- und Gefahr-Recht | OWASP A01, ASVS V4.1.3 |
+| Ein Knoten liefert einen bösartigen Plan | Plan-Prüfung wie immer, Obergrenze „Inhalte“, Rechte des Spielers beim Bauen | OWASP A08 |
+| Das Plugin (oder wer es übernimmt) stuft eine eigene App herab oder tarnt einen Knoten als eigene App | Die Knotendatei kann nur `knoten.*` enthalten; Namen und Pins der Hauptdatei gewinnen | ASVS V1.4.4 |
+| Ein fremdes Relay hört über die App des Mitspielers mit | Rechenknoten-Modus der App: nur Rechenpfade, sonst 403 ohne den eigenen Server | OWASP A01 |
 
 ## Im Router
 

@@ -131,7 +131,7 @@ class VectorTest {
     @Test
     void everyValidFrameDecodesToTheExpectedHeaderAndData() throws Exception {
         List<Json.Obj> valid = list("gueltig");
-        assertEquals(13, valid.size(), "Anzahl gültiger Vektoren geändert – Test und Erzeuger abgleichen");
+        assertEquals(14, valid.size(), "Anzahl gültiger Vektoren geändert – Test und Erzeuger abgleichen");
         for (Json.Obj v : valid) {
             String name = str(v, "name");
             Frames.Frame f = read(validFrame(v), fromApp(v));

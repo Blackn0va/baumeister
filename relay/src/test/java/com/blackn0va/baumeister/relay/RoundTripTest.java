@@ -507,7 +507,8 @@ class RoundTripTest {
             // Der Hub schreibt die Datei kurz nach dem Eintrag der Sitzung – darauf warten, nicht raten.
             RelayFixture.await(() -> {
                 try {
-                    return f.statusText().matches("app=gpu-pc seit=\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ\n");
+                    return f.statusText().matches("app=gpu-pc seit=\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ klasse=eigen max=6 laufend=0"
+                            + " erledigt=0 leistung_tps=0\\.0 gemessen_bps=0 geraet=-\n"); // umlaut-ok: Protokollfeld
                 } catch (IOException e) {
                     return false;
                 }

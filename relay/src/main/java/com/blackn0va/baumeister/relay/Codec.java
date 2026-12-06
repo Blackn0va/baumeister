@@ -36,6 +36,9 @@ final class Codec {
     static final long MAX_ID = 0xFFFF_FFFFL;
     static final int MAX_PARALLEL = 6;
     static final int MAX_PEER_ID = 64;
+    /** Obergrenze für leistung (Zehntel-Token/s): 100 000 = 10 000 Token/s, weit über jeder Karte. */
+    static final int MAX_LEISTUNG = 100_000;
+    static final int MAX_DEVICE = 96;
     static final int MAX_CONTENT_TYPE = 128;
     /** Ein Kanal-Kopf ist flach; Tiefe 8 lässt unbekannte Felder mit kleinen Objekten zu und hält den Stapel klein. */
     private static final int JSON_DEPTH = 8;
@@ -139,7 +142,16 @@ final class Codec {
         if (chunkLength != 0) {
             throw new ProtocolException(Reason.CHUNK_TOO_BIG);
         }
-        return new Message.Hello(from, id, max);
+        if (from != Direction.APP_TO_RELAY) {
+            return new Message.Hello(from, id, max);
+        }
+        // Optionale Felder (v014): Ein ungültiger Wert gilt als nicht angegeben, statt die Verbindung zu kippen –
+        // Kanal v1 sagt „unbekannte Felder ignorieren“, und diese Felder berechtigen zu nichts.
+        OptionalLong l = integer(head.get("leistung"));
+        int leistung = l.isPresent() && l.getAsLong() >= 0 && l.getAsLong() <= MAX_LEISTUNG ? (int) l.getAsLong() : 0;
+        String device = head.get("geraet") instanceof Json.Str d && printableAscii(d.value(), MAX_DEVICE) // umlaut-ok: Protokollfeld
+                ? d.value() : null;
+        return new Message.Hello(from, id, max, leistung, device);
     }
 
     private static Message request(Json.Obj head, Message.Chunk chunk) throws ProtocolException {
@@ -236,9 +248,16 @@ final class Codec {
         String header;
         Message.Chunk chunk = Message.Chunk.EMPTY;
         switch (m) {
-            case Message.Hello h -> header = h.from() == Direction.APP_TO_RELAY
-                    ? Json.object("t", "hallo", "v", 1, "app", h.id(), "max", h.max())
-                    : Json.object("t", "hallo", "v", 1, "relay", h.id());
+            case Message.Hello h -> {
+                if (h.from() != Direction.APP_TO_RELAY) {
+                    header = Json.object("t", "hallo", "v", 1, "relay", h.id());
+                } else if (h.leistung() == 0 && h.device() == null) {
+                    header = Json.object("t", "hallo", "v", 1, "app", h.id(), "max", h.max());
+                } else {
+                    header = Json.object("t", "hallo", "v", 1, "app", h.id(), "max", h.max(), "leistung",
+                            h.leistung(), "geraet", h.device() == null ? "" : h.device()); // umlaut-ok: Protokollfeld
+                }
+            }
             case Message.Request r -> {
                 header = r.contentType() == null
                         ? Json.object("t", "anfrage", "id", r.id(), "m", r.method(), "p", r.path(), "len", r.length())

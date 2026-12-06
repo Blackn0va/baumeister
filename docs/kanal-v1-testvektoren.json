@@ -29,6 +29,23 @@
       "rahmen_hex": "82b937fa213d37cd5a1f43d81b1f5f9b4d5158d80d1f41d81b0c1bd8404d47d81b1f759b54505293524952886952448e0e495289551f1bd84c5c4fd81b0b4a"
     },
     {
+      "name": "hallo der App mit Leistung und Gerät",
+      "richtung": "app->relay",
+      "maske": "37fa213d",
+      "kopf": {
+        "t": "hallo",
+        "v": 1,
+        "app": "BaumeisterHost/test",
+        "max": 6,
+        "leistung": 395,
+        "geraet": "NVIDIA GeForce RTX 4070 Ti (CUDA)"
+      },
+      "daten_laenge": 0,
+      "daten_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "daten_hex": "",
+      "rahmen_hex": "82f537fa213d37895a1f43d81b1f5f9b4d5158d80d1f41d81b0c1bd8404d47d81b1f759b54505293524952886952448e0e495289551f1bd84c5c4fd81b0b1bd84d585e895548599d030704c31411159d444f569f551f0dd86f6b7ebe687c17bd447b5888425817a8756517ce110a07da755417d2626873bb081f4a"
+    },
+    {
       "name": "hallo des Relays",
       "richtung": "relay->app",
       "maske": null,

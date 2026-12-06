@@ -124,8 +124,16 @@ public:
         c.server_pins = {kPinA};
         c.local_port = port != 0 ? port : local.port();
         c.app_name = "BaumeisterHost/test";
+        if (tweak) {
+            tweak(c);
+        }
         return c;
     }
+
+    // Anpassung der Verbindungseinstellungen vor connect() (Rechenknoten, hallo-Felder).
+    std::function<void(relay::LinkConfig&)> tweak;
+    // Das hallo der App aus dem letzten accept_and_greet.
+    relay::Message last_hello;
 
     // Startet, nimmt die Verbindung an, prüft das hallo der App und antwortet.
     std::unique_ptr<FakeConnection> connect(int port = 0) {
@@ -142,6 +150,7 @@ public:
         CHECK(hello->type == relay::Type::Hallo);
         CHECK(hello->peer == "BaumeisterHost/test");
         CHECK(hello->max_jobs == 6);
+        last_hello = *hello;
         relay::Message reply;
         reply.type = relay::Type::Hallo;
         reply.peer = "baumeister-relay/test";
@@ -605,4 +614,75 @@ TEST_CASE("Fernverbindung: Fristen je Pfad für die Antwort des eigenen Servers"
     CHECK(relay::receive_timeout_for("/baumeister/v1/begleiter/stimme") == seconds(120));
     CHECK(relay::receive_timeout_for("/health") == seconds(30));
     CHECK(relay::receive_timeout_for("/baumeister/v1/stadt") == seconds(30));
+}
+
+TEST_CASE("Rechenknoten: nur Rechenaufträge erreichen den eigenen Server, Mikrofon und Stadt bekommen 403") {
+    Harness h;
+    h.tweak = [](relay::LinkConfig& c) { c.compute_only = true; };
+    auto c = h.connect();
+    // Ein fremdes Relay will mithören: …/begleiter/gehoert erreicht den eigenen Server nie.  umlaut-ok: URL
+    c->send_message(request(1, "GET", "/baumeister/v1/begleiter/gehoert?imspiel=Alex"));  // umlaut-ok: URL
+    const auto heard = read_response(*c, 1);
+    REQUIRE(heard.has_value());
+    CHECK(heard->type == relay::Type::Antwort);
+    CHECK(heard->status == 403);
+    c->send_message(request(2, "GET", "/baumeister/v1/stadt"));
+    const auto city = read_response(*c, 2);
+    REQUIRE(city.has_value());
+    CHECK(city->status == 403);
+    CHECK(h.local.requests.load() == 0);
+    // Ein Bauplan geht durch.
+    c->send_message(request(3, "POST", "/v1/chat/completions", R"({"x":1})"));
+    const auto plan = read_response(*c, 3);
+    REQUIRE(plan.has_value());
+    CHECK(plan->status == 200);
+    CHECK(plan->data == R"({"echo":{"x":1}})");
+    CHECK(h.local.requests.load() == 1);
+    h.link.stop();
+}
+
+TEST_CASE("Rechenknoten: ohne den Modus geht alles wie bisher an den eigenen Server") {
+    Harness h;
+    auto c = h.connect();
+    c->send_message(request(1, "GET", "/baumeister/v1/begleiter/gehoert?imspiel=Alex"));  // umlaut-ok: URL
+    const auto heard = read_response(*c, 1);
+    REQUIRE(heard.has_value());
+    CHECK(heard->status == 200);
+    CHECK(h.local.requests.load() == 1);
+    h.link.stop();
+}
+
+TEST_CASE("Rechenknoten: erlaubt sind genau POST /v1/chat/completions, GET /v1/models und GET /health") {
+    CHECK(relay::compute_only_allows("POST", "/v1/chat/completions"));
+    CHECK(relay::compute_only_allows("GET", "/v1/models"));
+    CHECK(relay::compute_only_allows("GET", "/health"));
+    CHECK_FALSE(relay::compute_only_allows("GET", "/v1/chat/completions"));
+    CHECK_FALSE(relay::compute_only_allows("POST", "/v1/chat/completions?x=1"));
+    CHECK_FALSE(relay::compute_only_allows("POST", "/baumeister/v1/begleiter/hoeren"));  // umlaut-ok: URL
+    CHECK_FALSE(relay::compute_only_allows("POST", "/baumeister/v1/ergebnis"));
+    CHECK_FALSE(relay::compute_only_allows("GET", "/baumeister/v1/stadt"));
+}
+
+TEST_CASE("Rechenknoten: hallo trägt Leistung und Gerät, ohne Messung bleiben die Felder weg") {
+    {
+        Harness h;
+        h.tweak = [](relay::LinkConfig& c) {
+            c.capability = [] { return std::pair<int, std::string>{55, "Intel(R) Arc(TM) Graphics (Vulkan)"}; };
+        };
+        auto c = h.connect();
+        CHECK(h.last_hello.leistung == 55);
+        CHECK(h.last_hello.device == "Intel(R) Arc(TM) Graphics (Vulkan)");
+        h.link.stop();
+    }
+    {
+        Harness h;
+        h.tweak = [](relay::LinkConfig& c) {
+            // Nicht druckbar (Zeilenumbruch, Umlaut): Gerät fällt weg, Leistung über der Grenze wird gekappt.
+            c.capability = [] { return std::pair<int, std::string>{5'000'000, "Grafik\nmit Ü"}; };
+        };
+        auto c = h.connect();
+        CHECK(h.last_hello.leistung == relay::kMaxLeistung);
+        CHECK(h.last_hello.device.empty());
+        h.link.stop();
+    }
 }

@@ -14,7 +14,7 @@ commands:
   baumeister:
     description: Steuert den Baumeister-NPC
     aliases: [bm]
-    usage: /<command> <bau|tunnel|treppe|brücke|weiterbauen|stop|rückgängig|status|vorschau|warteschlange|bauteile|schematics|katalog|bildschirm|bauteil|spawn|entfernen|bauenbei|portal|einrichten|maschine|befehlsblock|befehle|selbsttest|logik|logikbei|neuladen|leistung|lagprobe|spielbauwerk|sprache|stadt|pause|weiter|tempo|helfer|fortschritt|komm|stadtwelt|gelaende|erde|reise|wo|weltbau|orte|ort|karte|kartenbild|begleiter|stadtleben|module>
+    usage: /<command> <bau|tunnel|treppe|brücke|weiterbauen|stop|rückgängig|status|vorschau|warteschlange|bauteile|schematics|katalog|bildschirm|bauteil|spawn|entfernen|bauenbei|portal|einrichten|maschine|befehlsblock|befehle|selbsttest|logik|logikbei|neuladen|leistung|lagprobe|spielbauwerk|sprache|stadt|pause|weiter|tempo|helfer|fortschritt|komm|stadtwelt|gelaende|erde|reise|wo|weltbau|orte|ort|karte|kartenbild|begleiter|stadtleben|knoten|module>
     # Bukkit lässt durch, wer EINES der durch ; getrennten Rechte hat (Command.testPermissionSilent). Vorher stand
     # hier nur baumeister.bauen – baumeister.reisen allein wirkte dann nie. Das Bauen-Recht prüft jetzt
     # BaumeisterCommand.onCommand für alles außer orte/ort.
@@ -130,6 +130,9 @@ permissions:
   baumeister.kisten:
     description: Vera sagt auch bei fremden Kisten, wer daran war (sonst nur bei selbst gesetzten)
     default: false
+  baumeister.knoten:
+    description: Rechenknoten (Grafikkarten von Mitspielern) freigeben und entziehen (/bm knoten)
+    default: op
   baumeister.admin:
     description: NPC setzen/entfernen, fremde Bauten stoppen/rückgängig, Bauen an Koordinaten, Städte aus OpenStreetMap, Weltbau, Orte merken/löschen
     default: op
@@ -148,5 +151,6 @@ permissions:
       baumeister.begleiter.frech: true
       baumeister.reparieren: true
       baumeister.kisten: true
+      baumeister.knoten: true
       baumeister.warp.unbegrenzt: true
       baumeister.warp.sofort: true

@@ -34,11 +34,18 @@ final class RelayFixture implements AutoCloseable {
     private final Map<String, String> env;
 
     private RelayFixture(Limits limits, Map<String, String> pinsByName) throws Exception {
+        this(limits, pinsByName, Map.of(), false);
+    }
+
+    /** nodeFile: knoten.datei=<dir>/knoten.properties in die Konfiguration (die Datei selbst schreibt der Test). */
+    private RelayFixture(Limits limits, Map<String, String> pinsByName, Map<String, String> nodesByName,
+            boolean nodeFile) throws Exception {
         keys = TestKeys.get();
         dir = Files.createTempDirectory("relay-test-");
         config = dir.resolve("relay.properties");
         status = dir.resolve("status");
-        writeConfig(pinsByName);
+        this.nodeFile = nodeFile ? dir.resolve("knoten.properties") : null;
+        writeConfig(pinsByName, nodesByName);
         env = Map.of("CREDENTIALS_DIRECTORY", keys.dir.toString());
         RelayConfig c = RelayConfig.load(config, env);
         KeyMaterial k = KeyMaterial.load(c.keystore(), c.password());
@@ -59,6 +66,17 @@ final class RelayFixture implements AutoCloseable {
         return new RelayFixture(limits, pins);
     }
 
+    /** gpu-pc (app) und laptop (app2) als eigene Apps, nodes als knoten.*; nodeFile: knoten.datei eintragen. */
+    static RelayFixture withNodes(Limits limits, Map<String, String> nodes, boolean nodeFile) throws Exception {
+        TestKeys k = TestKeys.get();
+        Map<String, String> pins = new LinkedHashMap<>();
+        pins.put("gpu-pc", k.pin("app"));
+        pins.put("laptop", k.pin("app2"));
+        return new RelayFixture(limits, pins, nodes, nodeFile);
+    }
+
+    final Path nodeFile;
+
     static Limits.Builder fast() {
         Limits.Builder b = new Limits.Builder();
         b.tick = Duration.ofMillis(50);
@@ -69,12 +87,20 @@ final class RelayFixture implements AutoCloseable {
 
     /** Konfiguration (neu) schreiben – das Relay lädt die Pins beim nächsten Handshake bzw. Takt. */
     void writeConfig(Map<String, String> pinsByName) throws IOException {
+        writeConfig(pinsByName, Map.of());
+    }
+
+    void writeConfig(Map<String, String> pinsByName, Map<String, String> nodesByName) throws IOException {
         StringBuilder b = new StringBuilder("# Test-Relay\n")
                 .append("lokal.adresse=127.0.0.1\nlokal.port=0\n")
                 .append("öffentlich.adresse=127.0.0.1\nöffentlich.port=0\n")
                 .append("schlüssel.datei=credential:relay.p12\nschlüssel.passwort=credential:relay.pass\n")
                 .append("status.datei=").append(status.toString().replace('\\', '/')).append('\n');
         pinsByName.forEach((name, pin) -> b.append("erlaubt.").append(name).append('=').append(pin).append('\n'));
+        nodesByName.forEach((name, pin) -> b.append("knoten.").append(name).append('=').append(pin).append('\n'));
+        if (nodeFile != null) {
+            b.append("knoten.datei=").append(nodeFile.toString().replace('\\', '/')).append('\n');
+        }
         Files.writeString(config, b, StandardCharsets.UTF_8);
     }
 
@@ -95,9 +121,15 @@ final class RelayFixture implements AutoCloseable {
      * vor dem Eintrag beim Hub raus). Pin-Namen: app = gpu-pc, app2 = laptop.
      */
     FakeApp app(String alias, int max) throws Exception {
-        String name = alias.equals("app") ? "gpu-pc" : alias.equals("app2") ? "laptop" : alias;
+        return app(alias, new Message.Hello(Codec.Direction.APP_TO_RELAY, "FakeApp/test", max));
+    }
+
+    /** Wie app(alias, max) mit eigenem hallo; Name für alias „fremd“: knoten-a (so tragen ihn die Knoten-Tests ein). */
+    FakeApp app(String alias, Message.Hello hello) throws Exception {
+        String name = alias.equals("app") ? "gpu-pc" : alias.equals("app2") ? "laptop"
+                : alias.equals("fremd") ? "knoten-a" : alias;
         java.util.Set<Session> before = new java.util.HashSet<>(relay.hub().sessions());
-        FakeApp a = FakeApp.connect(identity(alias), external(), max);
+        FakeApp a = FakeApp.connect(identity(alias), external(), hello);
         await(() -> relay.hub().sessions().stream().anyMatch(s -> s.app.equals(name) && !before.contains(s)),
                 "App " + name + " angemeldet");
         return a;

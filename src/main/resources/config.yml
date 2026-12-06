@@ -382,6 +382,19 @@ fernverbindung:
   #     gpu-pc:
   #       spieler: [Blackkn0va]
   apps: {}
+  # Rechenknoten (2026-12-06): Mitspieler stellen ihre Grafikkarte (auch integrierte Grafik oder NPU) über die
+  # Baumeister-App bereit – „Meine Grafikkarte anderen Servern zur Verfügung stellen“, dann /bm knoten anmelden
+  # <fingerabdruck>, ein Admin gibt mit /bm knoten freigeben <spieler> frei. Ein Knoten bekommt NUR Baupläne von
+  # Spielern ohne Admin- und Gefahr-Recht (nie Vera, Sprache, Stadt, Admin-Bauten); solche Pläne bauen höchstens bis
+  # „Inhalte“. Das Relay verteilt nach gemessener Leistung auf alle freien Rechner.
+  knoten:
+    # Baupläne dürfen an Knoten gehen (aus = alles bleibt bei den eigenen Apps).
+    an: true
+    # Knotendatei, dieselbe wie knoten.datei in /etc/baumeister-relay/relay.properties. Leer = /bm knoten freigeben aus.
+    # Das Plugin muss sie schreiben, das Relay lesen dürfen (nicht unter /home: Das Relay läuft mit ProtectHome).
+    datei: ""
+    # Statusdatei des Relays (für /bm knoten).
+    status-datei: /run/baumeister-relay/status
 mods:
   # /mods im Spiel: Download-Link für das Modpaket (z. B. ein geteilter Ordner). Leer = „gibt dir der Admin“. Das Paket
   # baut tools/modpaket/Modpaket-Erstellen.ps1 auf dem Spiele-PC; es enthält fremde Mods – nicht öffentlich teilen.

@@ -55,7 +55,18 @@ struct LinkConfig {
     std::vector<std::string> server_pins;  // 1–2
     int local_port = 8080;                 // eigener Server
     std::string app_name;                  // hallo.app, z. B. "BaumeisterHost/0.1.0"
+    // Rechenknoten (Vertrag v014, „Grafikkarte anderen Servern zur Verfügung stellen“): Die Gegenstelle ist ein
+    // fremder Server. Dann gehen nur Rechenaufträge an den eigenen Server (compute_only_allows) – nie Mikrofon,
+    // Vorlesen, Stadt, Ergebnisse oder Module. Ohne diese Sperre könnte ein fremdes Relay über …/begleiter/gehoert umlaut-ok: Protokollfeld
+    // mithören, was der Besitzer des PCs in sein Mikrofon spricht.  umlaut-ok: URL-Pfad
+    bool compute_only = false;
+    // Für das hallo: (Zehntel-Token/s, Gerät) zum Zeitpunkt des Verbindens; leer/0 = nicht angeben.
+    std::function<std::pair<int, std::string>()> capability;
 };
+
+// Darf ein Auftrag im Rechenknoten-Modus an den eigenen Server? Nur POST /v1/chat/completions, GET /v1/models und
+// GET /health (genau diese Pfade, ohne Abfrage). Rein, testbar.
+bool compute_only_allows(std::string_view method, std::string_view path);
 
 
 // Prüft die Einstellungen. nullopt = in Ordnung, sonst deutscher Grund.

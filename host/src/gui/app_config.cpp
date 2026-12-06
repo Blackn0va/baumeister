@@ -83,6 +83,7 @@ ConfigLoad load_config(const std::filesystem::path& file) {
         c.compute = "auto";
     }
     read_bool(*j, "allow_integrated", c.allow_integrated);
+    read_bool(*j, "grafik_teilen", c.share_gpu);
     read_int(*j, "server_port", 1024, 65535, c.server_port, out.adjusted);
     read_bool(*j, "tunnel_enabled", c.tunnel_enabled);
     // Verbindungsart: ab Version 3 maßgeblich „verbindung“; ältere Dateien kennen nur tunnel_enabled (ssh oder lokal).
@@ -194,6 +195,7 @@ void save_config(const std::filesystem::path& file, const AppConfig& c) {
     j["kontext"] = c.n_ctx;
     j["compute"] = c.compute;
     j["allow_integrated"] = c.allow_integrated;
+    j["grafik_teilen"] = c.share_gpu;
     j["server_port"] = c.server_port;
     j["verbindung"] = c.relay_enabled ? "https" : c.tunnel_enabled ? "ssh" : "lokal";
     j["tunnel_enabled"] = c.tunnel_enabled && !c.relay_enabled;

@@ -28,6 +28,10 @@ struct AppConfig {
     int n_ctx = 0;
     std::string compute = "auto";  // "auto" (CUDA, wenn installiert und zugestimmt, sonst Vulkan) | "vulkan" | "cuda"
     bool allow_integrated = false;  // integrierte Grafik zulassen – nur für Tests ohne dedizierte Karte
+    // „grafik_teilen“ (Vertrag v014, Wunsch 2026-12-06): Diese App ist Rechenknoten für einen FREMDEN Server. Dann
+    // zählt auch integrierte Grafik (wer teilt, will jede Karte nutzen), und über die Fernverbindung gehen nur
+    // Rechenaufträge an den eigenen Server (relay::compute_only_allows) – nie Mikrofon, Vorlesen, Stadt, Ergebnisse.
+    bool share_gpu = false;
     int server_port = 8080;
     // Verbindungsart, gespeichert als „verbindung“ (ab Version 3): "ssh" = tunnel_enabled, "https" = relay_enabled,
     // "lokal" = keins von beiden. Nie beide an – load_config und apply_server_place halten das ein. tunnel_enabled

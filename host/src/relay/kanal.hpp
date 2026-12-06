@@ -39,6 +39,9 @@ inline constexpr int kMaxJobs = 6;
 inline constexpr std::size_t kMaxPathBytes = 2048;
 inline constexpr std::size_t kMaxContentTypeBytes = 128;
 inline constexpr std::size_t kMaxPeerNameBytes = 64;
+// hallo-Felder seit v014 (Relay: Codec.MAX_LEISTUNG, Codec.MAX_DEVICE).
+inline constexpr int kMaxLeistung = 100'000;
+inline constexpr std::size_t kMaxDeviceBytes = 96;
 
 // Close-Codes (Abschnitt 8).
 inline constexpr int kCloseNormal = 1000;
@@ -67,6 +70,11 @@ struct Message {
     int version = kVersion;   // hallo: v
     std::string peer;         // hallo: „app“ bzw. „relay“ (Kennung, ≤ 64 druckbare ASCII-Zeichen)
     int max_jobs = 0;         // hallo der App: max (1 … 6)
+    // hallo der App, optional seit Vertrag v014 (Rechenknoten): gemessene Erzeugung in Zehntel-Token je Sekunde
+    // (0 = nicht angegeben) und der Beschleuniger (druckbares ASCII ≤ 96, leer = nicht angegeben). Das Relay verteilt
+    // danach, bis es selbst gemessen hat; berechtigen tun beide zu nichts. Ungültige Werte gelten als nicht angegeben.
+    int leistung = 0;
+    std::string device;
     std::string method;       // anfrage: GET | POST
     std::string path;         // anfrage: Pfad samt Abfrage (path_allowed)
     std::optional<std::string> content_type;  // anfrage, antwort: ct

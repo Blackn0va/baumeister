@@ -35,8 +35,16 @@ sealed interface Message permits Message.Hello, Message.Request, Message.Respons
     /**
      * hallo: from ist der Absender. id = Kennung der Gegenseite (app bzw. relay, druckbares ASCII ≤ 64 Zeichen), max =
      * parallele Aufträge der App (1…6); im hallo des Relays 0.
+     *
+     * Seit Vertrag v014 optional von der App: leistung = gemessene Erzeugung in Zehntel-Token je Sekunde (0 = nicht
+     * angegeben), device = Beschleuniger als druckbares ASCII ≤ 96 Zeichen (null = nicht angegeben). Beide nur für die
+     * Verteilung und die Anzeige – sie berechtigen zu nichts.
      */
-    record Hello(Codec.Direction from, String id, int max) implements Message {
+    record Hello(Codec.Direction from, String id, int max, int leistung, String device) implements Message {
+
+        Hello(Codec.Direction from, String id, int max) {
+            this(from, id, max, 0, null);
+        }
     }
 
     /** anfrage (nur Relay → App). contentType null = ohne ct. */

@@ -1043,7 +1043,8 @@ void MainWindow::open_settings() {
     }
     const bool model_changed = before.model_key != after.model_key || before.custom_model != after.custom_model ||
                                before.n_ctx != after.n_ctx || before.compute != after.compute ||
-                               before.allow_integrated != after.allow_integrated || before.speculative != after.speculative;
+                               before.allow_integrated != after.allow_integrated || before.speculative != after.speculative ||
+                               before.share_gpu != after.share_gpu;
     const bool net_changed = before.server_port != after.server_port || before.plink != after.plink ||
                              before.local_server != after.local_server ||
                              before.target != after.target || before.ssh_port != after.ssh_port ||
@@ -1051,7 +1052,7 @@ void MainWindow::open_settings() {
                              before.tunnel_auth != after.tunnel_auth || password_changed ||
                              before.tunnel_enabled != after.tunnel_enabled ||
                              before.relay_enabled != after.relay_enabled || before.relay_url != after.relay_url ||
-                             before.relay_pins != after.relay_pins;
+                             before.relay_pins != after.relay_pins || before.share_gpu != after.share_gpu;
     if (model_changed && c_.snapshot().model == ModelPhase::Loaded) {
         c_.console(ConsoleKind::Warn, "Modell oder Rechenweg geändert – „Modell entladen“ und neu laden, damit es wirkt.");
     }

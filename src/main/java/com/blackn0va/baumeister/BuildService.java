@@ -90,6 +90,8 @@ final class BuildService {
     private final BuilderNpc npc;
     private final Settings settings;
     private final LlmClient llm;
+    /** fernverbindung.knoten.an: Baupläne dürfen an Rechenknoten (Vertrag v014); beim (Neu-)Laden gesetzt. */
+    private volatile boolean nodesAllowed = true;
     private final String systemPrompt;
     private final PlanCompiler compiler;
     private final ModuleLibrary modules;
@@ -712,7 +714,10 @@ final class BuildService {
             // „Inhalte“, auch für einen Admin (Plan B5, gegen Prompt-Injection). Vorher sah der Plan vor, Admins die
             // Recherche ganz zu verbieten – das hätte dem Hauptnutzer (Admin) die echten Maße genommen. Wer die
             // Obergrenze entfernt, lässt einen präparierten Artikel Lava, TNT oder Befehle in den Bau eines Admins legen.
-            Request asked = reference.isPresent() ? fr.withCap(Tier.CONTENTS) : fr;
+            // Rechenknoten (v014): Ein Plan, der auf einem fremden PC entstehen darf, baut ebenfalls höchstens bis
+            // „Inhalte“ – auch wenn der Spieler bis zum Bauen mehr Rechte bekommt. Wer das entfernt, lässt einen
+            // präparierten Knoten Lava oder TNT in den Bau eines Spielers legen, sobald der Gefahr-Rechte hat.
+            Request asked = reference.isPresent() || openToNodes(fr) ? fr.withCap(Tier.CONTENTS) : fr;
             String user = userMessage(prompt, survey, settings.distanceAhead(), modules, mem == null ? null
                     : mem.planJson(), mem == null ? null : mem.prompt(), mem == null ? 0
                     : java.time.Duration.between(mem.when(), java.time.Instant.now()).toMinutes(),
@@ -921,8 +926,35 @@ final class BuildService {
         return new Vector(p.x(), 0, p.z());
     }
 
+    /** Beim (Neu-)Laden aus fernverbindung.knoten.an. */
+    void nodesAllowed(boolean allowed) {
+        nodesAllowed = allowed;
+    }
+
+    /** Darf dieser Auftrag an einen Rechenknoten? Hauptthread (liest Rechte des Spielers). */
+    private boolean openToNodes(Request r) {
+        org.bukkit.command.CommandSender s = r.sender();
+        boolean player = s instanceof Player;
+        return openToNodes(nodesAllowed, player, s.hasPermission("baumeister.admin"),
+                player ? BuildRights.ofSender(s, r.feet().getWorld()) : null);
+    }
+
+    /**
+     * Regel für Rechenknoten (Vertrag v014, AK-48): Nur Spieler ohne Admin-Recht und ohne Gefahr- bzw. Befehlsrecht.
+     * Ein Knoten ist der PC eines Mitspielers – was er antwortet, landet im Bau. Admins (eigene Bauteile mit
+     * Befehlsblöcken laufen in ihren Bauten ohne Klick), Konsole, Befehlsblöcke und Spieler mit TNT/Lava-Recht bleiben
+     * bei der eigenen App. Rein, testbar.
+     */
+    static boolean openToNodes(boolean enabled, boolean player, boolean admin, BuildRights rights) {
+        return enabled && player && !admin && rights != null && !rights.allows(Tier.DANGEROUS);
+    }
+
     private void ask(Request r, String prompt, List<JsonObject> messages, int attempt) {
-        llm.complete(messages).whenComplete((reply, err) -> {
+        boolean open = openToNodes(r);
+        if (attempt == 0) {
+            LOG.info(() -> "llm | knoten | besitzer=" + r.ownerName() + " freigegeben=" + (open ? "ja" : "nein"));
+        }
+        llm.complete(messages, open).whenComplete((reply, err) -> {
             if (reply != null && settings.savePlans()) {
                 savePlan(r.ownerName(), prompt, attempt, reply);
             }

@@ -96,8 +96,13 @@ final class FakeApp implements Closeable {
 
     /** TLS, Upgrade und hallo – danach ist die App angemeldet. */
     static FakeApp connect(Identity t, int port, int max) throws IOException {
+        return connect(t, port, new Message.Hello(Codec.Direction.APP_TO_RELAY, "FakeApp/test", max));
+    }
+
+    /** Wie connect, mit eigenem hallo (leistung/geraet, v014). umlaut-ok: Protokollfeld */
+    static FakeApp connect(Identity t, int port, Message.Hello hello) throws IOException {
         FakeApp a = upgraded(t, port);
-        a.send(new Message.Hello(Codec.Direction.APP_TO_RELAY, "FakeApp/test", max));
+        a.send(hello);
         Message m = a.message();
         if (!(m instanceof Message.Hello h)) {
             throw new IOException("hallo des Relays erwartet, kam " + m);

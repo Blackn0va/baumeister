@@ -75,8 +75,19 @@ final class Session {
     final int max;
     final String address;
     final Instant since = Instant.now();
+    /** Rechenknoten (knoten.*): bekommt nur freigegebene Anfragen (Vertrag v014). */
+    final boolean node;
+    /** Aus dem hallo: Zehntel-Token/s (0 = nicht angegeben) und Beschleuniger (null = nicht angegeben). */
+    final int leistung;
+    final String device;
     /** Plätze in Benutzung – gehört dem Hub (nur unter dessen Sperre). */
     int slots;
+    /**
+     * Gemessene Leistung: gleitender Mittelwert der Antwort-Bytes je Sekunde fertiger Chat-Antworten (α = 0,3), 0 =
+     * noch keine Messung. Gehört dem Hub (nur unter dessen Sperre), ebenso der Zähler.
+     */
+    double measured;
+    long completed;
 
     private final Socket raw;
     private final Frames.Reader reader;
@@ -107,6 +118,18 @@ final class Session {
 
     Session(String app, String pin, String peer, int max, String address, Socket raw, Frames.Reader reader,
             OutputStream out, Hub hub, ByteBudget budget, java.util.concurrent.ScheduledExecutorService scheduler) {
+        this(app, pin, false, new Message.Hello(Codec.Direction.APP_TO_RELAY, peer, max), address, raw, reader, out,
+                hub, budget, scheduler);
+    }
+
+    Session(String app, String pin, boolean node, Message.Hello hello, String address, Socket raw,
+            Frames.Reader reader, OutputStream out, Hub hub, ByteBudget budget,
+            java.util.concurrent.ScheduledExecutorService scheduler) {
+        String peer = hello.id();
+        int max = hello.max();
+        this.node = node;
+        this.leistung = hello.leistung();
+        this.device = hello.device();
         this.app = app;
         this.pin = pin;
         this.peer = peer;

@@ -215,7 +215,27 @@ SettingsDialog::SettingsDialog(const AppConfig& config, bool has_password, bool 
     relay_hint->setWordWrap(true);
     relay_hint->setObjectName(QStringLiteral("muted"));
     nf->addRow(QString(), relay_hint);
-    relay_rows_ = {relay_url_, relay_pin1_, relay_pin2_, own_row, relay_hint};
+    // Rechenknoten (Vertrag v014): Grafikkarte einem fremden Server leihen. Der Befehl zum Kopieren ist genau das, was
+    // der Spieler im Chat tippt – so muss niemand 71 Zeichen Fingerabdruck abschreiben.
+    auto* share_row = new QWidget(net_box);
+    auto* srl = new QHBoxLayout(share_row);
+    srl->setContentsMargins(0, 0, 0, 0);
+    share_gpu_ = new QCheckBox(tr("Meine Grafikkarte diesem Server zur Verfügung stellen (Rechenknoten)"), share_row);
+    share_gpu_->setChecked(config.share_gpu);
+    share_gpu_->setToolTip(tr("Der Server bekommt dann nur Rechenaufträge (Baupläne anderer Spieler) – kein Mikrofon, "
+                              "keine Stimme, keine Stadt. Auch integrierte Grafik zählt. Auf dem Server einmal "
+                              "„/bm knoten anmelden <Fingerabdruck>“ tippen, ein Admin gibt frei."));
+    copy_join_ = new QPushButton(tr("Befehl kopieren"), share_row);
+    copy_join_->setToolTip(tr("Kopiert „/bm knoten anmelden <dein Fingerabdruck>“ für den Chat im Spiel."));
+    srl->addWidget(share_gpu_, 1);
+    srl->addWidget(copy_join_);
+    nf->addRow(QString(), share_row);
+    relay_rows_ = {relay_url_, relay_pin1_, relay_pin2_, own_row, relay_hint, share_row};
+    connect(copy_join_, &QPushButton::clicked, this, [this] {
+        if (!own_pin_->text().isEmpty()) {
+            QGuiApplication::clipboard()->setText(QStringLiteral("/bm knoten anmelden ") + own_pin_->text());
+        }
+    });
     show_own_pin(own_pin);
     connect(copy_pin_, &QPushButton::clicked, this, [this] {
         QGuiApplication::clipboard()->setText(own_pin_->text());
@@ -430,6 +450,7 @@ AppConfig SettingsDialog::result_config() const {
     c.n_ctx = n_ctx_->value() == 0 ? 0 : std::max(2048, n_ctx_->value());
     c.compute = compute_->currentData().toString().toStdString();
     c.allow_integrated = integrated_->isChecked();
+    c.share_gpu = share_gpu_->isChecked();
     c.speculative = speculative_->isChecked();
     c.server_port = port_->value();
     apply_server_place(c, place_->currentIndex() == 1   ? ServerPlace::ThisPc

@@ -68,6 +68,7 @@ public final class BaumeisterPlugin extends JavaPlugin {
     /** Modulverzeichnis (/bm module, Kistenmenü, modul_json an Host und Mod), null bis onEnable durch ist. */
     private ModuleService modules;
     private ConfigReload configReload;
+    private NodeAdmin nodes;
     /** Fortschrittsbalken (Komfort), null bis onEnable durch ist. */
     private ProgressBarTask bars;
     /** Schutz vor der PlotSquared-Rekursion im ChunkLoadEvent (siehe ChunkLoadGuard), null ohne onEnable. */
@@ -323,6 +324,14 @@ public final class BaumeisterPlugin extends JavaPlugin {
                 loadModules());
         service.useTemplates(templates);
         service.useSchematics(fileSchematics);
+        // Rechenknoten (Vertrag v014): Freigabe der Baupläne und Verwaltung der Knotendatei.
+        NodeAdmin.Config nodeConfig = NodeAdmin.Config.from(getConfig(), getDataFolder().toPath());
+        service.nodesAllowed(nodeConfig.enabled());
+        if (nodes == null) {
+            nodes = new NodeAdmin(nodeConfig);
+        } else {
+            nodes.reconfigure(nodeConfig);
+        }
         if (!templatesPreloaded) {
             templatesPreloaded = true;
             templates.preload(this);
@@ -582,6 +591,11 @@ public final class BaumeisterPlugin extends JavaPlugin {
 
     TickMonitor ticks() {
         return ticks;
+    }
+
+    /** Rechenknoten (/bm knoten); null vor dem ersten Laden. */
+    NodeAdmin nodes() {
+        return nodes;
     }
 
     ConfigReload configReload() {

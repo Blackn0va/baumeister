@@ -5,6 +5,15 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Rechenknoten – Grafikkarten von Mitspielern:** Mitspieler stellen ihre Grafikkarte (NVIDIA, AMD, Intel, auch
+  integrierte Grafik) über die Baumeister-App bereit: „Meine Grafikkarte diesem Server zur Verfügung stellen“, dann
+  `/bm knoten anmelden <fingerabdruck>` im Spiel, ein Admin gibt mit `/bm knoten freigeben <spieler>` frei
+  (`/bm knoten` zeigt, wer mitrechnet, `/bm knoten entziehen <name>` trennt). Das Relay verteilt Baupläne nach
+  gemessener Leistung auf alle freien Rechner – mehrere Aufträge laufen parallel. Ein Knoten bekommt nur Baupläne von
+  Spielern ohne Admin- und Gefahr-Recht, nie Vera, Sprache, Stadt oder Admin-Bauten; solche Pläne bauen höchstens bis
+  „Inhalte“. Die App im Knotenmodus leitet nur Rechenaufträge weiter, ein fremder Server kann nicht mithören. Neu in
+  der Konfiguration: `fernverbindung.knoten` (Plugin), `knoten.*` und `knoten.datei` (Relay), Recht
+  `baumeister.knoten`.
 - **Bewohner bauen in Baufeldern:** Mit `stadtleben.bauen.an: true` (zusätzlich `stadtleben.weltänderung: true`)
   bauen Bewohner in Feldern, die ein Admin mit `/bm stadtleben feld bauen <name> an` freigibt, nach und nach Zaun,
   Laterne, Gartenbeet, Marktstand, Brunnen oder Hütte – sichtbar Block für Block über die Bau-Pipeline des

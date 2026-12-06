@@ -5,6 +5,10 @@
 Stand: 2026-11-16
 
 ## Festgelegte Entscheidungen (nicht ohne Rückfrage ändern)
+- Rechenknoten (2026-12-06, Vertrag v014): Einstellung „grafik_teilen“ – integrierte Grafik zählt dann mit, das
+  hallo trägt leistung (Zehntel-Token/s aus dem letzten Auftrag, vorher 0) und geraet, und RelayLink beantwortet alles
+  außer POST /v1/chat/completions, GET /v1/models, GET /health selbst mit 403 (der eigene Server sieht es nie). Wer
+  das lockert, lässt ein fremdes Relay über die Mikrofon-Pfade mithören. <!-- umlaut-ok -->
 - Sprechen mit dem Begleiter (Nutzer 2026-11-04): Taste HALTEN, Vorgabe hintere Maus-Seitentaste; Mikrofon nur offen,
   solange die Taste gedrückt ist; whisper.cpp im Prozess auf DEMSELBEN ggml wie llama.cpp (v1.9.4 ↔ b10900, CMake
   prüft den Gleichstand). Wer llama.cpp hebt, hebt whisper.cpp mit.

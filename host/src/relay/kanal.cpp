@@ -168,6 +168,10 @@ std::string head_json(const Message& m, Sender from) {
         if (from == Sender::App) {
             h["app"] = m.peer;
             h["max"] = m.max_jobs;
+            if (m.leistung > 0 || !m.device.empty()) {
+                h["leistung"] = m.leistung;
+                h["geraet"] = m.device;  // umlaut-ok: Protokollfeld
+            }
         } else {
             h["relay"] = m.peer;
         }
@@ -420,6 +424,16 @@ Decoded decode(std::string_view payload, Sender from) {
                 return fail(kMaxInvalid);
             }
             m.max_jobs = static_cast<int>(*n);
+            // Optional (v014), nachsichtig wie im Relay (Codec.hello): ungültig = nicht angegeben, kein Abbruch.
+            const Json* l = json_find(*j, "leistung");
+            const std::optional<std::uint64_t> lv = l != nullptr ? as_u64(*l) : std::nullopt;
+            m.leistung = lv && *lv <= static_cast<std::uint64_t>(kMaxLeistung) ? static_cast<int>(*lv) : 0;
+            const Json* d = json_find(*j, "geraet");  // umlaut-ok: Protokollfeld
+            if (d != nullptr && d->is_string() && !d->get_ref<const std::string&>().empty() &&
+                d->get_ref<const std::string&>().size() <= kMaxDeviceBytes &&
+                printable_ascii(d->get_ref<const std::string&>())) {
+                m.device = d->get<std::string>();
+            }
         }
         if (!m.data.empty()) {
             return fail(kPieceTooBig);

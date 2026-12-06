@@ -240,14 +240,18 @@ final class PublicListener {
             releasePending(pendingPin);
             pendingPin = null;
 
-            Session session = new Session(app, pin, hello.id(), hello.max(), address, raw, reader, out, relay.hub(),
+            PinStore.Peer peerEntry = relay.pins().peerFor(pin);
+            boolean node = peerEntry == null || peerEntry.node();
+            Session session = new Session(app, pin, node, hello, address, raw, reader, out, relay.hub(),
                     relay.budget(), relay.scheduler());
             established = true;
             gate.success(ticket.key);
             session.start();
             relay.hub().attach(session);
             LOG.info("relay | app_angemeldet | app=" + app + " pin=" + Pins.brief(pin) + " adresse=" + address
-                    + " kennung=" + hello.id() + " max=" + hello.max() + " tls=" + ssl.getSession().getProtocol()
+                    + " kennung=" + hello.id() + " max=" + hello.max() + " klasse=" + (node ? "knoten" : "eigen")
+                    + " leistung_tps=" + hello.leistung() / 10.0 + " gerät=" + (hello.device() == null ? "-"
+                    : hello.device().replace(' ', '_')) + " tls=" + ssl.getSession().getProtocol()
                     + "/" + ssl.getSession().getCipherSuite());
             session.readLoop();
         } catch (PinTrustManager.Rejected e) {

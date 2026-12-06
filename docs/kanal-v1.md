@@ -18,6 +18,10 @@ Plugin ──HTTP──▶ 127.0.0.1:18080 [Relay]  ◀══ wss:// gepinnt bei
   - Pin = `sha256:` + 64 Hex-Zeichen klein über die **DER-Bytes des Blattzertifikats** (nicht nur des Schlüssels).
   - Relay: Das Client-Zertifikat ist Pflicht, die Kette genau **1** Zertifikat lang, sein Pin steht in der Liste. Pins
     haben Namen `[a-z0-9-]{1,32}` (z. B. `gpu-pc`, `laptop`).
+  - Zwei Klassen (2026-12-06, Vertrag v014): `erlaubt.<name>` = eigene App, bekommt alles. `knoten.<name>` =
+    **Rechenknoten** eines Mitspielers (aus `relay.properties` oder der vom Plugin gepflegten `knoten.datei`), bekommt
+    nur Anfragen, die das Plugin freigibt (Abschnitt 6). Ein Name gehört genau einer Klasse; ein Klassenwechsel beendet
+    die laufende Sitzung (Close 1008 `pin_entzogen`).
   - App: bis zu **2** Server-Pins (für einen Schlüsselwechsel). Ohne Pin keine Verbindung – „unbekannte CA ignorieren“
     gibt es nur zusammen mit einem Pin.
   - Schlüssel beider Seiten: EC P-256, selbst signiert.
@@ -46,7 +50,7 @@ u16 Kopflänge (Big Endian, 1..4096) | Kopf: JSON-Objekt, UTF-8 | Datenstück: 0
 
 | `t` | Richtung | Felder | Datenstück |
 |---|---|---|---|
-| `hallo` | App zuerst, Relay antwortet | `v` = 1; `app` bzw. `relay` = Kennung (≤ 64 Zeichen); App: `max` = parallele Aufträge 1…6 | leer |
+| `hallo` | App zuerst, Relay antwortet | `v` = 1; `app` bzw. `relay` = Kennung (≤ 64 Zeichen); App: `max` = parallele Aufträge 1…6; App optional (v014): `leistung` = gemessene Erzeugung in Zehntel-Token/s (0 … 100 000), `geraet` = Beschleuniger (druckbares ASCII ≤ 96) | leer | <!-- umlaut-ok: Protokollfeld -->
 | `anfrage` | Relay → App | `id`, `m` (`GET`/`POST`), `p` (Pfad samt Abfrage, Abschnitt 5), `ct` (optional), `len` (0 … 2 MiB) | erstes Stück |
 | `antwort` | App → Relay | `id`, `s` (200 … 599 – keine 1xx, siehe unten), `ct` (optional), `len` (0 … 16 MiB) | erstes Stück |
 | `daten` | beide | `id` | nächstes Stück |
@@ -55,6 +59,8 @@ u16 Kopflänge (Big Endian, 1..4096) | Kopf: JSON-Objekt, UTF-8 | Datenstück: 0
 - Eine Anfrage bzw. Antwort ist fertig, wenn die Summe ihrer Stücke `len` erreicht. Mehr Bytes als `len`:
   Protokollfehler.
 - `ct`: höchstens 128 druckbare ASCII-Zeichen ohne CR/LF (`typ_ungueltig`).
+- `leistung`/`geraet` (2026-12-06): nur für Verteilung und Anzeige, sie berechtigen zu nichts. Ein ungültiger Wert <!-- umlaut-ok: Protokollfeld -->
+  gilt als nicht angegeben (kein Close) – Leser älterer Fassungen ignorieren die Felder ohnehin.
 - `s` ab 200 (2026-11-08, Sicherheitsprüfung M1): Eine 1xx-Zwischenantwort verwirft der HttpClient des Plugins und
   liest den Body als endgültige Antwort – damit ließen sich Kopfzeilen wie `X-Baumeister-App` unterschieben.
 - Vor dem `hallo` ist jede andere Nachricht ein Protokollfehler. `v` ≠ 1: Close 1008.
@@ -77,6 +83,10 @@ u16 Kopflänge (Big Endian, 1..4096) | Kopf: JSON-Objekt, UTF-8 | Datenstück: 0
   alle lokalen Aufträge ab (ihr Server hört dann auf zu rechnen).
 - Das Relay schickt höchstens `max` Aufträge gleichzeitig (Vorgabe 6 – der App-Server erlaubt 8 Verbindungen);
   weitere warten (≤ 64). Konnte eine Anfrage 30 s lang an keine App gehen: lokale Verbindung zu (RST).
+- Verteilung (seit v014, vorher „zuerst angemeldet“): Unter den freien **zulässigen** Sitzungen bekommt die mit der
+  höchsten Leistung die Anfrage – gemessen als Antwort-Bytes/s fertiger Chat-Antworten (gleitend, α = 0,3), bis dahin
+  aus `leistung`, ohne beides zuerst. Ist eine belegte zulässige Sitzung ≥ 4-mal so schnell, wartet die Anfrage bis zu
+  10 s auf sie. Eine Anfrage, für die nichts frei ist, hält die dahinter nicht auf.
 - Relay: Byte-Budget aller gepufferten Daten ≤ 48 MiB; darüber wird die größte offene Antwort abgebrochen.
 - Relay wartet auf das Ende einer Antwort höchstens 1 900 s (Plugin erlaubt `llm.timeout-sekunden` bis 1 800).
 - Nur **eine** App-Verbindung je Pin gleichzeitig; eine neue mit demselben Pin ersetzt die alte (Close 1001).
@@ -102,13 +112,23 @@ u16 Kopflänge (Big Endian, 1..4096) | Kopf: JSON-Objekt, UTF-8 | Datenstück: 0
   Plugin sieht das wie einen geschlossenen Tunnel.
 - HTTP/1.1, eine Anfrage je Verbindung, Kopf ≤ 16 KiB, `Content-Length` Pflicht bei POST, kein `chunked`, Body
   ≤ 2 MiB (sonst 413). Pfad nicht erlaubt: 404 vom Relay selbst.
+- Freigabe für Rechenknoten (v014): Nur `POST /v1/chat/completions` mit `X-Baumeister-Knoten: offen` darf an einen
+  `knoten.*` gehen. Das Plugin setzt den Kopf nur für Baupläne von Spielern ohne Admin- und Gefahr-Recht; solche Pläne
+  bauen höchstens bis „Inhalte“. Alles andere (Vera, Sprache, Stadt, Ergebnisse, Module, Recherche) geht nur an eigene
+  Apps – auch wenn ein Knoten der einzige freie ist.
 - Antwort an das Plugin: Status und `Content-Type` der App **unverändert**, `Content-Length`,
   `X-Baumeister-App: <pin-name>`, `Connection: close`. Das Relay erfindet **nie** 502/503/504 – der LlmClient schickte
   sonst die ganze Generierung neu.
 - Legt das Plugin auf, bevor die Antwort da ist (EOF am Socket): `abbruch` an die App.
-- Statusdatei `/run/baumeister-relay/status` (`app=<pin-name> seit=<iso>` oder `app=-`) für das Login-Banner.
+- Statusdatei `/run/baumeister-relay/status` (`app=<pin-name> seit=<iso>` oder `app=-`) für das Login-Banner. Seit
+  v014 dahinter `klasse=eigen|knoten max= laufend= erledigt= leistung_tps= gemessen_bps= geraet=` (Leerzeichen im Gerät <!-- umlaut-ok: Protokollfeld -->
+  als `_`) – `/bm knoten` liest das.
 
 ## 7. App ↔ eigener Server
+- Rechenknoten-Modus der App („Meine Grafikkarte diesem Server zur Verfügung stellen“, v014): Die App leitet nur
+  `POST /v1/chat/completions`, `GET /v1/models` und `GET /health` weiter; alles andere beantwortet sie selbst mit 403,
+  ihr Server sieht es nie. Sonst könnte ein fremdes Relay über `…/begleiter/gehoert` mithören, was der Besitzer in sein <!-- umlaut-ok: Protokollfeld -->
+  Mikrofon spricht.  <!-- umlaut-ok: URL-Pfad -->
 - Jeder Auftrag ist eine eigene Loopback-HTTP-Anfrage an `127.0.0.1:<server_port>`: Methode, Pfad, `Content-Type`,
   Body. Den `Host`-Kopf setzt der Transport (Loopback), so greifen die Prüfungen des Servers unverändert.
 - Antwort: Status, `Content-Type`, Body → `antwort` und `daten`.

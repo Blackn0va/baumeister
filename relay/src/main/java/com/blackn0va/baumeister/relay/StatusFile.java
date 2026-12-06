@@ -25,7 +25,17 @@ final class StatusFile {
 
     private static final Logger LOG = RelayLog.LOG;
 
-    record Entry(String app, Instant since) {
+    /**
+     * Eine Zeile je App. Seit v014 dahinter: klasse=eigen|knoten, max, laufend, erledigt, leistung_tps (gemeldet),
+     * gemessen_bps (Antwort-Bytes/s, 0 = noch nicht), geraet (Leerzeichen als _). Das Plugin liest das für /bm knoten; umlaut-ok: Protokollfeld
+     * ein Login-Banner, das nur „app=“ sucht, liest weiter.
+     */
+    record Entry(String app, Instant since, boolean node, int leistung, double measured, long completed, int slots,
+            int max, String device) {
+
+        Entry(String app, Instant since) {
+            this(app, since, false, 0, 0, 0, 0, 0, null);
+        }
     }
 
     private final Path path;
@@ -41,6 +51,11 @@ final class StatusFile {
         }
         for (Entry e : apps) {
             b.append("app=").append(e.app()).append(" seit=").append(e.since().truncatedTo(ChronoUnit.SECONDS))
+                    .append(" klasse=").append(e.node() ? "knoten" : "eigen").append(" max=").append(e.max())
+                    .append(" laufend=").append(e.slots()).append(" erledigt=").append(e.completed())
+                    .append(" leistung_tps=").append(e.leistung() / 10).append('.').append(e.leistung() % 10)
+                    .append(" gemessen_bps=").append(Math.round(e.measured()))
+                    .append(" geraet=").append(e.device() == null ? "-" : e.device().replace(' ', '_')) // umlaut-ok: Protokollfeld
                     .append('\n');
         }
         Path tmp = path.resolveSibling(path.getFileName() + ".neu");

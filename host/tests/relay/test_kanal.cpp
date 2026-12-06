@@ -365,3 +365,25 @@ TEST_CASE("Pin: Eingaben aus den Einstellungen werden geprüft und klein geschri
     CHECK_FALSE(swbh::win::pin_listed("sha256:" + hex, {"sha256:" + std::string(64, 'b')}));
     CHECK_FALSE(swbh::win::pin_listed("sha256:" + hex, {}));
 }
+
+TEST_CASE("Kanal v1: hallo der App mit leistung und geraet (v014) – optional, ungültig gilt als nicht angegeben") {  // umlaut-ok: Protokollfeld
+    relay::Message m;
+    m.type = relay::Type::Hallo;
+    m.peer = "BaumeisterHost/test";
+    m.max_jobs = 6;
+    const std::string plain = relay::encode(m, relay::Sender::App);
+    CHECK(plain.find("leistung") == std::string::npos);
+    m.leistung = 395;
+    m.device = "NVIDIA GeForce RTX 4070 Ti (CUDA)";
+    const relay::Decoded d = relay::decode(relay::encode(m, relay::Sender::App), relay::Sender::App);
+    REQUIRE(d.message.has_value());
+    CHECK(d.message->leistung == 395);
+    CHECK(d.message->device == "NVIDIA GeForce RTX 4070 Ti (CUDA)");
+    CHECK(reason_of(R"({"t":"hallo","v":1,"app":"a","max":2,"leistung":-1,"geraet":"x\ny"})", relay::Sender::App) ==  // umlaut-ok: Protokollfeld
+          "ok");
+    const relay::Decoded bad = relay::decode(
+        payload_of(R"({"t":"hallo","v":1,"app":"a","max":2,"leistung":-1,"geraet":"x\ny"})", {}), relay::Sender::App);  // umlaut-ok: Protokollfeld
+    REQUIRE(bad.message.has_value());
+    CHECK(bad.message->leistung == 0);
+    CHECK(bad.message->device.empty());
+}

@@ -49,8 +49,14 @@ struct RelayLink::Session {
     bool over = false;
     bool hello = false;
     bool hello_late = false;
+    bool compute_only = false;
     std::uint32_t last_id = 0;
 };
+
+bool compute_only_allows(std::string_view method, std::string_view path) {
+    return (method == "POST" && path == "/v1/chat/completions") ||
+           (method == "GET" && (path == "/v1/models" || path == "/health"));
+}
 
 std::optional<std::string> validate(const LinkConfig& c) {
     if (!relay_url_allowed(c.url)) {
@@ -249,10 +255,16 @@ std::string RelayLink::run_session(const LinkConfig& config, std::shared_ptr<win
     const std::string where = relay_host_port(config.url);
     Session s;
     s.conn = conn;
+    s.compute_only = config.compute_only;
     Message hello;
     hello.type = Type::Hallo;
     hello.peer = config.app_name;
     hello.max_jobs = kMaxJobs;
+    if (config.capability) {
+        auto [leistung, device] = config.capability();
+        hello.leistung = std::clamp(leistung, 0, kMaxLeistung);
+        hello.device = printable(device) && device.size() <= kMaxDeviceBytes ? device : std::string();
+    }
     if (!conn->send_binary(encode(hello, Sender::App))) {
         return "Verbindung zu " + where + " brach vor dem hallo ab";
     }
@@ -466,7 +478,16 @@ bool RelayLink::send(Session& s, const std::shared_ptr<Job>& job, const std::str
 
 void RelayLink::process(Session& s, const std::shared_ptr<Job>& job, int port) {
     std::string error;
-    std::optional<LocalResponse> resp = forward_local(*http_, port, job->request, job->cancel, error);
+    std::optional<LocalResponse> resp;
+    if (s.compute_only && !compute_only_allows(job->request.method, job->request.path)) {
+        // Rechenknoten: eigene 403, der eigene Server sieht die Anfrage nie. Im Log nur Methode und Länge – der Pfad
+        // kommt von einem fremden Server.
+        log::warn("Rechenknoten: Auftrag " + std::to_string(job->id) + " abgewiesen (" + job->request.method +
+                  ", kein Rechenauftrag)");
+        resp = LocalResponse{403, std::string("text/plain; charset=utf-8"), std::string("Rechenknoten: nur Rechenaufträge\n")};
+    } else {
+        resp = forward_local(*http_, port, job->request, job->cancel, error);
+    }
     if (job->cancel.cancelled()) {
         return;  // abbruch vom Relay oder Verbindung vorbei – nichts mehr senden
     }

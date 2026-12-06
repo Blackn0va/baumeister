@@ -5,6 +5,15 @@
 Stand: 2026-11-22
 
 ## Festgelegte Entscheidungen (nicht ohne Rückfrage ändern)
+- Rechenknoten (Vertrag v014, 2026-12-06, Nutzer: „jeder seine gpu zur verfügung stellen … node system“). OHNE
+  Rückfrage entschieden (fail-closed): zwei Klassen im Relay – erlaubt.* sieht alles wie bisher, knoten.* bekommt NUR
+  POST /v1/chat/completions mit X-Baumeister-Knoten: offen. Das Plugin setzt den Kopf nur für Baupläne von Spielern
+  ohne baumeister.admin und ohne Gefahr-/Befehlsrecht (BuildService.openToNodes); solche Pläne bauen höchstens bis
+  „Inhalte“ (withCap). Kein offener Beitritt: /bm knoten anmelden (Spieler) → /bm knoten freigeben (baumeister.knoten)
+  schreibt knoten.datei, das Relay liest sie alle 2 s; Hauptdatei gewinnt bei Namen/Pin-Kollision; kaputte Datei =
+  kein Knoten aus ihr. Verteilt werden ganze Aufträge (kein llama.cpp-RPC über das Internet). Host-App im
+  Knotenmodus (grafik_teilen) leitet nur chat/models/health weiter, sonst 403 – sonst hörte ein fremdes Relay über
+  …/begleiter/gehoert mit. Rücknahme der Klassengrenze schickt Sprache und Admin-Bauten an fremde PCs. <!-- umlaut-ok -->
 - Orchester-Erweiterung (2026-11-20/21, Nutzer: „erweiter … alle plugins und anwendungen“, Integration „Ohne
   Rückfrage“): Vertrag und Aufgaben in `.claude/orchestrierung/` (lokal, ausgeschlossen). OHNE Rückfrage entschieden:
   Burghof ab Seite 9 = Pflasterweg Tor→Brunnen, kleiner bleibt leer; Bogenbrücke mit erhöhtem Deck = Stufenrampe bis
@@ -438,6 +447,13 @@ Stand: 2026-11-22
   (ISCC bricht ohne ab, Gegenprobe 2026-11-09: ohne exit 2, mit exit 0).
 
 ## Gemessen (nicht geraten)
+- Rechenknoten (2026-12-06, nur Unit/Integration, NICHT live): Relay 170 Tests (11 neu in NodeTest), Plugin 2089
+  (NodeAdminTest 8), Host 14/14 Testprogramme (Rechenknoten 4 Fälle, 57 Prüfungen; Kanal-Vektor „hallo mit Leistung“).
+  Gegenproben je rot ohne / grün mit: Relay 7 (Klassengrenze, Pfad im Freigabekopf, Zurückhalten, Head-of-line,
+  Kollision Knotendatei, Klassenwechsel, fremde Zeile), Plugin 5 (Admin, Gefahr-Recht, Kopf, Pin-Format, Präfix –
+  der erste Präfix-Test war grün, weil die Namensprüfung auch fing; Test mit „falsch.lotte“ nachgeschärft), Host 3
+  (Sperre, Pfadregel, hallo-Felder). Verteilung: Leistung = Antwort-Bytes/s fertiger Chat-Antworten (α 0,3), bis
+  dahin hallo.leistung × 3 B/s je Token/s (aus AK-34: Plan ~2 000 Token ≈ 6 000 B), Zurückhalten ab Faktor 4 bis 10 s.
 - Rückgängig-Tiefe 50 (2026-11-17): dev01 Heap fest 5 GB (`-Xmx5G`, Xms = Xmx), nach GC 0,48 GB belegt (gc.log
   17:37, 0 Spieler); 87 Bauten aus den Logs der letzten Tage: Median 1 297 Blöcke, p90 5 221, größter 45 802; erlaubt
   150 000 je Plan, 1 000 000 je Bauteil. Live (Tiefe 7, 8 Brücken à 44 Blöcke über die Konsole, `stapel_probe.py`):
@@ -1064,6 +1080,15 @@ Stand: 2026-11-22
   sauber 10/24, aber 3 877 s statt 2 916 s und 18 932 statt 15 805 Token (+33 %/+20 %). Die Windmühle bleibt eine Leiter
   fast gleicher Schritte – weder Prompt-Regel noch DRY halten sie auf; die Windmühle allein streut 277–498 s. Offen:
   24er-Lauf ohne DRY, ob DRY die Mehrzeit trägt. Branch claude/orchester-t027-7b7bba bleibt liegen.
+- AK-34 nachgemessen (2026-12-05, nicht übernommen): design ≤ 500 OHNE DRY gegen main, ein llama-server (b10900-vk,
+  -c 8192), PlanBench 24: main 20/1/3, sauber 10, 3 111 s, 14 116 Token – Variante 20/3/1, sauber 8, 2 657 s, 13 628 Token.
+  Windmühle je 3×: main 393/326/77 s (sofort/verworfen/sofort), Variante 375/564/322 s (nachgebessert/nachgebessert/sofort).
+  Der Ausgangsfehler (design läuft bis 700 Zeichen) kam in 40 Antworten nicht wieder: längster design 401 Zeichen, die
+  Grenze 500 greift also nie – die Unterschiede sind Streuung (12 von 24 Aufträgen wechseln das Ergebnis zwischen den
+  Läufen bei Temperatur 0.4). Die Wiederholung sitzt heute in den Schritten (bis 58 von 60 Schritten gleich bis auf pos,
+  Windmühle, Marktstand, Pferdestall) und wird von maxItems 60 schon begrenzt. Ein einzelner 24er-Lauf kann
+  „ohne Verschlechterung“ nicht entscheiden – dafür bräuchte es mehrere Läufe je Seite (je ~50 min). Rohdaten
+  C:\swb\ak34-ergebnis.
 - Module (T-030/T-031/T-032, 2026-11-22): modul_json nach Vertrag v012; Host und Mod lehnen unbekannte Felder ab (400 bzw.
   verwerfen) – Falle: ein neues Feld im Plugin braucht Host- und Mod-Änderung zugleich. Host über 256 KiB → 413 vom
   HTTP-Parser. Plugin-Menü schaltet über performCommand, die Rechte prüft ModuleSwitch.
@@ -1587,6 +1612,13 @@ Stand: 2026-11-22
 
 Nur in der lokalen Fassung (Betriebsprotokoll des Servers).
 ## Offen
+- Stadtleben-Takt auf dev01 (Celeron J4125, 4 Kerne) seit 1e1e93b stündlich im Log (`stadtleben | takt |`). Erste Zeile
+  2026-12-05 15:27: bewohner=0 (niemand online – Bewohner erscheinen nur um Spieler), Mittel 0,005 ms, p99 0,024 ms,
+  Stundenhöchstwert 4,307 ms ohne Ursache im Stadtleben. Mit Bewohnern erst messbar, wenn jemand spielt – die Zeile
+  zeigt es dann von selbst.
+- Vertrag v013 (M13 Stadtleben v2, AK-40–45) am 2026-12-05 als erfüllt markiert: alle Nachweise da (siehe Gemessen
+  „Stadtleben v2“ und T-038), Arbeitsort an einem Bau inzwischen auch live (Laterne, T-038). Offen bleibt nur, was
+  einen Spieler braucht: Ansicht im echten Client, Takt mit Bewohnern auf dem Celeron (stündliche Zeile).
 - Stadtleben v1 (T-020): auf dev01 seit 2026-11-22 10:14 an (Nutzerwunsch), KI-Host dort nicht erreichbar. Offen: Takt auf dem Celeron,
   sichtbare Tätigkeiten im echten Client, Arbeitsort an einem Bau nur per Unit-Test (live nur Warp und
   Reisepunkt), Paper mit EssentialsX seit T-026 gemessen, Stehplatz unter Dach seit T-026 gerichtet,
@@ -1625,8 +1657,8 @@ Nur in der lokalen Fassung (Betriebsprotokoll des Servers).
   Reserved“ – kein Code, keine Grafik übernehmen. LLM über LangChain4j (Ollama, OpenAI, Gemini, Mistral), Sprache lokal
   mit sherpa-onnx, Ollama-Installer im Mod. Werkzeuge: give_item, get_nearest_ore_location, get_nearest_village,
   get_nearest_nether_fortress, teleport_to_player, follow, memory, place_torch, blast_monsters, Karma. Ideen offen:
-  Erz-Suche für Vera, Karma; Ollama als einfacherer Unterbau für fremde Server (OpenAI-kompatibel) – ob unser
-  json_schema dort greift, ist NICHT geprüft.
+  Erz-Suche für Vera, Karma; Ollama als einfacherer Unterbau für fremde Server (OpenAI-kompatibel) – json_schema greift
+  dort (gemessen 2026-11-08, siehe Gemessen „Ollama 0.40.15“).
 - Schematics: Funktion der ausgeschnittenen Wiki-Schaltungen nicht gemessen (nur baubar); alte .schematic (MCEdit)
   und große Schematics (Olymp, bedwars) nur per Unit-Test, nicht live gebaut; Vorbilder fürs Lehrset aus den Wiki-Bauten erst nach Klärung, ob ein trainiertes Modell unter
   „share alike“ fällt. Gelände: Senken-Regel (WaterTable) noch nur in der Erdwelt. Logik-Ausgänge ohne Schilder.
@@ -1749,3 +1781,12 @@ Nur in der lokalen Fassung (Betriebsprotokoll des Servers).
   Bauplatzes, Prüfung der Rückgängig-Einträge beim Start.
 - Betrieb: `/bm neuladen` im laufenden Server prüfen. `server/dev01/start.sh` und Drop-in nur mit Bestätigung einspielen,
   danach free/vmstat/RSS, `/bm leistung` und gc.log messen.
+- 2026-11-23 19:26 dev01 auf 72d6e96 (T-037 Bauen), Jar 88ff3d2eb7a8ba90, Done 43,7 s, 0 Fehler, Sicherung plugins-backup-2026-11-23/vor-72d6e96-1926, bauen.an=false. Offen: WorldGuard-Sperre für Bau-/Arbeitsfelder live nicht belegt (Testbot war Op), Paper 26.2 nicht gemessen.
+- 2026-11-24 22:14 dev01 auf 6d08faf (Abschalten mit Fehlergrenze je Schritt), Jar 19a6377ff38c252c, Done 45,5 s, 0 Fehler; Abschalten des alten Jars diesmal ohne Fehler, weil vor dem Tausch gestoppt.
+- Falle (gemessen 2026-11-21/22/23): Jar unter laufendem Server ersetzen → onDisable wirft NoClassDefFoundError (CompanionVoicechat$Stream), alle späteren shutdowns fielen aus. Deploy immer: systemctl stop → sichern → cp → start.
+
+- 2026-11-24 23:59: 82625c7 (T-038) auf dev01, Done 44,4 s, 0 Fehler, altes Jar fehlerfrei abgeschaltet, Sicherung vor-82625c7-2359.
+
+- 2026-12-05 13:41: 228e8c7 (seltenere Ausfall-Erinnerung) auf dev01, Done 45,5 s, 0 Fehler, altes Jar fehlerfrei abgeschaltet, Sicherung plugins-backup-2026-12-05/vor-228e8c7-1341. KI-Host seit 2026-11-25 aus (je Dienst eine Startzeile, wie erwartet).
+- 2026-12-05 14:26: 1e1e93b (Stadtleben-Takt stündlich im Log) auf dev01, Done 45,5 s, 0 Fehler, Sicherung
+  plugins-backup-2026-12-05/vor-1e1e93b-1426.

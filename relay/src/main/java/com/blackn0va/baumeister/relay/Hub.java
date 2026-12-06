@@ -13,8 +13,16 @@ import java.util.concurrent.locks.ReentrantLock;
  * - Je Pin höchstens eine Sitzung; eine neue mit demselben Pin ersetzt die alte (Close 1001 „ersetzt“).
  * - Je Sitzung höchstens max Anfragen gleichzeitig (aus dem hallo der App, ≤ 6); weitere warten in einer Schlange
  *   (≤ 64, in Ankunftsreihenfolge). Die Frist von 30 s je wartender Anfrage überwacht LocalExchange selbst.
- * - Mehrere Apps: Die zuerst angemeldete mit freiem Platz bekommt die nächste Anfrage. Feste Reihenfolge statt
- *   Lastverteilung – mit Vera-Sätzen (gehört/sagen) zählt, welche App antwortet (X-Baumeister-App).
+ * - Klassen (Vertrag v014): Rechenknoten (knoten.*) bekommen nur Anfragen mit openToNodes; alles andere geht nur an
+ *   eigene Apps (erlaubt.*), auch wenn ein Knoten der einzige freie ist. Wer das lockert, schickt Sprachaufnahmen,
+ *   Vera-Gespräche und Admin-Bauten an fremde PCs.
+ * - Verteilung nach Leistung (v014, vorher feste Reihenfolge „zuerst angemeldet“): Unter den freien zulässigen
+ *   Sitzungen bekommt die mit der höchsten Leistung (rank) die Anfrage; Gleichstand → zuerst angemeldet. Eine Anfrage,
+ *   für die gerade nichts frei ist, hält die dahinter nicht auf (kein Head-of-line: eine Vera-Anfrage wartet auf die
+ *   eigene App, während ein Bauplan an einen freien Knoten geht).
+ * - Zurückhalten: Ist eine belegte zulässige Sitzung mindestens HOLD_FACTOR-mal so schnell wie die beste freie, wartet
+ *   die Anfrage bis zu HOLD_NANOS auf sie – ein 14B auf einer RTX braucht für einen Plan Sekunden bis Minuten, eine NPU
+ *   ein Vielfaches. Danach nimmt sie den freien Platz (die Wartefrist von 30 s in LocalExchange bleibt unberührt).
  * - Byte-Budget: Ist es voll, wird die größte offene Antwort abgebrochen (abbruch an die App, RST zum Plugin).
  *
  * Sperrreihenfolge: Hub-Sperre nie während Ein-/Ausgabe und nie beim Aufruf von Session oder LocalExchange halten –
@@ -35,6 +43,18 @@ final class Hub {
 
     private record Assignment(LocalExchange exchange, Session session) {
     }
+
+    /** So lange darf eine Anfrage auf eine deutlich schnellere, belegte App warten. */
+    static final long HOLD_NANOS = 10_000_000_000L;
+    static final double HOLD_FACTOR = 4.0;
+    /** Gleitender Mittelwert der Messung. */
+    static final double ALPHA = 0.3;
+    /**
+     * Antwort-Bytes je Sekunde je Token/s aus dem hallo, solange keine Sitzung beides hat (gemessen T-024/AK-34: Plan
+     * ~2 000 Token, ~6 000 Bytes JSON, mit Lesen des Prompts ~3,6 B/s je Token/s). Danach eicht sich der Faktor an
+     * der ersten Sitzung, die leistung meldet und schon gemessen ist.
+     */
+    static final double DEFAULT_BYTES_PER_TOKEN = 3.0;
 
     Hub(Limits limits, ByteBudget budget, StatusFile status) {
         this.limits = limits;
@@ -208,21 +228,92 @@ final class Hub {
         return best;
     }
 
-    /** Unter der Sperre: wartende Anfragen auf freie Plätze verteilen. */
+    /** Zurückgehaltene Anfragen erneut verteilen (Takt des Relays, alle paar 100 ms). */
+    void tick() {
+        List<Assignment> out = new ArrayList<>();
+        lock.lock();
+        try {
+            dispatch(out);
+        } finally {
+            lock.unlock();
+        }
+        deliver(out);
+    }
+
+    /** Fertige Chat-Antwort: Bytes und Dauer seit der Zuteilung in die Leistung der Sitzung. */
+    void measured(Session s, long bytes, long nanos) {
+        if (bytes <= 0 || nanos <= 0) {
+            return;
+        }
+        double bps = bytes * 1e9 / nanos;
+        lock.lock();
+        try {
+            s.measured = s.measured == 0 ? bps : ALPHA * bps + (1 - ALPHA) * s.measured;
+            s.completed++;
+        } finally {
+            lock.unlock();
+        }
+        writeStatus();
+    }
+
+    /** Leistung einer Sitzung für die Verteilung (Antwort-Bytes/s); unter der Sperre. */
+    double rank(Session s) {
+        if (s.measured > 0) {
+            return s.measured;
+        }
+        if (s.leistung > 0) {
+            return s.leistung / 10.0 * bytesPerToken();
+        }
+        // Weder gemessen noch gemeldet (App vor v014): zuerst ausprobieren, dann zählt die Messung.
+        return Double.MAX_VALUE;
+    }
+
+    /** Eichung: gemessene B/s je gemeldetem Token/s der ersten Sitzung, die beides hat. */
+    private double bytesPerToken() {
+        for (Session s : sessions) {
+            if (s.measured > 0 && s.leistung > 0) {
+                return s.measured / (s.leistung / 10.0);
+            }
+        }
+        return DEFAULT_BYTES_PER_TOKEN;
+    }
+
+    private static boolean eligible(Session s, LocalExchange e) {
+        return !s.isClosing() && (!s.node || e.openToNodes());
+    }
+
+    /** Unter der Sperre: wartende Anfragen auf freie Plätze verteilen (Reihenfolge der Ankunft, ohne Head-of-line). */
     private void dispatch(List<Assignment> out) {
-        while (!waiting.isEmpty()) {
-            Session target = null;
+        long now = System.nanoTime();
+        var it = waiting.iterator();
+        while (it.hasNext()) {
+            LocalExchange e = it.next();
+            Session free = null;
+            double freeRank = -1;
+            double busyRank = -1;
             for (Session s : sessions) {
-                if (!s.isClosing() && s.slots < s.max) {
-                    target = s;
-                    break;
+                if (!eligible(s, e)) {
+                    continue;
+                }
+                double r = rank(s);
+                if (s.slots < s.max) {
+                    if (r > freeRank) {
+                        free = s;
+                        freeRank = r;
+                    }
+                } else if (r > busyRank) {
+                    busyRank = r;
                 }
             }
-            if (target == null) {
-                return;
+            if (free == null) {
+                continue;
             }
-            target.slots++;
-            out.add(new Assignment(waiting.poll(), target));
+            if (busyRank >= HOLD_FACTOR * freeRank && now - e.started() < HOLD_NANOS) {
+                continue;
+            }
+            free.slots++;
+            it.remove();
+            out.add(new Assignment(e, free));
         }
     }
 
@@ -241,8 +332,14 @@ final class Hub {
     void writeStatus() {
         synchronized (status) {
             List<StatusFile.Entry> apps = new ArrayList<>();
-            for (Session s : sessions()) {
-                apps.add(new StatusFile.Entry(s.app, s.since));
+            lock.lock();
+            try {
+                for (Session s : sessions) {
+                    apps.add(new StatusFile.Entry(s.app, s.since, s.node, s.leistung, s.measured, s.completed,
+                            s.slots, s.max, s.device));
+                }
+            } finally {
+                lock.unlock();
             }
             status.write(apps);
         }

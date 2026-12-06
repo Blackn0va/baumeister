@@ -48,13 +48,14 @@ class BaumeisterCommandTest {
         // tunnel, treppe, brücke, weiterbauen seit 2026-11-16 (Graben und Brücken, Rechte wie bau).
         assertEquals(List.of("bau", "tunnel", "treppe", "brücke", "weiterbauen", "stop", "rückgängig", "status",
                 "bildschirm", "bauteile", "schematics", "katalog", "fortschritt", "komm",
-                "vorschau", "warteschlange", "karte", "begleiter", "stadtleben", "module", "helfer"), player(""));
+                "vorschau", "warteschlange", "karte", "begleiter", "stadtleben", "knoten", "module", "helfer"),
+                player(""));
     }
 
     @Test
     void adminsSeeEveryMainName() {
         List<String> all = admin("");
-        assertEquals(51, all.size(), all.toString());  // 51 seit module (2026-11-22)
+        assertEquals(52, all.size(), all.toString());  // 52 seit knoten (2026-12-06)
         assertTrue(all.containsAll(List.of("portal", "einrichten")));
         assertTrue(all.containsAll(List.of("befehle", "befehlsblock", "selbsttest")));
         assertTrue(all.containsAll(List.of("bauteil", "spawn", "stadt", "stadtwelt", "tempo", "helfer", "logik", "logikbei",
@@ -215,7 +216,7 @@ class BaumeisterCommandTest {
     void travelCommandsNeedTheTravelRight() {
         assertEquals(List.of("bau", "tunnel", "treppe", "brücke", "weiterbauen", "stop", "rückgängig", "status",
                 "bildschirm", "bauteile", "schematics", "katalog", "fortschritt", "komm", "vorschau", "warteschlange",
-                "orte", "karte", "ort", "begleiter", "stadtleben", "module", "helfer"), traveller(""));
+                "orte", "karte", "ort", "begleiter", "stadtleben", "knoten", "module", "helfer"), traveller(""));
         assertEquals(List.of(), player("ort", ""));
         assertEquals(List.of(), player("orte", ""));
     }

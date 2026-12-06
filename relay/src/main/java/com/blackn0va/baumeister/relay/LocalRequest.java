@@ -14,11 +14,17 @@ import java.util.Locale;
  * einem Browser auf dev01 (heute keiner) könnte sonst über einen umgebogenen Namen POSTs an 127.0.0.1:18080 schicken –
  * die tragen dann ihren eigenen Host-Kopf (ASVS V14.5.3).
  *
+ * Freigabe für Rechenknoten (Vertrag v014): Nur „X-Baumeister-Knoten: offen“ an POST /v1/chat/completions macht eine
+ * Anfrage für knoten.* zugänglich. Jeder andere Wert, jede andere Methode oder jeder andere Pfad (auch mit Abfrage)
+ * bleibt bei den eigenen Apps – ein Tippfehler im Plugin schickt so nie Sprache oder Vera an einen Fremden.
+ *
  * Threads: unveränderlich. Fehler: HttpFailure mit 4xx.
  */
-record LocalRequest(String method, String target, String contentType, long length) {
+record LocalRequest(String method, String target, String contentType, long length, boolean openToNodes) {
 
     static final int MAX_HEADER = 16 * 1024;
+    static final String CHAT_PATH = "/v1/chat/completions";
+    static final String NODE_HEADER = "x-baumeister-knoten";
 
     static LocalRequest check(HttpHead h, int localPort) throws HttpFailure {
         if (!h.version().equals("HTTP/1.1")) {
@@ -63,7 +69,8 @@ record LocalRequest(String method, String target, String contentType, long lengt
         if (contentType != null && !Codec.printableAscii(contentType, Codec.MAX_CONTENT_TYPE)) {
             throw new HttpFailure(400, "content_type");
         }
-        return new LocalRequest(h.method(), h.target(), contentType, length);
+        boolean open = post && h.target().equals(CHAT_PATH) && "offen".equals(h.header(NODE_HEADER));
+        return new LocalRequest(h.method(), h.target(), contentType, length, open);
     }
 
     static boolean hostAllowed(String host, int localPort) {

@@ -2,7 +2,8 @@
 # Format: eine Zeile „schlüssel=wert“, UTF-8, „#“ für Kommentare. Unbekannte oder doppelte Schlüssel sind ein Fehler –
 # das Relay startet dann nicht (Exitcode 78) und nennt die Zeile. Prüfen als root:
 #   env CREDENTIALS_DIRECTORY=/etc/baumeister-relay /opt/temurin-25-jre/bin/java -jar /opt/baumeister-relay/baumeister-relay.jar --prüfen
-# erlaubt.* gilt ohne Neustart (spätestens nach 2 s), alles andere erst nach „systemctl restart baumeister-relay“.
+# erlaubt.* und knoten.* gelten ohne Neustart (spätestens nach 2 s), alles andere erst nach
+# „systemctl restart baumeister-relay“.
 
 # Plugin-Seite (llm.url im Plugin zeigt hierher). Nur Loopback – 127.0.0.1 oder ::1, anderes lehnt das Relay ab.
 lokal.adresse=127.0.0.1
@@ -23,3 +24,9 @@ status.datei=/run/baumeister-relay/status
 # Erlaubte Apps: Name ([a-z0-9-], 1–32 Zeichen) = Pin der App (in der Host-App unter „Eigener Fingerabdruck“). Der
 # Name steht in X-Baumeister-App jeder Antwort. Ohne Eintrag hält das Relay 18080 trotzdem belegt und weist jede App ab.
 #erlaubt.gpu-pc=sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+# Rechenknoten (2026-12-06, docs/fernverbindung.md): PCs von Mitspielern. Sie bekommen NUR Baupläne, die das Plugin
+# freigibt (Spieler ohne Admin- und Gefahr-Recht) – nie Sprache, Vera, Stadt, Admin-Bauten. Von Hand hier oder über
+# /bm knoten freigeben in der knoten.datei (gehört dem Minecraft-Benutzer; nur knoten.*-Zeilen, sonst gilt keine).
+#knoten.lotte=sha256:0000000000000000000000000000000000000000000000000000000000000000
+#knoten.datei=/var/lib/baumeister-knoten/knoten.properties
