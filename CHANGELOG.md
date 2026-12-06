@@ -5,6 +5,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Dashboard-Spielerbuch:** Profile aller Spieler aus Vanilla-Statistik, Fortschritten, usercache und Essentials
+  (Spielzeit, zuletzt online, Tode, Kills, Strecke, Abbau, Geld, Ort beim Abmelden), Ranglisten und Profilansicht mit
+  Aktionen; Befehlspalette findet jeden Spieler. MCP: spielerbuch.
 - **Dashboard-Leitstand:** Weltkarte aller Welten aus den Minikarten-Daten des Plugins (ohne einen Chunk zu laden),
   Spieler live auf der Karte, Live-Feed aus dem Server-Log mit Hinweisen (Betreten, Chat, Start/Stopp, Lags, Fehler),
   Chat an alle, 7-Tage-Verlauf (CPU, RAM, Spieler, TPS) und eine Befehlspalette (Strg+K). MCP: ereignisse,

@@ -157,7 +157,7 @@ $('abmelden').addEventListener('click', async () => {
 // Die Seiten behalten ihre alten Namen, damit Lesezeichen wie #konsole weiter funktionieren.
 const BEREICHE = {
   system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['test', 'Sicherheit']],
-  minecraft: [['leitstand', 'Leitstand'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['mods', 'Mods'],
+  minecraft: [['leitstand', 'Leitstand'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['mods', 'Mods'],
     ['knoten', 'Knoten']],
   werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
     ['erreichbarkeit', 'Erreichbarkeit']],
@@ -198,6 +198,7 @@ function wechsle(name) {
   if (name === 'ki') ladeKi();
   if (name === 'konto' || name === 'mcp') ladeKonto();
   if (name === 'leitstand') starteLeitstand();
+  if (name === 'spielerbuch') ladeSpielerbuch();
   if (name === 'übersicht') ladeVerlauf();
   if (name === 'notizen') ladeNotizen();
   if (name === 'aufgaben') ladeAufgaben();
@@ -1510,6 +1511,7 @@ function paletteEinträge() {
     for (const [seite, text] of seiten) e.push({ text: text, unter: g, tun: () => wechsle(seite) });
   }
   const mc = (zustand.letzteÜbersicht && zustand.letzteÜbersicht.minecraft) || {};
+  for (const p of buch.spieler) e.push({ text: p.name + ' – Profil', unter: 'Spielerbuch', tun: () => { wechsle('spielerbuch'); zeigeProfil(p.uuid); } });
   for (const n of mc.spieler || []) {
     e.push({ text: n + ' auf der Karte zeigen', unter: 'Spieler', tun: () => { wechsle('leitstand'); setTimeout(() => { const p = karte.spieler.find((x) => x.name === n); if (p) { karte.x = p.x; karte.z = p.z; karte.zoom = 1; zeichneKarte(); } }, 600); } });
   }
@@ -1557,6 +1559,115 @@ function öffnePalette() {
 document.addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && !$('app').hidden) { ev.preventDefault(); öffnePalette(); }
 });
+
+// ---------------------------------------------------------------- Spielerbuch
+
+const buch = { spieler: [], online: [] };
+
+function farbeVon(uuid) {
+  let h = 0;
+  for (const c of uuid) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return 'hsl(' + (h % 360) + ' 55% 45%)';
+}
+
+function spielerBild(p, gross) {
+  const b = el('div', { class: 'spieler-bild' + (gross ? ' gross' : ''), text: (p.name || '?').replace(/^\./, '').slice(0, 2).toUpperCase() });
+  b.style.background = farbeVon(p.uuid);
+  return b;
+}
+
+function dauerLang(s) {
+  if (!s) return '0 min';
+  const t = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return (t ? t + ' T ' : '') + (h ? h + ' h ' : '') + (t ? '' : m + ' min');
+}
+
+function vorWann(ms) {
+  if (!ms) return '–';
+  const s = (Date.now() - ms) / 1000;
+  if (s < 3600) return 'vor ' + Math.max(1, Math.round(s / 60)) + ' min';
+  if (s < 86400) return 'vor ' + Math.round(s / 3600) + ' h';
+  return 'vor ' + Math.round(s / 86400) + ' Tagen';
+}
+
+async function ladeSpielerbuch() {
+  let d;
+  try { d = await api('spielerbuch'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  buch.spieler = d.spieler;
+  buch.online = d.online || [];
+  zeichneSpielerbuch();
+}
+
+function zeichneSpielerbuch() {
+  const q = $('buch-suche').value.toLowerCase().trim();
+  const nach = $('buch-sortierung').value;
+  const liste = buch.spieler.filter((p) => !q || p.name.toLowerCase().includes(q))
+    .sort((a, b) => (b[nach] || 0) - (a[nach] || 0));
+  $('buch-anzahl').textContent = buch.spieler.length + ' Spieler · ' + buch.online.length + ' online';
+  const max = Math.max(1, ...liste.map((p) => p[nach] || 0));
+  $('buch-raster').replaceChildren(...liste.map((p, i) => {
+    const on = buch.online.includes(p.name);
+    const wert = { spielzeit_s: dauerLang(p.spielzeit_s), zuletzt_ms: on ? 'jetzt online' : vorWann(p.zuletzt_ms),
+      abgebaut: p.abgebaut.toLocaleString('de-DE') + ' Blöcke', strecke_km: zahl(p.strecke_km, 1) + ' km',
+      mob_kills: p.mob_kills.toLocaleString('de-DE') + ' Monster', tode: p.tode + ' Tode', fortschritte: p.fortschritte + ' Fortschritte' }[nach];
+    const balken = el('div', { class: 'balken' });
+    const füllung = el('div');
+    füllung.style.width = (nach === 'zuletzt_ms' ? 100 : 100 * (p[nach] || 0) / max).toFixed(1) + '%';
+    balken.append(füllung);
+    return el('article', { class: 'karte spieler-karte' + (on ? ' online' : ''), onclick: () => zeigeProfil(p.uuid) },
+      el('div', { class: 'zeile' }, el('span', { class: 'rang', text: '#' + (i + 1) }), spielerBild(p),
+        el('div', null, el('strong', { text: p.name }), el('div', { class: 'neben', text: on ? '● online' : vorWann(p.zuletzt_ms) }))),
+      el('div', { class: 'großwert klein-wert', text: wert }), balken,
+      el('div', { class: 'neben', text: dauerLang(p.spielzeit_s) + ' · ' + p.tode + ' Tode · ' + zahl(p.strecke_km, 0) + ' km' }));
+  }));
+}
+
+$('buch-suche').addEventListener('input', zeichneSpielerbuch);
+$('buch-sortierung').addEventListener('change', zeichneSpielerbuch);
+
+async function zeigeProfil(uuid) {
+  let p;
+  try { p = await api('spielerbuch/profil?uuid=' + encodeURIComponent(uuid)); } catch (e) { melde(e.message, true); return; }
+  $('profil-bild').replaceWith(Object.assign(spielerBild(p, true), { id: 'profil-bild' }));
+  $('profil-name').textContent = p.name;
+  const on = buch.online.includes(p.name);
+  $('profil-marken').replaceChildren(...[on ? ['online', 'ok'] : null, p.op ? ['OP', 'warn'] : null,
+    p.whitelist ? ['Whitelist', ''] : null, p['gebannt'] ? ['gebannt', 'fehler'] : null].filter(Boolean)
+    .map(([t, k]) => el('span', { class: 'projekt-marke ' + k, text: t })));
+  const werte = [['Spielzeit', dauerLang(p.spielzeit_s)], ['Zuletzt', on ? 'jetzt' : (p.zuletzt_ms ? zeit(p.zuletzt_ms) : '–')],
+    ['Tode', p.tode], ['Monster besiegt', p.mob_kills], ['Spieler besiegt', p.spieler_kills],
+    ['Strecke', zahl(p.strecke_km, 1) + ' km'], ['Abgebaut', p.abgebaut.toLocaleString('de-DE')],
+    ['Hergestellt', p.hergestellt.toLocaleString('de-DE')], ['Sprünge', (p['sprünge'] || 0).toLocaleString('de-DE')],
+    ['Fortschritte', p.fortschritte], ['Geld', p.geld != null ? p.geld.toLocaleString('de-DE') : '–'],
+    ['Letzter Ort', p.ort ? p.ort.welt + ' ' + p.ort.x + ' / ' + p.ort.z : '–']];
+  $('profil-werte').replaceChildren(...werte.map(([k, v]) => el('div', { class: 'profil-wert' }, el('small', { class: 'neben', text: k }), el('strong', { text: String(v) }))));
+  const akt = (text, art, klasse) => el('button', { class: 'klein ' + (klasse || ''), text, onclick: (e) => spieler(e.target, art, p.name) });
+  $('profil-aktionen').replaceChildren(...[
+    el('button', { class: 'klein primär', text: 'Auf der Karte', onclick: () => {
+      $('profil').close();
+      wechsle('leitstand');
+      setTimeout(() => {
+        const live = karte.spieler.find((x) => x.name === p.name);
+        const o = live || p.ort;
+        if (!o) { melde('Kein bekannter Ort.', true); return; }
+        if (o.welt !== karte.welt && $('karte-welt').querySelector('option[value="' + CSS.escape(o.welt) + '"]')) { $('karte-welt').value = o.welt; wähleWelt(o.welt); }
+        karte.x = o.x; karte.z = o.z; karte.zoom = 1; zeichneKarte();
+      }, 700);
+    } }),
+    on ? akt('Kicken', 'kick') : null, p.op ? akt('OP entziehen', 'deop') : akt('OP geben', 'op'),
+    p.whitelist ? akt('Von der Whitelist', 'whitelist-remove') : akt('Auf die Whitelist', 'whitelist-add'),
+    p['gebannt'] ? akt('Bann aufheben', 'pardon', 'ok') : akt('Bannen', 'ban', 'gefahr')].filter(Boolean));
+  const liste = (titel, einträge) => el('div', { class: 'profil-liste' }, el('h2', { text: titel }),
+    ...(einträge || []).map(([n, v]) => el('div', { class: 'zeile' }, el('span', { text: n.replace(/_/g, ' ') }), el('span', { class: 'neben', text: Number(v).toLocaleString('de-DE') }))));
+  $('profil-listen').replaceChildren(liste('Meist abgebaut', p.abgebaut_top), liste('Besiegt', p['getötet_top']),
+    liste('Gestorben durch', p['getötet_von']), liste('Hergestellt', p.hergestellt_top));
+  $('profil').showModal();
+}
+
+$('profil-zu').addEventListener('click', () => $('profil').close());
+$('profil').addEventListener('click', (ev) => { if (ev.target === $('profil')) $('profil').close(); });
 
 $('palette-knopf').addEventListener('click', öffnePalette);
 

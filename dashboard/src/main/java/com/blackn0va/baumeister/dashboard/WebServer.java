@@ -276,6 +276,9 @@ final class WebServer {
                     send(ex, 200, "application/octet-stream", img);
                 }
                 case "karte/spieler" -> json(ex, 200, ok(Map.of("spieler", ls().positions())));
+                case "spielerbuch" -> json(ex, 200, ok(Map.of("spieler", ls().buch.all(), "online",
+                        dash.minecraftNow().getOrDefault("spieler", List.of()))));
+                case "spielerbuch/profil" -> json(ex, 200, ok(ls().buch.detail(q.get("uuid"))));
                 case "ereignisse" -> json(ex, 200, ok(Map.of("ereignisse", ls().ereignisse.since(longOf(q.get("ab"),
                         0), 200), "letzte", ls().ereignisse.lastId())));
                 case "metriken" -> json(ex, 200, ok(Map.of("punkte", ls().metriken.query(System.currentTimeMillis(),

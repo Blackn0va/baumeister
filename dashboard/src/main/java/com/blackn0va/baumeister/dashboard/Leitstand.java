@@ -25,15 +25,18 @@ final class Leitstand {
     final Weltkarte karte;
     final Ereignisse ereignisse;
     final Metriken metriken;
+    final Spielerbuch buch;
     private List<Object> positions = List.of();
     private long positionsUntil;
 
-    Leitstand(Dashboard dash, Clock clock, Weltkarte karte, Ereignisse ereignisse, Metriken metriken) {
+    Leitstand(Dashboard dash, Clock clock, Weltkarte karte, Ereignisse ereignisse, Metriken metriken,
+            Spielerbuch buch) {
         this.dash = dash;
         this.clock = clock;
         this.karte = karte;
         this.ereignisse = ereignisse;
         this.metriken = metriken;
+        this.buch = buch;
     }
 
     synchronized List<Object> positions() {

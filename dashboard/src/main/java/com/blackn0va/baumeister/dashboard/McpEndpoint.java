@@ -115,6 +115,8 @@ final class McpEndpoint {
                     "Kennung aus ablage_liste"), false),
             new Tool("ereignisse", "Letzte Ereignisse des Servers: Betreten, Verlassen, Chat, Start/Stopp, Fehler,"
                     + " Aktionen im Dashboard.", schema("anzahl?", "integer", "wie viele (1-200, Vorgabe 50)"), false),
+            new Tool("spielerbuch", "Alle Spieler, die je auf dem Server waren: Spielzeit, zuletzt online, Tode, Kills,"
+                    + " Strecke, Abbau, Fortschritte, OP/Whitelist/Bann. Nach Spielzeit sortiert.", schema(), false),
             new Tool("spieler_positionen", "Wer ist online und wo (Welt, x, y, z).", schema(), false),
             new Tool("erreichbarkeit", "Erreichbarkeit der vom Admin eingetragenen Dienste (Status, ms, TLS-Tage).",
                     schema(), false),
@@ -246,6 +248,13 @@ final class McpEndpoint {
                     int anzahl = args.get("anzahl") instanceof Json.Num num ? (int) Math.max(1, Math.min(200,
                             num.exactLong().orElse(50))) : 50;
                     yield Json.write(l.ereignisse.since(0, anzahl));
+                }
+                case "spielerbuch" -> {
+                    Leitstand l = leitstand;
+                    if (l == null) {
+                        throw new Dashboard.UserError(503, "Leitstand nicht geladen.");
+                    }
+                    yield Json.write(l.buch.all());
                 }
                 case "spieler_positionen" -> {
                     Leitstand l = leitstand;

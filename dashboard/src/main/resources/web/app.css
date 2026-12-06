@@ -264,3 +264,27 @@ dialog h2 { color: var(--text); font-size: 1.05rem; }
 .palette li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0.7rem; border-radius: 0.4rem;
               cursor: pointer; }
 .palette li.aktiv, .palette li:hover { background: #2a2140; }
+
+/* ---------------------------------------------------------------- Spielerbuch (2026-12-06) */
+.buch-raster { display: grid; gap: 1rem; margin-top: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); }
+.spieler-karte { cursor: pointer; display: flex; flex-direction: column; gap: 0.45rem; transition: border-color 0.15s, transform 0.15s; }
+.spieler-karte:hover { border-color: var(--akzent); transform: translateY(-2px); }
+.spieler-karte.online { border-color: #2f6b45; box-shadow: 0 0 0.8rem rgba(74, 222, 128, 0.15); }
+.spieler-karte .balken { margin: 0; }
+.rang { color: var(--leise); font-variant-numeric: tabular-nums; min-width: 2.2rem; }
+.spieler-bild { width: 2.4rem; height: 2.4rem; border-radius: 0.5rem; display: grid; place-items: center; font-weight: 700;
+                color: #fff; flex: none; letter-spacing: 0.03em; }
+.spieler-bild.gross { width: 4rem; height: 4rem; font-size: 1.4rem; border-radius: 0.8rem; }
+.klein-wert { font-size: 1.35rem; }
+.profil { width: min(52rem, 95vw); max-height: 90vh; overflow: auto; }
+.profil-kopf { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; }
+.profil-kopf h2 { color: var(--text); font-size: 1.4rem; margin: 0 0 0.3rem; }
+.profil-kopf button { margin-left: auto; align-self: flex-start; }
+.profil-werte { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); margin-bottom: 1rem; }
+.profil-wert { background: var(--panel2); border: 1px solid var(--linie); border-radius: 0.45rem; padding: 0.5rem 0.65rem;
+               display: flex; flex-direction: column; gap: 0.15rem; }
+.profil-listen { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); margin-top: 1rem; }
+.profil-liste .zeile { justify-content: space-between; font-size: 0.88rem; flex-wrap: nowrap; }
+.projekt-marke.ok { color: var(--ok); border-color: #2f6b45; background: #15281d; }
+.projekt-marke.warn { color: var(--warn); border-color: #7a5d17; background: #2a2210; }
+.projekt-marke.fehler { color: #fecaca; border-color: #7d2f2f; background: #2a1719; }

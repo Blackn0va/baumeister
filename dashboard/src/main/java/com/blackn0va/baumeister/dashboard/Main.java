@@ -75,7 +75,7 @@ public final class Main {
         WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock), tokens, shop);
         Leitstand leitstand = new Leitstand(dash, clock, new Weltkarte(cfg.minecraftDir()),
                 new Ereignisse(clock, cfg.minecraftDir().resolve("logs/latest.log")),
-                new Metriken(state.resolve("metriken.txt")));
+                new Metriken(state.resolve("metriken.txt")), new Spielerbuch(cfg.minecraftDir(), clock));
         web.leitstand(leitstand);
 
         ScheduledExecutorService tick = Executors.newSingleThreadScheduledExecutor(r -> {

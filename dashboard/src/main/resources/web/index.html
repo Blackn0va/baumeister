@@ -130,6 +130,40 @@
       </div>
     </section>
 
+    <!-- ======================================================== Spielerbuch -->
+    <section data-seite="spielerbuch" hidden>
+      <article class="karte">
+        <div class="zeile">
+          <h2>Spielerbuch <small id="buch-anzahl" class="neben"></small></h2>
+          <input id="buch-suche" class="filter" placeholder="Spieler suchen …">
+          <select id="buch-sortierung">
+            <option value="spielzeit_s">nach Spielzeit</option>
+            <option value="zuletzt_ms">zuletzt online</option>
+            <option value="abgebaut">abgebaute Blöcke</option>
+            <option value="strecke_km">Strecke</option>
+            <option value="mob_kills">Monster besiegt</option>
+            <option value="tode">Tode</option>
+            <option value="fortschritte">Fortschritte</option>
+          </select>
+        </div>
+      </article>
+      <div id="buch-raster" class="buch-raster"></div>
+    </section>
+
+    <dialog id="profil" class="profil">
+      <div class="profil-kopf">
+        <div id="profil-bild" class="spieler-bild gross"></div>
+        <div>
+          <h2 id="profil-name"></h2>
+          <div id="profil-marken" class="zeile"></div>
+        </div>
+        <button id="profil-zu" class="leise klein">Schließen</button>
+      </div>
+      <div id="profil-werte" class="profil-werte"></div>
+      <div class="zeile" id="profil-aktionen"></div>
+      <div id="profil-listen" class="profil-listen"></div>
+    </dialog>
+
     <!-- ======================================================== Minecraft -->
     <section data-seite="minecraft" class="raster" hidden>
       <article class="karte">
