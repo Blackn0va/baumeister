@@ -44,6 +44,8 @@ public:
     SettingsDialog(const AppConfig& config, bool has_password, bool windows_start, std::string own_pin,
                    CreateKeyFn create_key, QWidget* parent = nullptr);
     AppConfig result_config() const;
+    // Empfehlung je erkanntem Gerät (Controller::compute_recommendations) unter der Rechenweg-Auswahl.
+    void set_compute_hints(const std::vector<std::string>& lines);
     // Neu eingegebenes Passwort; leer = unverändert lassen.
     std::string new_password() const;
     // Gewünschter Stand von „Mit Windows starten“, nur wenn der Nutzer das Häkchen umgestellt hat; sonst leer.
@@ -65,6 +67,7 @@ private:
     QWidget* custom_row_ = nullptr;
     QSpinBox* n_ctx_ = nullptr;
     QComboBox* compute_ = nullptr;
+    QLabel* compute_hints_ = nullptr;
     QCheckBox* integrated_ = nullptr;
     QCheckBox* speculative_ = nullptr;
     QSpinBox* port_ = nullptr;

@@ -1,5 +1,6 @@
 #include "gui/controller.hpp"
 
+#include "accel/choose.hpp"
 #include "accel/runtime.hpp"
 #include "base/clock.hpp"
 #include "base/fileio.hpp"
@@ -11,6 +12,7 @@
 #include "server/result_api.hpp"
 #include "voice/recognizer.hpp"
 #include "voice/tones.hpp"
+#include "win/adapters.hpp"
 #include "win/secret_store.hpp"
 
 #include <algorithm>
@@ -26,7 +28,6 @@ namespace swbh::gui {
 namespace {
 
 constexpr std::size_t kMaxConsoleEntries = 20000;
-constexpr const char* kCudaId = "cuda";
 
 std::string fixed(double v, int digits) {
     char buf[32];
@@ -185,7 +186,10 @@ Snapshot Controller::snapshot() const {
     s.local_running = local_server_.running();
     s.local_port = local_server_.port();
     s.busy = api_.busy();
-    s.cuda_state = cuda_status_text();
+    for (const components::Component& c : components::builtin_catalog().items) {
+        s.components_state += (s.components_state.empty() ? "" : " · ") + c.backend + ": " +
+                              component_status_text(c.id);
+    }
     return s;
 }
 
@@ -261,7 +265,6 @@ void Controller::ensure_model() {
 
 std::pair<std::string, bool> Controller::prepare_backend() {
     const AppConfig cfg = config();
-    const components::Component* cuda = components::builtin_catalog().find(kCudaId);
     components::Store store(paths_.components_dir);
     if (!components_cleaned_) {
         // Vor dem ersten Laden: bereitgelegte Fassungen einsetzen – danach sind die Dateien gesperrt (aus kraken).
@@ -273,22 +276,53 @@ std::pair<std::string, bool> Controller::prepare_backend() {
     // Rechenknoten (grafik_teilen): integrierte Grafik zählt mit – ein Laptop mit Intel- oder AMD-Grafik soll beitragen
     // können. Für die eigene Nutzung bleibt sie ohne Häkchen aus (neben Minecraft zu langsam, gemessen 5,5 Token/s).
     const bool integrated = cfg.allow_integrated || cfg.share_gpu;
-    if (cfg.compute == "vulkan" || cuda == nullptr) {
+    // Rechenweg-Wahl aus kraken (accel::choose, 2026-12-06): Vorher kannte der Host nur Vulkan und CUDA; NPU (OpenVINO),
+    // Intel Arc/Xe (SYCL) und AMD ROCm ließen sich zwar laden (accel::Runtime), aber nicht wählen.
+    const accel::Preference pref = accel::preference_from_key(cfg.compute).value_or(accel::Preference::Auto);
+    accel::Plan plan = accel::choose(pref, compute_facts(store));
+    for (const std::string& n : plan.notes) {
+        console(ConsoleKind::Warn, "Rechenweg: " + n);
+    }
+    if (plan.component.empty()) {
         return {"Vulkan", integrated};
     }
-    const components::Status st = store.status(*cuda);
-    if (st.state != components::State::Installed || !st.terms_accepted) {
-        if (cfg.compute == "cuda") {
-            console(ConsoleKind::Warn, "Rechenweg CUDA gewählt, aber nicht installiert – es rechnet Vulkan.");
-        }
+    const components::Component* c = components::builtin_catalog().find(plan.component);
+    const components::Status st = c != nullptr ? store.status(*c) : components::Status{};
+    // CUDA nur mit Zustimmung zur NVIDIA-Lizenz (choose kennt nur den Zustand der Dateien).
+    if (c == nullptr || (!c->terms.empty() && !st.terms_accepted)) {
+        console(ConsoleKind::Warn, "Rechenweg " + cfg.compute + ": Zustimmung fehlt – es rechnet Vulkan.");
         return {"Vulkan", integrated};
+    }
+    if (plan.backend == accel::Backend::OpenVino) {
+        accel::set_openvino_target(plan.openvino_device, paths_.components_dir / L".cache" / L"openvino");
     }
     std::string error;
-    if (!accel::Runtime::get().load_component(*cuda, store.dir(*cuda), error)) {
-        console(ConsoleKind::Warn, (error.empty() ? std::string("CUDA nicht ladbar") : error) + " – es rechnet Vulkan.");
+    if (!accel::Runtime::get().load_component(*c, store.dir(*c), error)) {
+        console(ConsoleKind::Warn,
+                (error.empty() ? c->backend + " nicht ladbar" : error) + " – es rechnet Vulkan.");
         return {"Vulkan", integrated};
     }
-    return {"CUDA", false};
+    if (plan.backend == accel::Backend::OpenVino) {
+        // ggml-openvino liest das Ziel nur beim ersten Laden; ein Wechsel NPU ↔ Grafik wirkt erst nach Neustart.
+        if (auto note = accel::openvino_switch_note(accel::Runtime::get().openvino_target(), plan.openvino_device)) {
+            console(ConsoleKind::Warn, *note);
+        }
+    }
+    return {std::string(accel::reg_name(plan.backend)), plan.allow_integrated || integrated};
+}
+
+accel::Facts Controller::compute_facts(const components::Store& store) const {
+    accel::Facts f;
+    f.adapters = win::list_adapters();
+    for (const components::Component& c : components::builtin_catalog().items) {
+        f.components.emplace_back(c.id, store.status(c).state);
+    }
+    f.hip_sdk = accel::hip_sdk_present();
+    return f;
+}
+
+std::vector<std::string> Controller::compute_recommendations() const {
+    return accel::recommendations(compute_facts(components::Store(paths_.components_dir)));
 }
 
 void Controller::join_worker(std::thread& t) {
@@ -633,14 +667,14 @@ void Controller::cancel_download() {
     }
 }
 
-// --- CUDA -------------------------------------------------------------------------------------------------------
+// --- Rechenkerne -------------------------------------------------------------------------------------------------
 
-std::string Controller::cuda_status_text() const {
-    const components::Component* c = components::builtin_catalog().find(kCudaId);
+std::string Controller::component_status_text(const std::string& id) const {
+    const components::Component* c = components::builtin_catalog().find(id);
     if (c == nullptr) {
         return "nicht im Katalog";
     }
-    if (accel::Runtime::get().loaded(accel::Backend::Cuda)) {
+    if (accel::Runtime::get().component_in_use(id)) {
         return "geladen";
     }
     const components::Status st = components::Store(paths_.components_dir).status(*c);
@@ -655,17 +689,17 @@ std::string Controller::cuda_status_text() const {
     return "unbekannt";
 }
 
-bool Controller::cuda_installed() const {
-    const components::Component* c = components::builtin_catalog().find(kCudaId);
+bool Controller::component_installed(const std::string& id) const {
+    const components::Component* c = components::builtin_catalog().find(id);
     return c != nullptr && components::Store(paths_.components_dir).status(*c).state == components::State::Installed;
 }
 
-void Controller::install_cuda(bool terms_accepted) {
-    const components::Component* c = components::builtin_catalog().find(kCudaId);
-    if (c == nullptr || cuda_busy_.exchange(true)) {
+void Controller::install_component(const std::string& id, bool terms_accepted) {
+    const components::Component* c = components::builtin_catalog().find(id);
+    if (c == nullptr || component_busy_.exchange(true)) {
         return;
     }
-    join_worker(cuda_thread_);
+    join_worker(component_thread_);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         snap_.downloading = true;
@@ -673,8 +707,8 @@ void Controller::install_cuda(bool terms_accepted) {
         snap_.download_done = 0;
         snap_.download_total = c->download_size();
     }
-    const bool in_use = accel::Runtime::get().component_in_use(kCudaId);
-    cuda_thread_ = std::thread([this, c, terms_accepted, in_use] {
+    const bool in_use = accel::Runtime::get().component_in_use(id);
+    component_thread_ = std::thread([this, c, terms_accepted, in_use] {
         win::CancelToken cancel;
         {
             std::lock_guard<std::mutex> lock(cancel_mutex_);
@@ -692,13 +726,16 @@ void Controller::install_cuda(bool terms_accepted) {
                     snap_.download_total = total;
                 },
                 cancel);
-            console(ConsoleKind::Info, r.message + (r.needs_restart ? "" : " Modell neu laden, damit es auf CUDA rechnet."));
+            console(ConsoleKind::Info, r.message + (r.needs_restart ? std::string()
+                                                                    : " Rechenweg in den Einstellungen wählen und "
+                                                                      "das Modell neu laden, damit es auf " +
+                                                                          c->backend + " rechnet."));
         } catch (const win::HttpError& e) {
             console(e.kind == win::HttpError::Kind::Cancelled ? ConsoleKind::Info : ConsoleKind::Error,
-                    e.kind == win::HttpError::Kind::Cancelled ? std::string("CUDA-Download abgebrochen.")
-                                                             : std::string("CUDA-Download fehlgeschlagen: ") + e.what());
+                    e.kind == win::HttpError::Kind::Cancelled ? c->backend + "-Download abgebrochen."
+                                                             : c->backend + "-Download fehlgeschlagen: " + e.what());
         } catch (const std::exception& e) {
-            console(ConsoleKind::Error, std::string("CUDA-Installation fehlgeschlagen: ") + e.what());
+            console(ConsoleKind::Error, c->backend + "-Installation fehlgeschlagen: " + e.what());
         }
         {
             std::lock_guard<std::mutex> lock(cancel_mutex_);
@@ -708,7 +745,7 @@ void Controller::install_cuda(bool terms_accepted) {
             std::lock_guard<std::mutex> lock(mutex_);
             snap_.downloading = false;
         }
-        cuda_busy_ = false;
+        component_busy_ = false;
     });
 }
 
@@ -1383,7 +1420,7 @@ void Controller::shutdown() {
     speech_.stop();
     join_worker(load_thread_);
     join_worker(download_thread_);
-    join_worker(cuda_thread_);
+    join_worker(component_thread_);
 }
 
 // --- Server-Seite -----------------------------------------------------------------------------------------------

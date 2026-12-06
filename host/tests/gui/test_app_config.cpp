@@ -64,6 +64,18 @@ TEST_CASE("Einstellungen: Werte außerhalb werden geklemmt, Kaputtes gemeldet") 
     CHECK(load_config(dir / "b.json").error.has_value());
 }
 
+TEST_CASE("Einstellungen: NPU, Intel Arc/Xe und AMD ROCm bleiben als Rechenweg erhalten") {
+    // Vorher (bis 2026-12-06) kannte die Datei nur auto/vulkan/cuda – ein gewählter NPU-Weg fiel still auf „auto“.
+    swbh::test::TempDir dir("cfg");
+    for (const char* key : {"openvino-npu", "openvino-gpu", "sycl", "rocm"}) {
+        CAPTURE(key);
+        swbh::write_file_atomic(dir / "c.json", std::string(R"({"compute":")") + key + R"("})");
+        const ConfigLoad l = load_config(dir / "c.json");
+        CHECK(l.config.compute == key);
+        CHECK(l.adjusted.empty());
+    }
+}
+
 TEST_CASE("Einstellungen: Meldungen im Infobereich – Vorgabe an, abschaltbar, ältere Datei ohne Schlüssel bleibt an") {
     swbh::test::TempDir dir("cfg");
     CHECK(load_config(dir / "fehlt.json").config.notifications);

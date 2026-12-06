@@ -17,7 +17,9 @@ swbh_add_module(gui_core
         window_feed.hpp window_feed.cpp
         host_modules.hpp host_modules.cpp
     PUBLIC_DEPS
-        swbh::base swbh::llm swbh::tunnel swbh::relay)
+        swbh::base swbh::llm swbh::tunnel swbh::relay
+        # app_config prüft den Rechenweg gegen accel::kPreferenceKeys (seit 2026-12-06).
+        swbh::accel)
 
 swbh_add_module(gui_qt
     SOURCES

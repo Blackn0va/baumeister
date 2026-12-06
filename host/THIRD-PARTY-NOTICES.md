@@ -22,7 +22,10 @@ Die Lizenztexte liegen im Programmordner unter `licenses\` (Quelle: `licenses/`,
 
 | Komponente | Stand | Lizenz | Wann |
 |---|---|---|---|
-| ggml-cuda + NVIDIA cuBLAS/CUDA-Laufzeit | b10900 · CUDA 13.3 | MIT (ggml), NVIDIA CUDA EULA | nur nach Zustimmung im Dialog „CUDA aktivieren“ |
+| ggml-cuda + NVIDIA cuBLAS/CUDA-Laufzeit | b10900 · CUDA 13.3 | MIT (ggml), NVIDIA CUDA EULA | nur nach Zustimmung im Dialog „Rechenkern laden“ |
+| ggml-openvino + OpenVINO-Laufzeit, Plugins, oneTBB, OpenCL-ICD-Loader | b10900 · OpenVINO 2026.3.1 | MIT (ggml), Apache-2.0; NPU-Compiler: Intel-Lizenz aus dem Paket (`openvino-licensing/EULA.txt`, wird mit installiert) | nur über „Rechenkern laden“ |
+| ggml-sycl + oneAPI-DPC++-Laufzeit, oneMKL, oneDNN, oneTBB, Unified Runtime, hwloc | b10900 · oneAPI | MIT (ggml), Intel Simplified Software License bzw. Apache-2.0/BSD | nur über „Rechenkern laden“ |
+| ggml-hip + HIP-Laufzeit, comgr | b10900 · ROCm 10.0 | MIT (ggml), AMD (MIT bzw. AMD-Lizenz); hipBLAS kommt aus dem AMD HIP SDK des Benutzers | nur über „Rechenkern laden“ |
 | Qwen2.5 14B (Q3_K_M, Q4_K_M), 7B, Coder 14B/7B/1.5B, 0.5B (Turbo-Entwurf), Mistral Nemo 12B, Qwen3.8 9B (GGUF) | Commit laut `deps.lock.json` | Apache-2.0 | beim ersten Start bzw. bei Auswahl |
 | Qwen2.5 3B Instruct, Qwen2.5 Coder 3B (GGUF) | Commit laut `deps.lock.json` | Qwen-Research (nicht kommerziell) | nur bei Auswahl |
 | Llama 3.1 8B, Llama 3.2 3B Instruct (GGUF) | Commit laut `deps.lock.json` | Llama 3.1/3.2 Community License | nur bei Auswahl |

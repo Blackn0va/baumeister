@@ -205,7 +205,9 @@ MainWindow::MainWindow(Controller& controller, QWidget* parent) : QMainWindow(pa
     ai_ = new QPushButton(tr("KI einschalten"), buttons_frame);
     ai_->setToolTip(tr("Lädt das Sprachmodell auf die Grafikkarte (fehlt die Datei, erst herunterladen). Nur für "
                        "Bauaufträge im Chat nötig – Stadt- und Weltbau brauchen keine KI."));
-    cuda_ = new QPushButton(tr("CUDA aktivieren …"), buttons_frame);
+    cuda_ = new QPushButton(tr("Rechenkern laden …"), buttons_frame);
+    cuda_->setToolTip(tr("Zusätzliche Rechenkerne: CUDA (NVIDIA), OpenVINO (NPU, Intel-Grafik), SYCL (Intel Arc/Xe), "
+                         "ROCm (AMD). Ohne sie rechnet Vulkan auf jeder Grafikkarte."));
     auto* settings = new QPushButton(tr("Einstellungen …"), buttons_frame);
     bl->addWidget(mode_line_, 0, 0, 1, 2);
     bl->addWidget(connect_, 1, 0);
@@ -353,7 +355,7 @@ MainWindow::MainWindow(Controller& controller, QWidget* parent) : QMainWindow(pa
         }
     });
     connect(cancel_, &QPushButton::clicked, this, [this] { c_.cancel_download(); });
-    connect(cuda_, &QPushButton::clicked, this, [this] { ask_cuda(); });
+    connect(cuda_, &QPushButton::clicked, this, [this] { ask_component(); });
     connect(settings, &QPushButton::clicked, this, [this] { open_settings(); });
     connect(clear, &QPushButton::clicked, this, [this] {
         console_->clear();
@@ -764,7 +766,7 @@ void MainWindow::refresh() {
     const QString active = s.model == ModelPhase::Loaded
                                ? tr("Rechnet auf <b>%1</b> (%2)<br>").arg(qs(s.device).toHtmlEscaped(), qs(s.backend))
                                : QString();
-    compute_->setText(active + gpu_lines + tr("CUDA: %1").arg(qs(s.cuda_state)));
+    compute_->setText(active + gpu_lines + tr("Rechenkerne: %1").arg(qs(s.components_state).toHtmlEscaped()));
 
     if (s.server_running) {
         // Ohne geladenes Modell antwortet der Server mit 503 – vorher stand dann trotzdem „bereit“ da (gesehen beim
@@ -1010,6 +1012,7 @@ void MainWindow::open_settings() {
     // ihn über den Controller an (TPM, sonst Software) und merkt den Pin dort.
     SettingsDialog dlg(c_.config(), c_.has_tunnel_password(), autostart_enabled(), c_.own_client_pin().value_or(""),
                        [this](std::string& error) { return c_.create_client_pin(error); }, this);
+    dlg.set_compute_hints(c_.compute_recommendations());
     if (dlg.exec() != QDialog::Accepted) {
         return;
     }
@@ -1079,36 +1082,56 @@ void MainWindow::open_settings() {
     }
 }
 
-void MainWindow::ask_cuda() {
-    const components::Component* c = components::builtin_catalog().find("cuda");
+void MainWindow::ask_component() {
+    // Auswahl statt fester CUDA-Taste (seit 2026-12-06): Für Rechenknoten sollen auch NPU, Intel- und AMD-Grafik
+    // beitragen können (Vertrag v014, AK-50).
+    QMenu menu(this);
+    for (const components::Component& c : components::builtin_catalog().items) {
+        const std::string id = c.id;
+        QAction* a = menu.addAction(tr("%1 – %2").arg(qs(c.title), qs(c_.component_status_text(id))));
+        connect(a, &QAction::triggered, this, [this, id] { ask_component(id); });
+    }
+    menu.exec(cuda_->mapToGlobal(QPoint(0, cuda_->height())));
+}
+
+void MainWindow::ask_component(const std::string& id) {
+    const components::Component* c = components::builtin_catalog().find(id);
     if (c == nullptr) {
         return;
     }
-    if (c_.cuda_installed()) {
-        QMessageBox::information(this, tr("CUDA"),
-                                 tr("CUDA ist installiert. Unter Einstellungen → Rechenweg „Automatisch“ oder „CUDA“ "
-                                    "wählen und das Modell neu laden."));
+    if (c_.component_installed(id)) {
+        QMessageBox::information(this, qs(c->title),
+                                 tr("%1 ist installiert. Unter Einstellungen → Rechenweg wählen und das Modell neu "
+                                    "laden.").arg(qs(c->title)));
         return;
     }
     // Zustimmungsdialog wie kraken (gui/components_page.cpp: start_install): Quelle, Größe, Prüfung, Lizenz.
-    const QString text =
+    QString text =
         tr("<b>%1</b> laden?<br><br>Quelle: github.com/ggml-org/llama.cpp (Release %2), %3 Download, installiert %4 unter "
            "deinem Benutzerordner. Jede Datei wird gegen die im Baumeister-Host festgelegte Prüfsumme geprüft.<br><br>"
-           "%5<br><br>Für cuBLAS und die CUDA-Laufzeit gelten die Lizenzbedingungen von NVIDIA: "
-           "<a href='%6'>%6</a>. Mit „Zustimmen und laden“ akzeptierst du sie. Ohne Zustimmung rechnet die App mit "
-           "Vulkan (auch auf NVIDIA-Karten).")
+           "%5<br><br>Lizenz: %6")
             .arg(qs(c->title).toHtmlEscaped(), qs(components::builtin_catalog().tag), gb(c->download_size()),
-                 gb(c->installed_size()), qs(c->note).toHtmlEscaped(), qs(c->terms_url).toHtmlEscaped());
-    QMessageBox box(QMessageBox::Question, tr("CUDA aktivieren"), text, QMessageBox::NoButton, this);
+                 gb(c->installed_size()), qs(c->note).toHtmlEscaped(), qs(c->license).toHtmlEscaped());
+    if (c->needs == "hip-sdk") {
+        text += tr("<br><br>Braucht zusätzlich das AMD HIP SDK (von AMD, mit Administratorrechten installiert). Ohne "
+                   "es lädt der Kern nicht, und die App rechnet weiter mit Vulkan.");
+    }
+    const bool terms = !c->terms.empty();
+    if (terms) {
+        text += tr("<br><br>Es gelten zusätzlich Lizenzbedingungen des Herstellers: <a href='%1'>%1</a>. Mit "
+                   "„Zustimmen und laden“ akzeptierst du sie. Ohne Zustimmung rechnet die App mit Vulkan.")
+                    .arg(qs(c->terms_url).toHtmlEscaped());
+    }
+    QMessageBox box(QMessageBox::Question, tr("Rechenkern laden"), text, QMessageBox::NoButton, this);
     box.setTextFormat(Qt::RichText);
     box.setTextInteractionFlags(Qt::TextBrowserInteraction);
-    QPushButton* yes = box.addButton(tr("Zustimmen und laden"), QMessageBox::AcceptRole);
+    QPushButton* yes = box.addButton(terms ? tr("Zustimmen und laden") : tr("Laden"), QMessageBox::AcceptRole);
     box.addButton(tr("Abbrechen"), QMessageBox::RejectRole);
     box.exec();
     if (box.clickedButton() != yes) {
         return;
     }
-    c_.install_cuda(true);
+    c_.install_component(id, terms);
 }
 
 void MainWindow::quit_app() {

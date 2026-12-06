@@ -67,7 +67,8 @@ private:
     // „Speichern …“ der Live-Konsole (console_export).
     void save_console_to_file();
     void open_settings();
-    void ask_cuda();
+    void ask_component();
+    void ask_component(const std::string& id);
     void choose_model(int index);
     void sync_model_choice();
     void quit_app();

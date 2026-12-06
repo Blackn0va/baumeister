@@ -26,7 +26,9 @@ struct AppConfig {
     // 8192 gilt deshalb als automatisch (eine bewusste Wahl von 8192 ist von der alten Vorgabe nicht zu unterscheiden),
     // jeder andere alte Wert bleibt.
     int n_ctx = 0;
-    std::string compute = "auto";  // "auto" (CUDA, wenn installiert und zugestimmt, sonst Vulkan) | "vulkan" | "cuda"
+    // accel::kPreferenceKeys: "auto" (CUDA, wenn installiert und NVIDIA-Karte da, sonst Vulkan) | "vulkan" |
+    // "cuda" | "openvino-npu" | "openvino-gpu" | "sycl" | "rocm" (seit 2026-12-06, vorher nur die ersten drei).
+    std::string compute = "auto";
     bool allow_integrated = false;  // integrierte Grafik zulassen – nur für Tests ohne dedizierte Karte
     // „grafik_teilen“ (Vertrag v014, Wunsch 2026-12-06): Diese App ist Rechenknoten für einen FREMDEN Server. Dann
     // zählt auch integrierte Grafik (wer teilt, will jede Karte nutzen), und über die Fernverbindung gehen nur

@@ -447,6 +447,9 @@ Stand: 2026-11-22
   (ISCC bricht ohne ab, Gegenprobe 2026-11-09: ohne exit 2, mit exit 0).
 
 ## Gemessen (nicht geraten)
+- llama.cpp-Rechenkerne b10900 (2026-12-06, nach Freigabe geladen nach C:/swb/llama-komp-b10900): OpenVINO 80 300 376 B,
+  SYCL 119 781 153 B, ROCm 244 151 207 B – SHA-256 je Archiv und aller 46 entpackten Dateien = kraken/deps.lock.json
+  (0 Abweichungen). Host-Gegenproben rot/grün: Konfig-Schlüssel, Katalog needs=hip-sdk, HIP-SDK-Sperre in choose.
 - Rechenknoten (2026-12-06, nur Unit/Integration, NICHT live): Relay 170 Tests (11 neu in NodeTest), Plugin 2089
   (NodeAdminTest 8), Host 14/14 Testprogramme (Rechenknoten 4 Fälle, 57 Prüfungen; Kanal-Vektor „hallo mit Leistung“).
   Gegenproben je rot ohne / grün mit: Relay 7 (Klassengrenze, Pfad im Freigabekopf, Zurückhalten, Head-of-line,

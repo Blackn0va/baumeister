@@ -19,7 +19,11 @@ swbh_add_module(win
         winhttp_internal.hpp
         winhttp_transport.cpp
         winhttp_download.cpp
+        adapters.hpp adapters.cpp
     PUBLIC_DEPS
         swbh::base
     PRIVATE_DEPS
-        winhttp crypt32 bcrypt ncrypt advapi32 user32)
+        winhttp crypt32 bcrypt ncrypt advapi32 user32
+        # win/adapters (2026-12-06, Rechenweg-Wahl aus kraken): DXGI als Rückfall (dxgi.dll steht auf der
+        # Baseline-Liste); dxcore.dll nur dynamisch über den absoluten System32-Pfad.
+        dxgi)

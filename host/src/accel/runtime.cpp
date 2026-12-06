@@ -596,6 +596,11 @@ int Runtime::whisper_gpu_ordinal(const std::string& ggml_name) const {
     return ordinal_from_names(names, ggml_name);
 }
 
+bool hip_sdk_present() {
+    std::string why;
+    return hip_sdk_bin(why).has_value();
+}
+
 int ordinal_from_names(const std::vector<std::string>& gpu_ggml_names, const std::string& wanted) {
     if (wanted.empty()) {
         return -1;

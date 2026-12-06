@@ -1,5 +1,6 @@
 #include "gui/settings_dialog.hpp"
 
+#include "accel/choose.hpp"
 #include "gui/simple_mode.hpp"
 #include "llm/models.hpp"
 #include "relay/kanal.hpp"
@@ -107,11 +108,21 @@ SettingsDialog::SettingsDialog(const AppConfig& config, bool has_password, bool 
     auto* compute_box = new QGroupBox(tr("Rechenweg"), this);
     auto* cf = new QFormLayout(compute_box);
     compute_ = new QComboBox(compute_box);
-    compute_->addItem(tr("Automatisch (CUDA, wenn installiert, sonst Vulkan)"), QStringLiteral("auto"));
-    compute_->addItem(tr("Vulkan"), QStringLiteral("vulkan"));
-    compute_->addItem(tr("CUDA (NVIDIA)"), QStringLiteral("cuda"));
+    // Alle Rechenwege aus accel::choose (seit 2026-12-06; vorher nur Automatisch/Vulkan/CUDA). Die Kerne außer Vulkan
+    // lädt „Rechenkern laden …“ im Hauptfenster nach; fehlt der gewählte, rechnet Vulkan mit Hinweis im Protokoll.
+    for (const std::string_view key : accel::kPreferenceKeys) {
+        const accel::Preference p = *accel::preference_from_key(key);
+        compute_->addItem(p == accel::Preference::Auto ? tr("Automatisch (CUDA, wenn installiert, sonst Vulkan)")
+                                                       : qs(accel::preference_title(p)),
+                          qs(std::string(key)));
+    }
     compute_->setCurrentIndex(std::max(0, compute_->findData(qs(config.compute))));
     cf->addRow(tr("Rechnen mit"), compute_);
+    compute_hints_ = new QLabel(compute_box);
+    compute_hints_->setWordWrap(true);
+    compute_hints_->setObjectName(QStringLiteral("muted"));
+    compute_hints_->hide();
+    cf->addRow(QString(), compute_hints_);
     integrated_ = new QCheckBox(tr("Integrierte Grafik erlauben (nur für Tests ohne Grafikkarte)"), compute_box);
     integrated_->setChecked(config.allow_integrated);
     cf->addRow(QString(), integrated_);
@@ -440,6 +451,15 @@ void SettingsDialog::update_custom() {
         form->setRowVisible(custom_row_, custom);
         form->setRowVisible(custom_warn_, custom);
     }
+}
+
+void SettingsDialog::set_compute_hints(const std::vector<std::string>& lines) {
+    QString text;
+    for (const std::string& l : lines) {
+        text += (text.isEmpty() ? QString() : QStringLiteral("\n")) + qs(l);
+    }
+    compute_hints_->setText(text);
+    compute_hints_->setVisible(!text.isEmpty());
 }
 
 AppConfig SettingsDialog::result_config() const {

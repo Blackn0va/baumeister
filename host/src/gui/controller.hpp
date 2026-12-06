@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "accel/choose.hpp"
 #include "base/paths.hpp"
 #include "gui/app_config.hpp"
 #include "gui/companion_wiring.hpp"
@@ -64,7 +65,7 @@ struct Snapshot {
     std::uint64_t vram_total = 0;
     std::uint64_t vram_free = 0;
     std::vector<llm::GpuDevice> gpus;
-    std::string cuda_state;     // deutsch
+    std::string components_state;  // deutsch, je Rechenkern „CUDA: installiert · OPENVINO: …“
     bool server_running = false;
     int server_port = 0;
     bool local_running = false;  // zweiter Lauscher für einen Minecraft-Server auf diesem PC
@@ -162,10 +163,13 @@ public:
     bool select_model(const std::string& key, const std::string& custom_path);
     bool model_busy() const { return loading_ || download_busy_; }
 
-    // CUDA: Zustand und Installation (terms_accepted nach dem Zustimmungsdialog).
-    std::string cuda_status_text() const;
-    bool cuda_installed() const;
-    void install_cuda(bool terms_accepted);
+    // Rechenkerne (cuda, openvino, sycl, rocm): Zustand und Installation. terms_accepted nach dem
+    // Zustimmungsdialog – nur für Kerne mit Lizenzbedingungen (CUDA) nötig, Store::install prüft das.
+    std::string component_status_text(const std::string& id) const;
+    bool component_installed(const std::string& id) const;
+    void install_component(const std::string& id, bool terms_accepted);
+    // Je erkanntem Gerät (DXCore) eine Zeile, welcher Rechenweg passt – für die Einstellungen.
+    std::vector<std::string> compute_recommendations() const;
 
     bool start_server();
     // Zweiten Lauscher starten, falls eingeschaltet und noch nicht aktiv (start_server ruft das mit).
@@ -224,6 +228,7 @@ private:
     void request_finished(const server::FinishInfo& info) override;
 
     std::pair<std::string, bool> prepare_backend();
+    accel::Facts compute_facts(const components::Store& store) const;
     // Fernverbindung: Verbindungsaufbau mit eigenem Zertifikat (Verbindungs-Thread des Links).
     relay::RelayLink::Options relay_options();
     std::shared_ptr<const win::ClientCert> ensure_client_cert(std::string& error);
@@ -292,9 +297,9 @@ private:
 
     std::thread load_thread_;
     std::thread download_thread_;
-    std::thread cuda_thread_;
+    std::thread component_thread_;
     std::atomic<bool> download_busy_{false};
-    std::atomic<bool> cuda_busy_{false};
+    std::atomic<bool> component_busy_{false};
     std::atomic<bool> load_after_download_{false};
     std::mutex cancel_mutex_;
     win::CancelToken* download_cancel_ = nullptr;

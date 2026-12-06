@@ -1,5 +1,6 @@
 #include "gui/app_config.hpp"
 
+#include "accel/choose.hpp"
 #include "base/errors.hpp"
 #include "base/fileio.hpp"
 #include "base/json.hpp"
@@ -78,7 +79,7 @@ ConfigLoad load_config(const std::filesystem::path& file) {
         c.n_ctx = legacy == 8192 ? 0 : legacy;
     }
     read_string(*j, "compute", c.compute);
-    if (c.compute != "auto" && c.compute != "vulkan" && c.compute != "cuda") {
+    if (!accel::preference_from_key(c.compute)) {
         out.adjusted.emplace_back("compute");
         c.compute = "auto";
     }

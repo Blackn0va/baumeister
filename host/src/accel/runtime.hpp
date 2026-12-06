@@ -128,4 +128,8 @@ CpuScan scan_cpu_variants(const std::filesystem::path& dir);
 // Position von wanted in der Liste (−1 = fehlt). Testbar ohne DLLs.
 int ordinal_from_names(const std::vector<std::string>& gpu_ggml_names, const std::string& wanted);
 
+// Liegt das AMD HIP SDK (hipblas.dll) dort, wo load_component(rocm) es sucht? Dieselbe Prüfung wie beim Laden –
+// die Rechenweg-Wahl (choose) soll ROCm nicht anbieten, wenn das Laden ohnehin scheitern würde.
+bool hip_sdk_present();
+
 }  // namespace swbh::accel

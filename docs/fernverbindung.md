@@ -54,6 +54,10 @@ gemessenen Leistung. Zwei Spieler, zwei Baupläne, zwei Knoten – beide laufen 
 1. Der Mitspieler installiert die Baumeister-App, trägt Adresse und Server-Fingerabdruck ein (wie oben) und setzt
    **„Meine Grafikkarte diesem Server zur Verfügung stellen“**. Dann zählt auch integrierte Grafik, und die App leitet
    nur Rechenaufträge weiter – kein Mikrofon, keine Stimme, keine Stadt.
+   Welche Hardware rechnet: Vulkan (im Setup) läuft auf NVIDIA, AMD und Intel, auch integriert. Über
+   **„Rechenkern laden …“** kommen dazu CUDA (NVIDIA), OpenVINO (NPU der Intel Core Ultra und Intel-Grafik), SYCL
+   (Intel Arc/Xe) und ROCm (AMD Radeon, braucht das AMD HIP SDK); danach in den Einstellungen unter „Rechenweg“ wählen.
+   Fehlt der gewählte Kern oder das Gerät, rechnet Vulkan, und das Protokoll sagt warum.
 2. „Befehl kopieren“ in der App, im Spiel einfügen: `/bm knoten anmelden sha256:…`.
 3. Ein Admin (Recht `baumeister.knoten`): `/bm knoten freigeben <spieler>`. Das Plugin schreibt die Knotendatei,
    das Relay nimmt den PC binnen 2 s an. `/bm knoten` zeigt, wer mitrechnet, `/bm knoten entziehen <name>` trennt.

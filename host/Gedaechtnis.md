@@ -5,6 +5,10 @@
 Stand: 2026-11-16
 
 ## Festgelegte Entscheidungen (nicht ohne Rückfrage ändern)
+- Rechenkerne (2026-12-06, AK-50): Katalog = cuda, openvino, sycl, rocm (Werte aus kraken, hier nachgemessen);
+  Rechenweg-Wahl accel::choose und win::adapters (DXCore, erkennt NPU) unverändert aus kraken. „Automatisch“ nimmt nie
+  NPU, iGPU, SYCL oder ROCm – nur auf ausdrückliche Wahl; OpenVINO ohne passendes Gerät wird abgelehnt, weil es sonst
+  still auf der CPU rechnet. CUDA weiter nur mit Zustimmung (prepare_backend prüft terms zusätzlich zu choose).
 - Rechenknoten (2026-12-06, Vertrag v014): Einstellung „grafik_teilen“ – integrierte Grafik zählt dann mit, das
   hallo trägt leistung (Zehntel-Token/s aus dem letzten Auftrag, vorher 0) und geraet, und RelayLink beantwortet alles
   außer POST /v1/chat/completions, GET /v1/models, GET /health selbst mit 403 (der eigene Server sieht es nie). Wer
@@ -136,6 +140,8 @@ Stand: 2026-11-16
   (/c/Users/…). Windows-Pfad ausschreiben; sonst testet man unbemerkt die alten EXEs (2026-11-16, vier Läufe „grün“).
 - Slowloris-Test: Schickt der Client beim Schließen noch ein Byte, kommt RST statt FIN und Windows verwirft das 408
   beim Client. Der Test prüft deshalb Schließen + Logzeile, das 408 nur, wenn es ankommt.
+- Server-Test „Slowloris“ (test_http_server.cpp:166, `logged`) wackelt im Gesamtlauf: 2026-12-06 1 von 3 Läufen rot,
+  ohne Änderung am Server – Zeitfenster unter Last, kein Codefehler gefunden.
 - Ein leeres `target` hieß bis 0.1.x „dev01“ (die Einstellungen speicherten die Vorgabe als leer). Seit `version` 2
   heißt leer „kein Server“; nur Dateien ohne `version` bekommen beim Laden `kLegacyTarget`. Wer die Übernahme
   entfernt, nimmt dem eingerichteten GPU-PC still den Tunnel.

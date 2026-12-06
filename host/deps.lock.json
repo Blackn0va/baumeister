@@ -291,7 +291,7 @@
     }
   },
   "components": {
-    "about": "Rechenkern CUDA zum Nachladen aus der App (src/components, src/accel), übernommen aus kraken/deps.lock.json samt Größen und SHA-256 (dort am 2026-10-14 gemessen). Dieselbe llama.cpp-Fassung wie die App; CMake prüft, dass tag und fetchcontent zusammenpassen. Geladen wird nur nach Zustimmung zur NVIDIA-EULA im Dialog; vor jedem Laden prüft die App jede Datei gegen diese Werte und hält sie gegen Schreiben gesperrt.",
+    "about": "Rechenkerne zum Nachladen aus der App (src/components, src/accel): CUDA (NVIDIA), OpenVINO (NPU und Intel-Grafik), SYCL (Intel Arc/Xe), ROCm (AMD, braucht das HIP SDK). Übernommen aus kraken/deps.lock.json samt Größen und SHA-256 (dort am 2026-10-14 gemessen); OpenVINO, SYCL und ROCm am 2026-12-06 hier noch einmal geladen und je Archiv und je entpackter Datei nachgemessen (0 Abweichungen). Dieselbe llama.cpp-Fassung wie die App; CMake prüft, dass tag und fetchcontent zusammenpassen. CUDA lädt nur nach Zustimmung zur NVIDIA-EULA; vor jedem Laden prüft die App jede Datei gegen diese Werte und hält sie gegen Schreiben gesperrt.",
     "release": "https://github.com/ggml-org/llama.cpp/releases/download/b10900/",
     "tag": "b10900",
     "items": {
@@ -333,6 +333,251 @@
               "cublasLt64_13.dll": {
                 "size": 460301424,
                 "sha256": "b592cd016d7673e9cb97716a22b27c4010ee635377a3ba28f37070a9bdb76a68"
+              }
+            }
+          }
+        ]
+      },
+      "openvino": {
+        "title": "Intel OpenVINO 2026.3.1 (NPU, Intel-Grafik)",
+        "backend": "OPENVINO",
+        "dll": "ggml-openvino.dll",
+        "vendor": "intel",
+        "version": "b10900 · OpenVINO 2026.3.1",
+        "license": "MIT (llama.cpp/ggml); OpenVINO Apache-2.0, NPU-Compiler Intel-Lizenz (EULA im Paket)",
+        "terms": "",
+        "terms_url": "",
+        "note": "Für die NPU der Intel Core Ultra („AI Boost“) und Intel-Grafik. Langsamer als eine dedizierte Grafikkarte; die NPU übersetzt das Modell beim ersten Laden (dauert).",
+        "archives": [
+          {
+            "file": "llama-b10900-bin-win-openvino-2026.3.1-x64.zip",
+            "size": 80300376,
+            "sha256": "9cf60bbceb5bd9e929665504484a849fa87ecaaa4fc87f8f354d332c1bfac57c",
+            "extract": {
+              "ggml-openvino.dll": {
+                "size": 1058816,
+                "sha256": "d6366dffa238a3ac01d3817e99908786272302cc7b7e7e18a29137e1559c16c2"
+              },
+              "openvino.dll": {
+                "size": 16199440,
+                "sha256": "bcd54bd866c1ffdf378fa34bd006d81ece0f960fa3c24973f67e1e7cc85d0f5d"
+              },
+              "openvino_intel_cpu_plugin.dll": {
+                "size": 46298384,
+                "sha256": "f2813fe0a12c8c349d94673bccd99662b8980c3c0821ea686252cb57f9e2ea4b"
+              },
+              "openvino_intel_gpu_plugin.dll": {
+                "size": 33987344,
+                "sha256": "7744135b5ed5080db080ac350aefbcea3ace1a039eb728248f96f9469e5ecb9b"
+              },
+              "openvino_intel_npu_plugin.dll": {
+                "size": 7240464,
+                "sha256": "6c58e7f35bc0329f7b2ec56d5be2b055a1a5c438230b1d6df1d14630c9125b29"
+              },
+              "openvino_intel_npu_compiler.dll": {
+                "size": 82401040,
+                "sha256": "b34404e27ab935d178706160cfe789658e8a6398ee8343143692beb150514a89"
+              },
+              "openvino_intel_npu_compiler_loader.dll": {
+                "size": 548104,
+                "sha256": "c854b0eba42e10389f9b2612c335d34564167654cb543500df6e352a493c29bf"
+              },
+              "openvino_intel_npu_vm_runtime.dll": {
+                "size": 461576,
+                "sha256": "ae7ef92b9b2754597b96362516771bfde92beffd1b7188799c7b921c1623e59d"
+              },
+              "openvino_auto_plugin.dll": {
+                "size": 502544,
+                "sha256": "63225bc8d2fbd844738d79a9f12afca5c55ae1e454c8836385dbc38537a23fd7"
+              },
+              "openvino_auto_batch_plugin.dll": {
+                "size": 208144,
+                "sha256": "d4ba5ecad07ea8860180210e20af6c77fe04868a9a9ce551a5450d5b007afa4d"
+              },
+              "openvino_hetero_plugin.dll": {
+                "size": 493328,
+                "sha256": "bfc1b8c9c64fed19358fdcc9438cfd20d0a8e3c5f76fa907a79ccb5d1c993d03"
+              },
+              "openvino_ir_frontend.dll": {
+                "size": 474888,
+                "sha256": "4453b1d0c4b934bfa7e6adf046c2df76fcbc4d565577788739cdf12955d1d1bf"
+              },
+              "tbb12.dll": {
+                "size": 225544,
+                "sha256": "eab460174ace7c024cd53490c8897d089b93bc73ebb8c7ffa82e5d608fe86389"
+              },
+              "tbbmalloc.dll": {
+                "size": 121096,
+                "sha256": "9511d1ecfb278856f9434083f38e437c600419e2de43515d43c803f7c3a32860"
+              },
+              "tbbbind_2_5.dll": {
+                "size": 208656,
+                "sha256": "a72295cad35a9496f9479d54434e517aa73c3ef6e9900bb6f232366b3abc2ab6"
+              },
+              "OpenCL.dll": {
+                "size": 56320,
+                "sha256": "5ecac07953704651692d328d5d56801474f18ea24c4e74b4859ea7a36e3dc732"
+              },
+              "cache.json": {
+                "size": 8840377,
+                "sha256": "0b2ad2a99516a3411ce3fef274e8ae2880b41a6f00c9bac6768cd4a94b87c41c"
+              },
+              "openvino-licensing/LICENSE": {
+                "size": 11357,
+                "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+              },
+              "openvino-licensing/EULA.txt": {
+                "size": 7741,
+                "sha256": "2ef6a5d67fc91a095fe753745c02be03e91847816add25bf82a02752aa1be151"
+              },
+              "openvino-licensing/runtime-third-party-programs.txt": {
+                "size": 118919,
+                "sha256": "21ccba6916a7f99278d7b111ce2ce448377750362341f638e24fc336aaf85806"
+              },
+              "openvino-licensing/onednn_third-party-programs.txt": {
+                "size": 28475,
+                "sha256": "f1b16991dfe8488f3f5f07cccba575c31c91175a9f2c8d9e1569665f86e0b2f6"
+              },
+              "openvino-licensing/onetbb_third-party-programs.txt": {
+                "size": 46979,
+                "sha256": "b10997cc50652ba6ab365e3bc43e13057681cd4a56533b46171529bd249749f3"
+              }
+            }
+          }
+        ]
+      },
+      "sycl": {
+        "title": "Intel SYCL / oneAPI (Arc, Xe)",
+        "backend": "SYCL",
+        "dll": "ggml-sycl.dll",
+        "vendor": "intel",
+        "version": "b10900 · oneAPI",
+        "license": "MIT (llama.cpp/ggml); oneAPI-Laufzeit, MKL, oneDNN: Intel Simplified Software License bzw. Apache-2.0",
+        "terms": "",
+        "terms_url": "",
+        "note": "Für Intel Arc und Intel-Grafik (Xe). Braucht einen aktuellen Intel-Grafiktreiber (Level Zero).",
+        "archives": [
+          {
+            "file": "llama-b10900-bin-win-sycl-x64.zip",
+            "size": 119781153,
+            "sha256": "a46a0374730cb024903290c8ae3e28dea841d9198174eab4fc0e4d89a9a6d40d",
+            "extract": {
+              "ggml-sycl.dll": {
+                "size": 66680320,
+                "sha256": "633ac7f5c061c977a34c256f383f9578e38cd84d9ae34c6fd6cb01c3e70eecd1"
+              },
+              "dnnl.dll": {
+                "size": 76083304,
+                "sha256": "544133a6bd576cef441a341650bfee16c5c452ac9e0cdffb42a7d02515ea09d9"
+              },
+              "libhwloc-15.dll": {
+                "size": 283528,
+                "sha256": "08dd29c5a4348f50feb938ff7f6ce07ab8c22200c244fca7af8d14804c13fe23"
+              },
+              "libiomp5md.dll": {
+                "size": 1614184,
+                "sha256": "d2b62d61e526093467a0c798df9286144fa3d36dff4f9035201cbec724f66c83"
+              },
+              "libmmd.dll": {
+                "size": 4185960,
+                "sha256": "3d3c145ef2d44a9a162620340a551f7c7e388891895fb96df34a67186a848872"
+              },
+              "libsycl-fallback-bfloat16.spv": {
+                "size": 7348,
+                "sha256": "d7a8fb99ebfc8abaf95ab356b08e60deb504d064f5c48e3d20d461d32330c935"
+              },
+              "libsycl-native-bfloat16.spv": {
+                "size": 3976,
+                "sha256": "8f33756ab426adf38cc99e496af069b1eb64d050b99fcc36f85ca5be8f7531d1"
+              },
+              "mkl_core.2.dll": {
+                "size": 67388008,
+                "sha256": "96080d61cb5c2b4505e02ea3f7e5ac78f6328a526f0e9adf1294bac2bb679183"
+              },
+              "mkl_sycl_blas.5.dll": {
+                "size": 51387496,
+                "sha256": "d16f8ff229ee93b33523d0aed484ecf0ccd4b9d8f64d10b26b42c21523e9e554"
+              },
+              "mkl_tbb_thread.2.dll": {
+                "size": 29019752,
+                "sha256": "16b0d1183678b5c2b7c256c8bbf9e4e9adb1a8cce4b99568e4631c9381365f08"
+              },
+              "svml_dispmd.dll": {
+                "size": 18828648,
+                "sha256": "fd3ef5cc409a8949b9161782a950e417f1e90c0db2b42e9608d891d69b1e6c4c"
+              },
+              "sycl8.dll": {
+                "size": 3870056,
+                "sha256": "c9cdcc84c80d0b6904d4e5429e3b3de43201be7425251156d6d67408f00535b8"
+              },
+              "tbb12.dll": {
+                "size": 348008,
+                "sha256": "b24e99b40add5ce3132793c10f7325b8e9fdfb4db03465f5103cfb43146a5a9f"
+              },
+              "tcm.dll": {
+                "size": 204688,
+                "sha256": "9fb2c4b7d6b8775f769703ab5f5dcd8834377f4d49860e52ea44fc1c253cdfe1"
+              },
+              "umf.dll": {
+                "size": 156560,
+                "sha256": "1e1173dc68792507897bd34d22211bd4b9e06c9a1bebd38ab7879662db71ce53"
+              },
+              "ur_adapter_level_zero.dll": {
+                "size": 1662312,
+                "sha256": "65a8c022ccabe908455b283c2f7df7646b8111ce7d0b0e88b53810d3f688f42e"
+              },
+              "ur_adapter_level_zero_v2.dll": {
+                "size": 1458024,
+                "sha256": "a652c9f814e6dd98470f17344a33ba0168b8b36e71d358e430e432ea5284b3db"
+              },
+              "ur_adapter_opencl.dll": {
+                "size": 409960,
+                "sha256": "9c2572c896a5799425f7ecd286d191bd4c7c338e3947e3410050d9abe0f72da7"
+              },
+              "ur_loader.dll": {
+                "size": 1419112,
+                "sha256": "b5d895938f78ebd9aa1250fdb595678c0193a3b9f7bdd0b157c61099d31008ce"
+              },
+              "ur_win_proxy_loader.dll": {
+                "size": 77160,
+                "sha256": "2248c6ec0f3a68185098d7d8c4c197eaa1d0d433bbc1812c3c926ab884494abf"
+              }
+            }
+          }
+        ]
+      },
+      "rocm": {
+        "title": "AMD ROCm/HIP 10.0 (Radeon, experimentell)",
+        "backend": "ROCm",
+        "dll": "ggml-hip.dll",
+        "vendor": "amd",
+        "version": "b10900 · ROCm 10.0",
+        "license": "MIT (llama.cpp/ggml); HIP-Laufzeit: AMD (MIT bzw. AMD-Lizenz)",
+        "terms": "",
+        "terms_url": "",
+        "needs": "hip-sdk",
+        "note": "Für AMD Radeon. Braucht zusätzlich das AMD HIP SDK (hipBLAS) – ohne lädt der Kern nicht. Vulkan läuft auf AMD ohne Zusatz und ist meist ähnlich schnell.",
+        "archives": [
+          {
+            "file": "llama-b10900-bin-win-rocm-10.0-x64.zip",
+            "size": 244151207,
+            "sha256": "b3e4e306f8f2227ddc1fb4b7a93c12e32049e281b1e7e6d71db6d0985cd77932",
+            "extract": {
+              "ggml-hip.dll": {
+                "size": 938876928,
+                "sha256": "3cf2104c177b835a2c757d37b235d602d63232c65b688e9016abd45bf35a2ef5"
+              },
+              "amdhip64_7.dll": {
+                "size": 16555520,
+                "sha256": "546fb3d6e2d2194a9526fb94ec2fd3aa5b92a48a7595f04efece80162047ef69"
+              },
+              "amd_comgr.dll": {
+                "size": 121750016,
+                "sha256": "213db0bedaa07027ce136ba1797299a2b0cfa2c6bb33584ce3861be8be067937"
+              },
+              "rocm_kpack.dll": {
+                "size": 181248,
+                "sha256": "97b59ca4e7b5edfcda72d66c5b6643f557168b3c60091cf5c6fe9bb226597bf1"
               }
             }
           }

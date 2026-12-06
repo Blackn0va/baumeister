@@ -10,6 +10,11 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
   `POST /v1/chat/completions`, `GET /v1/models` und `GET /health` an den eigenen Server – alles andere beantwortet die
   App selbst mit 403 (kein Mithören über Mikrofon-Pfade). „Befehl kopieren“ legt `/bm knoten anmelden <fingerabdruck>`
   in die Zwischenablage.
+- Rechenkerne für NPU, Intel und AMD: „Rechenkern laden …“ (vorher „CUDA aktivieren …“) bietet neben CUDA jetzt
+  OpenVINO (NPU der Intel Core Ultra, Intel-Grafik), SYCL (Intel Arc/Xe) und ROCm (AMD Radeon, mit AMD HIP SDK) an –
+  aus dem llama.cpp-Release b10900, jede Datei mit Größe und SHA-256 geprüft. Der Rechenweg in den Einstellungen kennt
+  alle sieben Wege; darunter steht je erkanntem Gerät (DXCore, auch NPU), welcher passt. Fehlt Kern oder Gerät, rechnet
+  Vulkan mit Hinweis – OpenVINO würde sonst still auf dem Prozessor rechnen (gemessen in kraken: 1,4 statt ~80 Token/s).
 
 ## [0.2.0] – 2026-11-22
 
