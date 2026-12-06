@@ -1,0 +1,464 @@
+package com.blackn0va.baumeister.dashboard;
+
+import com.sun.net.httpserver.Headers;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsParameters;
+import com.sun.net.httpserver.HttpsServer;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+
+/**
+ * HTTP(S)-Schicht: Anmeldung, Sitzung, CSRF, Sicherheitsköpfe, Routen. Die Fachlogik liegt in {@link Dashboard}.
+ *
+ * Sicherheitsentscheidungen (ASVS 4.0.3 L2, weil hinter dem Dashboard ein root-Helfer steht):
+ * - Nur TLS 1.3/1.2 (V9.1.2); „tls=nein“ nur auf localhost (siehe {@link DashboardConfig}).
+ * - Cookie {@code __Host-bmd}: Secure, HttpOnly, SameSite=Strict, Path=/ (V3.4.1–V3.4.5).
+ * - Jede ändernde Anfrage: POST, Content-Type application/x-www-form-urlencoded, Kopf X-CSRF-Token gleich dem
+ *   Zeichen der Sitzung, und – falls der Browser ihn schickt – Origin gleich der eigenen Adresse (V4.2.2, OWASP A01).
+ * - CSP ohne 'unsafe-inline': Seite, Skript und Stil sind eigene Dateien (V14.4.3). Keine fremden Quellen.
+ * - Antworten der API mit Cache-Control: no-store (V8.2.1).
+ * - Höchstens eine Passwortprüfung zur Zeit: PBKDF2 mit 600 000 Runden kostet auf dem Celeron spürbar CPU; parallele
+ *   Rateversuche sollen den Minecraft-Server nicht ausbremsen.
+ *
+ * Threads: HttpServer mit eigenem Pool (8). Fehler: Jede Ausnahme einer Route wird zu JSON {ok:false, fehler}; der
+ * Stack-Trace landet nur im Log.
+ */
+final class WebServer {
+
+    static final String COOKIE = "__Host-bmd";
+    static final int MAX_BODY = 16 * 1024;
+    private static final Logger LOG = Logger.getLogger("dashboard");
+    private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            + "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+    private static final Map<String, String[]> STATIC = Map.of(
+            "/", new String[] {"/web/index.html", "text/html; charset=utf-8"},
+            "/app.js", new String[] {"/web/app.js", "text/javascript; charset=utf-8"},
+            "/app.css", new String[] {"/web/app.css", "text/css; charset=utf-8"},
+            "/favicon.svg", new String[] {"/web/favicon.svg", "image/svg+xml"});
+
+    private final DashboardConfig cfg;
+    private final Dashboard dash;
+    private final Sessions sessions;
+    private final LoginThrottle throttle;
+    private final Semaphore verifying = new Semaphore(1);
+    private final Map<String, byte[]> resources = new HashMap<>();
+    private HttpServer server;
+    private ExecutorService pool;
+
+    WebServer(DashboardConfig cfg, Dashboard dash, Sessions sessions, LoginThrottle throttle) throws IOException {
+        this.cfg = cfg;
+        this.dash = dash;
+        this.sessions = sessions;
+        this.throttle = throttle;
+        for (String[] r : STATIC.values()) {
+            try (InputStream in = WebServer.class.getResourceAsStream(r[0])) {
+                if (in == null) {
+                    throw new IOException("Ressource fehlt im JAR: " + r[0]);
+                }
+                resources.put(r[0], in.readAllBytes());
+            }
+        }
+    }
+
+    void start() throws IOException, GeneralSecurityException {
+        InetSocketAddress bind = new InetSocketAddress(cfg.address(), cfg.port());
+        if (cfg.tls()) {
+            HttpsServer https = HttpsServer.create(bind, 64);
+            SSLContext ctx = sslContext(cfg.keystore(), cfg.keystorePassword());
+            https.setHttpsConfigurator(new HttpsConfigurator(ctx) {
+                @Override
+                public void configure(HttpsParameters params) {
+                    SSLParameters p = ctx.getDefaultSSLParameters();
+                    p.setProtocols(new String[] {"TLSv1.3", "TLSv1.2"});
+                    params.setSSLParameters(p);
+                }
+            });
+            server = https;
+        } else {
+            server = HttpServer.create(bind, 64);
+        }
+        pool = Executors.newFixedThreadPool(8, r -> {
+            Thread t = new Thread(r, "dashboard-http");
+            t.setDaemon(true);
+            return t;
+        });
+        server.setExecutor(pool);
+        server.createContext("/", this::handle);
+        server.start();
+        LOG.info("dashboard | lauscht | adresse=" + cfg.address() + " port=" + port() + " tls=" + cfg.tls());
+    }
+
+    int port() {
+        return server.getAddress().getPort();
+    }
+
+    void stop() {
+        if (server != null) {
+            server.stop(1);
+        }
+        if (pool != null) {
+            pool.shutdownNow();
+        }
+    }
+
+    static SSLContext sslContext(Path keystore, char[] password) throws IOException, GeneralSecurityException {
+        KeyStore ks = KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(keystore)) {
+            ks.load(in, password);
+        }
+        KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        kmf.init(ks, password);
+        SSLContext ctx = SSLContext.getInstance("TLS");
+        ctx.init(kmf.getKeyManagers(), null, null);
+        return ctx;
+    }
+
+    // ---------------------------------------------------------------- Anfrage
+
+    private void handle(HttpExchange ex) throws IOException {
+        try (ex) {
+            securityHeaders(ex.getResponseHeaders());
+            String path = ex.getRequestURI().getRawPath();
+            String method = ex.getRequestMethod();
+            if (!path.startsWith("/api/")) {
+                serveStatic(ex, path, method);
+                return;
+            }
+            ex.getResponseHeaders().set("Cache-Control", "no-store");
+            try {
+                route(ex, path.substring(5), method);
+            } catch (Dashboard.UserError e) {
+                json(ex, e.status, Map.of("ok", false, "fehler", e.getMessage()));
+            } catch (IOException e) {
+                // Störung nach draußen (Helfer, systemctl, Log): eigene deutsche Texte ohne Geheimnisse – die Seite
+                // darf sie zeigen. 502, weil nicht das Dashboard kaputt ist, sondern das, was dahinter liegt.
+                LOG.warning("dashboard | störung | pfad=" + path + " grund=" + e.getMessage());
+                json(ex, 502, Map.of("ok", false, "fehler", e.getMessage() == null ? "Störung" : e.getMessage()));
+            } catch (RuntimeException e) {
+                // Anfragegrenze: alles abfangen, Text ohne Interna an die Seite, Einzelheiten ins Log.
+                LOG.log(Level.WARNING, "dashboard | anfrage_fehler | pfad=" + path + " grund=" + e, e);
+                json(ex, 500, Map.of("ok", false, "fehler", "Interner Fehler: " + e.getClass().getSimpleName()
+                        + (e.getMessage() == null ? "" : " – " + e.getMessage())));
+            }
+        }
+    }
+
+    private void serveStatic(HttpExchange ex, String path, String method) throws IOException {
+        String[] r = STATIC.get(path);
+        if (r == null || !(method.equals("GET") || method.equals("HEAD"))) {
+            send(ex, 404, "text/plain; charset=utf-8", "Nicht gefunden".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        ex.getResponseHeaders().set("Cache-Control", "no-cache");
+        send(ex, 200, r[1], resources.get(r[0]));
+    }
+
+    private void route(HttpExchange ex, String route, String method) throws IOException, Dashboard.UserError {
+        String address = ex.getRemoteAddress().getAddress().getHostAddress();
+        if (route.equals("anmelden")) {
+            requirePost(ex, method);
+            login(ex, address);
+            return;
+        }
+        Optional<Sessions.Session> s = session(ex);
+        if (route.equals("sitzung")) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", true);
+            m.put("angemeldet", s.isPresent());
+            s.ifPresent(x -> m.put("csrf", x.csrf));
+            json(ex, 200, m);
+            return;
+        }
+        if (s.isEmpty()) {
+            throw new Dashboard.UserError(401, "Nicht angemeldet.");
+        }
+        Sessions.Session session = s.get();
+        String by = address;
+        Map<String, String> q = query(ex.getRequestURI().getRawQuery());
+        if (method.equals("GET")) {
+            switch (route) {
+                case "status" -> json(ex, 200, ok(dash.overview()));
+                case "log" -> json(ex, 200, ok(dash.log(longOf(q.get("ab"), -1))));
+                case "journal" -> json(ex, 200, ok(dash.journal(q.get("dienst"), (int) longOf(q.get("zeilen"), 200))));
+                case "sicherungen" -> json(ex, 200, ok(dash.backups()));
+                case "pakete" -> json(ex, 200, ok(dash.packages(false)));
+                default -> throw new Dashboard.UserError(404, "Unbekannte Route.");
+            }
+            return;
+        }
+        requirePost(ex, method);
+        requireCsrf(ex, session);
+        Map<String, String> f = form(ex);
+        switch (route) {
+            case "abmelden" -> {
+                sessions.remove(session.id);
+                ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=; Path=/; Max-Age=0; Secure; HttpOnly; "
+                        + "SameSite=Strict");
+                LOG.info("dashboard | abmeldung | adresse=" + address);
+                json(ex, 200, Map.of("ok", true));
+            }
+            case "passwort" -> changePassword(ex, session, f, address);
+            case "konsole" -> json(ex, 200, Map.of("ok", true, "antwort", dash.console(f.get("befehl"), by)));
+            case "spieler" -> json(ex, 200, Map.of("ok", true, "antwort",
+                    dash.playerAction(f.get("aktion"), f.get("name"), by)));
+            case "nachricht" -> json(ex, 200, Map.of("ok", true, "antwort", dash.broadcast(f.get("text"), by)));
+            case "plan" -> json(ex, 200, ok(Map.of("plan", dash.plan(f.getOrDefault("ziel", ""),
+                    f.getOrDefault("aktion", ""), (int) longOf(f.get("vorlauf"), -1), by))));
+            case "plan/abbrechen" -> json(ex, 200, Map.of("ok", true, "abgebrochen", dash.planner().cancel(by)));
+            case "dienst" -> json(ex, 200, Map.of("ok", true, "antwort",
+                    dash.serviceAction(f.get("dienst"), f.get("aktion"), by)));
+            case "sicherung" -> json(ex, 200, Map.of("ok", true, "antwort", dash.startBackup(by)));
+            case "pakete" -> {
+                String action = f.getOrDefault("aktion", "");
+                if (action.equals("neu-lesen")) {
+                    json(ex, 200, ok(dash.packages(true)));
+                } else {
+                    json(ex, 200, Map.of("ok", true, "antwort", dash.packageAction(action, by)));
+                }
+            }
+            default -> throw new Dashboard.UserError(404, "Unbekannte Route.");
+        }
+    }
+
+    private void login(HttpExchange ex, String address) throws IOException, Dashboard.UserError {
+        Optional<Duration> wait = throttle.blocked(address);
+        if (wait.isPresent()) {
+            ex.getResponseHeaders().set("Retry-After", Long.toString(wait.get().toSeconds() + 1));
+            throw new Dashboard.UserError(429, "Zu viele Fehlversuche – bitte " + (wait.get().toSeconds() + 1)
+                    + " s warten.");
+        }
+        requireSameOrigin(ex);
+        Map<String, String> f = form(ex);
+        char[] password = f.getOrDefault("passwort", "").toCharArray();
+        boolean ok;
+        try {
+            if (!verifying.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new Dashboard.UserError(503, "Gerade läuft eine andere Anmeldung – gleich noch einmal.");
+            }
+            try {
+                ok = Passwords.verify(password, readAccess());
+            } finally {
+                verifying.release();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Dashboard.UserError(503, "Abgebrochen.");
+        } finally {
+            Passwords.wipe(password);
+        }
+        if (!ok) {
+            throttle.failure(address);
+            LOG.warning("dashboard | anmeldung_fehlgeschlagen | adresse=" + address);
+            throw new Dashboard.UserError(401, "Passwort falsch.");
+        }
+        throttle.success(address);
+        Sessions.Session s = sessions.create(address);
+        ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + s.id + "; Path=/; Secure; HttpOnly; SameSite=Strict");
+        LOG.info("dashboard | anmeldung | adresse=" + address);
+        json(ex, 200, Map.of("ok", true, "csrf", s.csrf));
+    }
+
+    private void changePassword(HttpExchange ex, Sessions.Session session, Map<String, String> f, String address)
+            throws IOException, Dashboard.UserError {
+        char[] old = f.getOrDefault("alt", "").toCharArray();
+        char[] neu = f.getOrDefault("neu", "").toCharArray();
+        try {
+            if (!Passwords.verify(old, readAccess())) {
+                throttle.failure(address);
+                throw new Dashboard.UserError(403, "Das bisherige Passwort stimmt nicht.");
+            }
+            String problem = Passwords.problem(neu);
+            if (!problem.isEmpty()) {
+                throw new Dashboard.UserError(400, problem);
+            }
+            writeAccess(Passwords.hash(neu));
+            sessions.removeAllExcept(session);
+            LOG.info("dashboard | passwort_geändert | adresse=" + address);
+            json(ex, 200, Map.of("ok", true));
+        } finally {
+            Passwords.wipe(old);
+            Passwords.wipe(neu);
+        }
+    }
+
+    private String readAccess() {
+        try {
+            return Files.readString(cfg.accessFile(), StandardCharsets.UTF_8).strip();
+        } catch (IOException e) {
+            // Ohne Zugangsdatei kommt niemand hinein (fail-closed); der Grund steht im Log.
+            LOG.warning("dashboard | zugang_nicht_lesbar | grund=" + e.getMessage());
+            return "";
+        }
+    }
+
+    private void writeAccess(String line) throws IOException {
+        Path target = cfg.accessFile();
+        Path tmp = target.resolveSibling(target.getFileName() + ".neu");
+        Files.writeString(tmp, line + "\n", StandardCharsets.UTF_8);
+        try {
+            Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------"));
+        } catch (UnsupportedOperationException e) {
+            // Windows (Tests): keine POSIX-Rechte; der Dienst läuft nur unter Linux.
+            LOG.fine("dashboard | keine_posix_rechte");
+        }
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    // ---------------------------------------------------------------- Prüfungen
+
+    private Optional<Sessions.Session> session(HttpExchange ex) {
+        List<String> cookies = ex.getRequestHeaders().get("Cookie");
+        if (cookies == null) {
+            return Optional.empty();
+        }
+        for (String header : cookies) {
+            for (String part : header.split(";")) {
+                String p = part.strip();
+                if (p.startsWith(COOKIE + "=")) {
+                    Optional<Sessions.Session> s = sessions.touch(p.substring(COOKIE.length() + 1));
+                    if (s.isPresent()) {
+                        return s;
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static void requirePost(HttpExchange ex, String method) throws Dashboard.UserError {
+        if (!method.equals("POST")) {
+            ex.getResponseHeaders().set("Allow", "POST");
+            throw new Dashboard.UserError(405, "Nur POST.");
+        }
+        String type = ex.getRequestHeaders().getFirst("Content-Type");
+        if (type == null || !type.toLowerCase(java.util.Locale.ROOT).startsWith("application/x-www-form-urlencoded")) {
+            throw new Dashboard.UserError(415, "Formular erwartet.");
+        }
+    }
+
+    private void requireCsrf(HttpExchange ex, Sessions.Session s) throws Dashboard.UserError {
+        requireSameOrigin(ex);
+        if (!Sessions.csrfMatches(s, ex.getRequestHeaders().getFirst("X-CSRF-Token"))) {
+            LOG.warning("dashboard | csrf_abgelehnt | adresse=" + ex.getRemoteAddress().getAddress().getHostAddress());
+            throw new Dashboard.UserError(403, "Sitzungszeichen fehlt oder stimmt nicht – Seite neu laden.");
+        }
+    }
+
+    /** Origin (wenn vorhanden) muss genau unsere Adresse sein; Sec-Fetch-Site (wenn vorhanden) same-origin. */
+    private void requireSameOrigin(HttpExchange ex) throws Dashboard.UserError {
+        Headers h = ex.getRequestHeaders();
+        String origin = h.getFirst("Origin");
+        String host = h.getFirst("Host");
+        if (origin != null) {
+            String expected = (cfg.tls() ? "https://" : "http://") + host;
+            if (host == null || !origin.equals(expected)) {
+                throw new Dashboard.UserError(403, "Fremde Herkunft abgelehnt.");
+            }
+        }
+        String site = h.getFirst("Sec-Fetch-Site");
+        if (site != null && !site.equals("same-origin")) {
+            throw new Dashboard.UserError(403, "Fremde Herkunft abgelehnt.");
+        }
+    }
+
+    static void securityHeaders(Headers h) {
+        h.set("Content-Security-Policy", CSP);
+        h.set("X-Content-Type-Options", "nosniff");
+        h.set("X-Frame-Options", "DENY");
+        h.set("Referrer-Policy", "no-referrer");
+        h.set("Cross-Origin-Opener-Policy", "same-origin");
+        h.set("Cross-Origin-Resource-Policy", "same-origin");
+        h.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+        h.set("Strict-Transport-Security", "max-age=31536000");
+    }
+
+    // ---------------------------------------------------------------- Ein- und Ausgabe
+
+    private static Map<String, String> form(HttpExchange ex) throws IOException, Dashboard.UserError {
+        byte[] body;
+        try (InputStream in = ex.getRequestBody()) {
+            body = in.readNBytes(MAX_BODY + 1);
+        }
+        if (body.length > MAX_BODY) {
+            throw new Dashboard.UserError(413, "Anfrage zu groß.");
+        }
+        return query(new String(body, StandardCharsets.UTF_8));
+    }
+
+    static Map<String, String> query(String raw) {
+        Map<String, String> m = new HashMap<>();
+        if (raw == null || raw.isEmpty()) {
+            return m;
+        }
+        for (String pair : raw.split("&")) {
+            int eq = pair.indexOf('=');
+            String k = eq < 0 ? pair : pair.substring(0, eq);
+            String v = eq < 0 ? "" : pair.substring(eq + 1);
+            try {
+                m.putIfAbsent(URLDecoder.decode(k, StandardCharsets.UTF_8), URLDecoder.decode(v, StandardCharsets.UTF_8));
+            } catch (IllegalArgumentException e) {
+                continue; // kaputtes %-Escape: Feld fehlt dann, die Route meldet es
+            }
+        }
+        return m;
+    }
+
+    private static long longOf(String s, long def) {
+        if (s == null || s.isBlank()) {
+            return def;
+        }
+        try {
+            return Long.parseLong(s.strip());
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private static Map<String, Object> ok(Map<String, Object> m) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.putAll(m);
+        return out;
+    }
+
+    private static void json(HttpExchange ex, int status, Map<String, ?> body) throws IOException {
+        send(ex, status, "application/json; charset=utf-8", Json.write(body).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void send(HttpExchange ex, int status, String type, byte[] body) throws IOException {
+        ex.getResponseHeaders().set("Content-Type", type);
+        boolean head = ex.getRequestMethod().equals("HEAD");
+        ex.sendResponseHeaders(status, head ? -1 : (body.length == 0 ? -1 : body.length));
+        if (!head && body.length > 0) {
+            try (OutputStream out = ex.getResponseBody()) {
+                out.write(body);
+            }
+        }
+    }
+}

@@ -1,0 +1,21 @@
+# Socket des root-Helfers – gehört nach /etc/systemd/system/, danach systemctl enable --now baumeister-dashboard-helfer.socket.
+#
+# Nur root und die Gruppe baumeister-dashboard dürfen verbinden (0660). Das Dashboard selbst hat keine Rechte; dieser
+# Socket ist sein einziger Weg zu root, und der Helfer dahinter kennt nur eine feste Liste von Aktionen.
+# Vorher erwogen: sudo (auf dem Server nicht installiert) und polkit (ebenso) – beides wären neue Pakete mit eigener
+# Konfiguration; ein Socket mit Accept=yes braucht nur systemd.
+[Unit]
+Description=Root-Helfer des Server-Dashboards (Socket)
+
+[Socket]
+ListenStream=/run/baumeister-dashboard-helfer.sock
+SocketUser=root
+SocketGroup=baumeister-dashboard
+SocketMode=0660
+Accept=yes
+# Mehr als vier gleichzeitige root-Instanzen braucht keine Seite; ein Fehler im Dashboard soll nicht beliebig viele
+# root-Prozesse starten können.
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

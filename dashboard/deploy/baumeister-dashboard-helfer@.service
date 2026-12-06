@@ -1,0 +1,20 @@
+# Eine Instanz des root-Helfers je Verbindung (Accept=yes in baumeister-dashboard-helfer.socket). Gehört nach
+# /etc/systemd/system/. Nicht selbst starten – das macht der Socket.
+[Unit]
+Description=Root-Helfer des Server-Dashboards (Anfrage)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/baumeister-dashboard-helfer
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# root ist gewollt (systemctl, apt, reboot); die Grenze ist die feste Aktionsliste im Skript.
+User=root
+# apt im Hintergrund läuft als eigene Unit (systemd-run), der Helfer selbst endet nach Sekunden.
+TimeoutStartSec=60
+# Ohne diese Zeile schriebe systemd je Abfrage „Started …/Finished …“ ins Journal. Die Anfragen protokolliert der
+# Helfer selbst (logger) und das Dashboard (Audit-Zeilen).
+LogLevelMax=notice
+PrivateTmp=yes
+ProtectHome=read-only

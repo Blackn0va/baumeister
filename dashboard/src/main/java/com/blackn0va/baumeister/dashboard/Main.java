@@ -1,0 +1,120 @@
+package com.blackn0va.baumeister.dashboard;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Einstieg. Aufrufe:
+ * <pre>
+ *   java -jar baumeister-dashboard.jar --konfig /etc/baumeister-dashboard/dashboard.properties
+ *   java -jar baumeister-dashboard.jar --passwort-hash     (liest das Passwort aus stdin, schreibt die Hash-Zeile)
+ * </pre>
+ * Exitcodes: 0 sauber · 1 Laufzeitfehler · 64 falscher Aufruf · 78 Konfiguration unbrauchbar (wie beim Relay; die Unit
+ * startet dann nicht endlos neu).
+ */
+public final class Main {
+
+    static final int EXIT_USAGE = 64;
+    static final int EXIT_CONFIG = 78;
+    private static final Logger LOG = Logger.getLogger("dashboard");
+
+    private Main() {
+    }
+
+    public static void main(String[] args) {
+        // Eine Zeile je Meldung ohne Zeitstempel: journald setzt ihn selbst davor.
+        System.setProperty("java.util.logging.SimpleFormatter.format", "%4$s %5$s%6$s%n");
+        if (args.length == 1 && args[0].equals("--passwort-hash")) {
+            System.exit(hashFromStdin());
+        }
+        if (args.length != 2 || !args[0].equals("--konfig")) {
+            System.err.println("Aufruf: --konfig <dashboard.properties> | --passwort-hash");
+            System.exit(EXIT_USAGE);
+        }
+        DashboardConfig cfg;
+        try {
+            cfg = DashboardConfig.load(Path.of(args[1]));
+        } catch (IOException | IllegalArgumentException e) {
+            LOG.severe("dashboard | konfig_fehler | grund=" + e);
+            System.exit(EXIT_CONFIG);
+            return;
+        }
+        try {
+            run(cfg);
+        } catch (IOException | GeneralSecurityException e) {
+            LOG.log(Level.SEVERE, "dashboard | startfehler | grund=" + e.getMessage(), e);
+            System.exit(e instanceof GeneralSecurityException ? EXIT_CONFIG : 1);
+        }
+    }
+
+    static void run(DashboardConfig cfg) throws IOException, GeneralSecurityException {
+        Clock clock = Clock.systemUTC();
+        HostStats stats = new HostStats(Path.of("/proc"), Path.of("/sys"), cfg.disks());
+        Rcon rcon = new Rcon("127.0.0.1", cfg.rconPort(), cfg.rconPassword(), Duration.ofSeconds(5));
+        Dashboard dash = new Dashboard(cfg, clock, Commands.processes(), Commands.helper(cfg.helperSocket()), rcon,
+                stats);
+        Sessions sessions = new Sessions(clock, cfg.sessionIdle(), cfg.sessionMax(), 20);
+        WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock));
+
+        ScheduledExecutorService tick = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "dashboard-takt");
+            t.setDaemon(true);
+            return t;
+        });
+        tick.scheduleAtFixedRate(guarded(() -> stats.sample(clock.millis())), 0, 5, TimeUnit.SECONDS);
+        tick.scheduleAtFixedRate(guarded(dash.planner()::tick), 1, 1, TimeUnit.SECONDS);
+        web.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            web.stop();
+            tick.shutdownNow();
+            rcon.close();
+            LOG.info("dashboard | beendet");
+        }, "dashboard-ende"));
+    }
+
+    /** Takt-Aufgaben dürfen nie still sterben: scheduleAtFixedRate bricht nach der ersten Ausnahme ab. */
+    private static Runnable guarded(Runnable r) {
+        return () -> {
+            try {
+                r.run();
+            } catch (RuntimeException e) {
+                // Thread-Grenze: protokollieren und im nächsten Takt weiter.
+                LOG.log(Level.WARNING, "dashboard | takt_fehler | grund=" + e, e);
+            }
+        };
+    }
+
+    private static int hashFromStdin() {
+        try {
+            BufferedReader r = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+            String line = r.readLine();
+            if (line == null) {
+                System.err.println("Kein Passwort auf stdin.");
+                return EXIT_USAGE;
+            }
+            char[] pw = line.toCharArray();
+            String problem = Passwords.problem(pw);
+            if (!problem.isEmpty()) {
+                System.err.println(problem);
+                return EXIT_USAGE;
+            }
+            System.out.println(Passwords.hash(pw));
+            Passwords.wipe(pw);
+            return 0;
+        } catch (IOException e) {
+            System.err.println("stdin nicht lesbar: " + e.getMessage());
+            return 1;
+        }
+    }
+}

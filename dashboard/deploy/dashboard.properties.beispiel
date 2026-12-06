@@ -1,0 +1,33 @@
+# Konfiguration des Server-Dashboards – Vorlage für /etc/baumeister-dashboard/dashboard.properties (einrichten.sh
+# kopiert sie). Unbekannte Schlüssel sind ein Startfehler. Geheimnisse nie hier, nur als credential:<name>.
+
+# Lauschen auf allen Adressen; erreichbar ist der Port trotzdem nur, wo die Firewall ihn freigibt (Heimnetz).
+# Nie im Router freigeben: Hinter dem Dashboard steht ein root-Helfer.
+adresse=0.0.0.0
+port=8443
+
+# TLS mit eigenem Zertifikat (einrichten.sh erzeugt es). tls=nein geht nur auf 127.0.0.1.
+tls=ja
+tls.schlüssel=credential:dashboard.p12
+tls.passwort=credential:dashboard.pass
+
+# Passwort-Hash des einen Zugangs (PBKDF2, schreibt das Dashboard beim Ändern selbst).
+zugang=/var/lib/baumeister-dashboard/zugang
+
+# Minecraft-Server: Ordner (logs/latest.log), Spielport (Serverliste), RCON (Konsole, Ansagen).
+minecraft.ordner=/srv/minecraft
+minecraft.port=25565
+rcon.port=25575
+rcon.passwort=credential:rcon.pass
+
+helfer=/run/baumeister-dashboard-helfer.sock
+relay.status=/run/baumeister-relay/status
+
+# Angezeigte Dienste (Reihenfolge = Anzeige). Steuerbar sind nur die im Helfer vorgesehenen.
+dienste=minecraft.service,baumeister-relay.service,baumeister-dashboard.service,minecraft-backup.timer,minecraft-backup.service,baumeister-firewall.service,ssh.service,cron.service
+
+# Platten für die Belegungsanzeige.
+platten=/,/srv/minecraft
+
+sitzung.leerlauf.minuten=30
+sitzung.höchstens.stunden=12

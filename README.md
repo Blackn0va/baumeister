@@ -147,6 +147,7 @@ Alle Befehle und Rechte: [Handbuch → Befehle](docs/handbuch.md#befehle).
 | [`src/`](src) | Plugin (Java 21, Maven) – Einstieg: [`BaumeisterPlugin`](src/main/java/com/blackn0va/baumeister/BaumeisterPlugin.java) |
 | [`host/`](host) | Baumeister-Host für den GPU-PC (C++20, Qt 6, llama.cpp) – [README](host/README.md) |
 | [`relay/`](relay) | Relay für die Verbindung Host ↔ Server über TLS mit gepinnten Zertifikaten – [Einrichtung](relay/deploy/README.md) |
+| [`dashboard/`](dashboard) | Server-Dashboard im Browser: Linux-Server und Minecraft-Server verwalten (nur Heimnetz) – [README](dashboard/README.md) |
 | [`client/`](client) | Fabric-Mod: der Baumeister baut mit deiner eigenen Spielfigur, auch ohne Server-Plugin – [README](client/README.md) |
 | [`probes/`](probes) | Messproben: kleine Programme, die eine Frage am echten Verhalten klären |
 | [`tools/`](tools) | Paket, Modpaket, Kanal-Testvektoren, Training eines eigenen Modells |
@@ -155,6 +156,7 @@ Alle Befehle und Rechte: [Handbuch → Befehle](docs/handbuch.md#befehle).
 ```bash
 mvn package                      # Plugin samt Tests → target/Baumeister-<fassung>.jar
 mvn -f relay/pom.xml package     # Relay samt Tests
+mvn -f dashboard/pom.xml package # Server-Dashboard samt Tests
 pwsh -File host/build.ps1        # Host (Windows, MSVC) samt Tests und Setup
 ```
 

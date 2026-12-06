@@ -1,0 +1,73 @@
+# systemd-Unit des Server-Dashboards – gehört nach /etc/systemd/system/baumeister-dashboard.service. Einrichtung:
+# dashboard/einrichten.sh. Beschreibung und Rückweg: dashboard/README.md.
+#
+# Der Dienst läuft ohne Rechte als baumeister-dashboard. Lesen darf er: /proc und /sys (Rechnerwerte),
+# logs/latest.log des Minecraft-Servers (0644), das Journal (Gruppe systemd-journal), systemctl show und apt list.
+# Alles, was root braucht, geht über den Socket des Helfers (Gruppe baumeister-dashboard).
+[Unit]
+Description=Server-Dashboard (Weboberfläche im Heimnetz)
+Wants=network-online.target baumeister-dashboard-helfer.socket
+After=network-online.target baumeister-dashboard-helfer.socket
+
+[Service]
+Type=simple
+User=baumeister-dashboard
+Group=baumeister-dashboard
+SupplementaryGroups=systemd-journal
+# JVM wie beim Relay, Begründung je Option dort (relay/deploy/baumeister-relay.service). Der Heap ist etwas größer
+# (48 MiB statt 32): Übersicht mit Verlauf (360 Punkte) und bis zu 2000 Logzeilen je Anfrage.
+ExecStart=/opt/temurin-25-jre/bin/java -Xms16m -Xmx48m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 \
+    -XX:-UsePerfData -XX:+ExitOnOutOfMemoryError -XX:MaxMetaspaceSize=48m -XX:ReservedCodeCacheSize=16m \
+    -XX:MaxDirectMemorySize=16m \
+    -jar /opt/baumeister-dashboard/baumeister-dashboard.jar --konfig /etc/baumeister-dashboard/dashboard.properties
+Environment=MALLOC_ARENA_MAX=2
+# Schlüssel und Passwörter bleiben 0600 root in /etc/baumeister-dashboard; der Dienst sieht nur seine Kopie.
+LoadCredential=dashboard.p12:/etc/baumeister-dashboard/dashboard.p12
+LoadCredential=dashboard.pass:/etc/baumeister-dashboard/dashboard.pass
+LoadCredential=rcon.pass:/etc/baumeister-dashboard/rcon.pass
+# Zugangsdatei (Passwort-Hash), schreibbar für den Dienst (Passwort ändern).
+StateDirectory=baumeister-dashboard
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+# 78 = Konfiguration unbrauchbar (Main.EXIT_CONFIG): Neustarts machen sie nicht besser.
+RestartPreventExitStatus=78
+SuccessExitStatus=143
+TimeoutStopSec=15
+
+# ---------------------------------------------------------------- Härtung (wie das Relay, Abweichungen begründet)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# Fremde Prozesse unsichtbar. Speicher und Zustand der Dienste kommen aus systemctl show, nicht aus /proc/<pid>.
+ProtectProc=invisible
+# AF_UNIX: Helfer-Socket, D-Bus (systemctl show), Journal. AF_NETLINK NICHT: wird nicht gebraucht.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+# Nur den eigenen Port binden. Wer port in dashboard.properties ändert, ändert ihn hier mit.
+SocketBindAllow=tcp:8443
+SocketBindDeny=any
+# NICHT MemoryDenyWriteExecute=yes: bricht den JIT der JVM (siehe Relay).
+MemoryMax=200M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

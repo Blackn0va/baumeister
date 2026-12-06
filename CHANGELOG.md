@@ -5,6 +5,12 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Server-Dashboard (`dashboard/`):** Weboberfläche im Heimnetz (`https://<server>:8443/`), um den Linux-Server und
+  den Minecraft-Server ohne SSH zu verwalten: CPU/RAM mit Verlauf, Platten, Temperatur, Dienste mit Journal, Updates,
+  Sicherungen, Neustart des Rechners; Minecraft starten, neu starten und stoppen mit Vorlauf und Ansage im Spiel,
+  Spieler kicken/bannen/Operator/Whitelist, Nachricht an alle, Live-Konsole mit Befehlen über RCON. Ein Zugang
+  (PBKDF2), Sperre bei Rateversuchen, CSRF-Schutz, root nur über einen Helfer mit fester Aktionsliste. Einrichtung:
+  `dashboard/einrichten.sh`, siehe [dashboard/README.md](dashboard/README.md).
 - **Rechenknoten – Grafikkarten von Mitspielern:** Mitspieler stellen ihre Grafikkarte (NVIDIA, AMD, Intel, auch
   integrierte Grafik) über die Baumeister-App bereit: „Meine Grafikkarte diesem Server zur Verfügung stellen“, dann
   `/bm knoten anmelden <fingerabdruck>` im Spiel, ein Admin gibt mit `/bm knoten freigeben <spieler>` frei

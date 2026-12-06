@@ -1,0 +1,90 @@
+#!/bin/bash
+# Root-Helfer des Server-Dashboards – gehört nach /usr/local/libexec/baumeister-dashboard-helfer (root:root, 0755).
+# Gestartet von baumeister-dashboard-helfer@.service, je Verbindung auf /run/baumeister-dashboard-helfer.sock eine
+# Instanz; stdin/stdout sind die Verbindung.
+#
+# WOZU (2026-12-06):
+# Das Dashboard läuft als baumeister-dashboard ohne Rechte. Was root braucht (Dienste starten/stoppen, Sicherung,
+# apt, Neustart), kommt als EINE Zeile hier an. Nur Zeilen aus der Liste unten werden ausgeführt – alles andere
+# endet mit Exitcode 2 (fail-closed, OWASP A01). Kein Argument der Zeile landet ungeprüft in einem Befehl: Jede
+# Aktion ist ein fester Befehl, die Zeile wählt ihn nur aus.
+# Gegenstück im Java-Code: Dashboard.SERVICE_ACTIONS, Planner.Kind, Dashboard.packageAction. Wer hier eine Aktion
+# ergänzt, ergänzt sie dort – und umgekehrt (sonst lehnt der Helfer ab, und das ist richtig so).
+#
+# Protokoll: eine Zeile (höchstens 200 Byte) → Ausgabe, als letzte Zeile „#ende <exitcode>“. Fehlt die Endzeile,
+# wertet das Dashboard die Aktion als gescheitert.
+# Exitcodes: 0 erledigt · 1 Befehl gescheitert · 2 unbekannte/ungültige Anfrage · 3 läuft schon (apt-Auftrag).
+#
+# Probelauf ohne root und ohne Wirkung (für den Test DashboardHelperScriptTest):
+#   printf 'dienst restart minecraft\n' | BAUMEISTER_HELFER_PROBELAUF=1 bash baumeister-dashboard-helfer
+#   → gibt den Befehl aus, statt ihn auszuführen.
+set -u
+umask 077
+export LC_ALL=C.UTF-8
+
+BACKUP_DIR=${BAUMEISTER_SICHERUNGEN:-/root/backups/minecraft}
+APT_UNIT=baumeister-dashboard-pakete
+
+ende() {
+    echo "#ende $1"
+    exit 0
+}
+
+ausfuehren() {
+    if [ "${BAUMEISTER_HELFER_PROBELAUF:-}" = 1 ]; then
+        echo "probelauf: $*"
+        return 0
+    fi
+    "$@" 2>&1
+}
+
+# Eine Zeile lesen, höchstens 200 Zeichen; Wartezeit 5 s (ein hängender Client hält keine root-Instanz offen).
+if ! IFS= read -r -t 5 -n 200 zeile; then
+    [ -n "${zeile:-}" ] || { echo "keine Anfrage"; ende 2; }
+fi
+zeile=${zeile%$'\r'}
+logger -t baumeister-dashboard-helfer -- "anfrage=${zeile//[^a-z0-9 -]/?}" 2>/dev/null || true
+
+case "$zeile" in
+    "dienst start minecraft")
+        ausfuehren systemctl start --no-block minecraft.service && ende 0 || ende 1 ;;
+    "dienst stop minecraft")
+        ausfuehren systemctl stop --no-block minecraft.service && ende 0 || ende 1 ;;
+    "dienst restart minecraft")
+        ausfuehren systemctl restart --no-block minecraft.service && ende 0 || ende 1 ;;
+    "dienst restart baumeister-relay")
+        ausfuehren systemctl restart baumeister-relay.service && ende 0 || ende 1 ;;
+    "dienst start minecraft-backup")
+        ausfuehren systemctl start --no-block minecraft-backup.service && ende 0 || ende 1 ;;
+    "rechner neustart")
+        ausfuehren systemctl --no-block reboot && ende 0 || ende 1 ;;
+    "sicherungen")
+        # Name|Bytes|Zeit (Unix-Sekunden), je Sicherung eine Zeile. /root ist 0700 – deshalb liest der Helfer.
+        if [ -d "$BACKUP_DIR" ]; then
+            find "$BACKUP_DIR" -maxdepth 1 -type f -name 'minecraft-*.tar.zst' -printf '%f|%s|%T@\n' \
+                | sed 's/\.[0-9]*$//'
+        fi
+        ende 0 ;;
+    "pakete aktualisieren"|"pakete einspielen")
+        # Ein Auftrag zur Zeit: apt hält ohnehin eine Sperre, aber ein zweiter Auftrag scheiterte erst nach Sekunden
+        # und füllte das Protokoll mit „Could not get lock“.
+        if systemctl is-active --quiet "$APT_UNIT.service"; then
+            echo "Es läuft schon ein Update-Auftrag."
+            ende 3
+        fi
+        systemctl reset-failed "$APT_UNIT.service" >/dev/null 2>&1 || true
+        if [ "$zeile" = "pakete aktualisieren" ]; then
+            ausfuehren systemd-run --unit="$APT_UNIT" --description="Dashboard: apt-get update" --no-block \
+                --property=Nice=10 /usr/bin/apt-get update && { echo "Paketlisten werden geholt."; ende 0; } || ende 1
+        else
+            # upgrade statt dist-upgrade/full-upgrade: entfernt nie Pakete und installiert keine neuen – ein Klick im
+            # Browser soll den Server nicht umbauen. Konfigurationsdateien bleiben wie sie sind (--force-confold).
+            ausfuehren systemd-run --unit="$APT_UNIT" --description="Dashboard: apt-get upgrade" --no-block \
+                --property=Nice=10 --setenv=DEBIAN_FRONTEND=noninteractive \
+                /bin/sh -c '/usr/bin/apt-get update && /usr/bin/apt-get -y -o Dpkg::Options::=--force-confold upgrade' \
+                && { echo "Updates werden eingespielt."; ende 0; } || ende 1
+        fi ;;
+    *)
+        echo "unbekannte Anfrage"
+        ende 2 ;;
+esac

@@ -1,0 +1,167 @@
+/* Server-Dashboard – dunkles Schema wie die Baumeister-App (Akzent #8b5cf6). Keine fremden Schriften: Die CSP
+   erlaubt nur eigene Dateien, und das Dashboard soll auch ohne Internet vollständig aussehen. */
+:root {
+  --bg: #121118;
+  --panel: #1b1a24;
+  --panel2: #232232;
+  --linie: #2f2d42;
+  --text: #e7e5f0;
+  --leise: #9a97ad;
+  --akzent: #8b5cf6;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --fehler: #f87171;
+  --radius: 0.6rem;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+h2 { font-size: 0.95rem; font-weight: 600; margin: 0 0 0.6rem; color: var(--leise); letter-spacing: 0.02em;
+     display: flex; align-items: center; gap: 0.6rem; }
+small { font-size: 0.8em; }
+code, pre, .log { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+
+button, select, input {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--linie);
+  border-radius: 0.45rem;
+  padding: 0.45rem 0.8rem;
+}
+input { min-width: 0; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--akzent); outline-offset: 1px; }
+button { cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--akzent); }
+button:disabled { opacity: 0.5; cursor: wait; }
+button.primär { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+button.ok { border-color: #2f6b45; }
+button.warnung { border-color: #7a5d17; }
+button.gefahr { border-color: #7d2f2f; color: #fecaca; }
+button.gefahr:hover { background: #3a1d22; }
+button.leise { background: transparent; }
+button.klein { padding: 0.15rem 0.55rem; font-size: 0.82rem; }
+
+/* ---------------------------------------------------------------- Anmeldung */
+.login { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
+.login-karte { width: min(22rem, 100%); display: flex; flex-direction: column; gap: 0.6rem; }
+.marke { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; }
+.marke img { width: 1.6rem; height: 1.6rem; }
+.fehler { color: var(--fehler); min-height: 1.2em; margin: 0; }
+
+/* ---------------------------------------------------------------- Kopf */
+.kopf {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+  padding: 0.6rem 1.2rem;
+  background: rgba(18, 17, 24, 0.92);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--linie);
+}
+.reiter { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+.reiter button { background: transparent; border-color: transparent; color: var(--leise); }
+.reiter button.aktiv { color: var(--text); background: var(--panel2); border-color: var(--linie); }
+.kopf-rechts { margin-left: auto; display: flex; align-items: center; gap: 0.6rem; }
+.punkt { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--leise); display: inline-block; }
+.punkt.ok { background: var(--ok); box-shadow: 0 0 0.5rem rgba(74, 222, 128, 0.5); }
+.punkt.fehler { background: var(--fehler); }
+.punkt.warn { background: var(--warn); }
+
+.planleiste, .meldung {
+  margin: 0.8rem 1.2rem 0; padding: 0.6rem 1rem; border-radius: var(--radius);
+  display: flex; align-items: center; gap: 1rem;
+}
+.planleiste { background: #3a2f12; border: 1px solid #7a5d17; }
+.meldung { background: var(--panel2); border: 1px solid var(--linie); }
+.meldung.fehler { border-color: #7d2f2f; background: #2a1719; color: #fecaca; }
+
+/* ---------------------------------------------------------------- Inhalt */
+main { padding: 1.2rem; max-width: 1400px; margin: 0 auto; }
+.raster { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr)); }
+.karte {
+  background: var(--panel); border: 1px solid var(--linie); border-radius: var(--radius);
+  padding: 1rem 1.1rem; min-width: 0; overflow-x: auto;
+}
+.breit { grid-column: 1 / -1; }
+.großwert { font-size: 2.1rem; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.großwert small { color: var(--leise); font-weight: 400; }
+.neben { color: var(--leise); font-size: 0.88rem; margin: 0.3rem 0 0; }
+.hinweis { color: var(--warn); font-size: 0.88rem; }
+.kurve { width: 100%; height: 3.6rem; margin-top: 0.4rem; display: block; }
+.kurve path.fläche { fill: rgba(139, 92, 246, 0.18); }
+.kurve path.linie { fill: none; stroke: var(--akzent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+.werte { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.9rem; margin: 0; font-size: 0.92rem; }
+.werte dt { color: var(--leise); }
+.werte dd { margin: 0; overflow-wrap: anywhere; }
+
+.balken { height: 0.5rem; background: var(--panel2); border-radius: 0.3rem; overflow: hidden; margin: 0.3rem 0 0.8rem; }
+.balken > div { height: 100%; background: var(--akzent); }
+.balken.warn > div { background: var(--warn); }
+.balken.fehler > div { background: var(--fehler); }
+
+.dienstliste, .namen { list-style: none; margin: 0; padding: 0; }
+.dienstliste li { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; font-size: 0.92rem; }
+.dienstliste li span.zustand { margin-left: auto; color: var(--leise); font-size: 0.85rem; }
+.namen { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem; }
+.namen li { background: var(--panel2); border: 1px solid var(--linie); border-radius: 1rem; padding: 0.05rem 0.6rem;
+            font-size: 0.85rem; }
+.marke-status { font-weight: 600; }
+.marke-status.ok { color: var(--ok); }
+.marke-status.fehler { color: var(--fehler); }
+.marke-status.warn { color: var(--warn); }
+
+.zeile { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.zeile.rechts { justify-content: flex-end; }
+.stapel { display: flex; flex-direction: column; gap: 0.55rem; }
+label { color: var(--leise); font-size: 0.88rem; }
+
+.tabelle { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin-top: 0.5rem; }
+.tabelle th { text-align: left; color: var(--leise); font-weight: 500; border-bottom: 1px solid var(--linie);
+              padding: 0.35rem 0.5rem; }
+.tabelle td { border-bottom: 1px solid #25243433; padding: 0.4rem 0.5rem; vertical-align: middle;
+              font-variant-numeric: tabular-nums; }
+.tabelle .rechts { text-align: right; }
+.tabelle td.rechts button { margin-left: 0.3rem; }
+
+/* ---------------------------------------------------------------- Konsole */
+.konsole-karte { display: flex; flex-direction: column; gap: 0.6rem; height: calc(100vh - 8.5rem); min-height: 24rem; }
+.konsole-karte h2 { margin: 0; }
+.filter { margin-left: auto; width: 14rem; }
+.schalter { display: flex; align-items: center; gap: 0.3rem; }
+.log {
+  flex: 1; margin: 0; overflow: auto; background: #0d0c12; border: 1px solid var(--linie);
+  border-radius: 0.45rem; padding: 0.6rem 0.8rem; font-size: 0.8rem; line-height: 1.4; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log.kurz { max-height: 26rem; min-height: 8rem; }
+.log .w { color: var(--warn); }
+.log .e { color: var(--fehler); }
+.log .ich { color: #c4b5fd; }
+.log .antwort { color: var(--ok); }
+.konsole-eingabe { display: flex; gap: 0.5rem; align-items: center; }
+.konsole-eingabe input { flex: 1; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.prompt { color: var(--akzent); font-weight: 700; }
+
+dialog {
+  background: var(--panel); color: var(--text); border: 1px solid var(--linie); border-radius: var(--radius);
+  width: min(28rem, 92vw); padding: 1.2rem;
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+dialog h2 { color: var(--text); font-size: 1.05rem; }
+
+@media (max-width: 640px) {
+  .kopf { padding: 0.5rem 0.7rem; }
+  main { padding: 0.7rem; }
+  .filter { width: 100%; margin-left: 0; }
+  .tabelle th:nth-child(4), .tabelle td:nth-child(4), .tabelle th:nth-child(5), .tabelle td:nth-child(5) { display: none; }
+}

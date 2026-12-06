@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <!--
+    Eigenständiges Projekt wie das Relay, KEIN Modul des Plugin-POMs: Das Dashboard läuft auf dem Server als eigener
+    Dienst unter eigenem Benutzer (dashboard/deploy/), nicht im Minecraft-Prozess – sonst wäre es mit dem Server weg,
+    den es neu starten soll. Bauen: mvn -o -q -f dashboard/pom.xml package.
+    Laufzeit nur das JDK (java.base, java.logging, jdk.httpserver): jede Bibliothek wäre Angriffsfläche vor einem
+    root-Helfer.
+  -->
+  <groupId>com.blackn0va</groupId>
+  <artifactId>baumeister-dashboard</artifactId>
+  <version>0.1.0</version>
+  <packaging>jar</packaging>
+  <name>Baumeister-Dashboard</name>
+  <description>Weboberfläche im Heimnetz: Server (Linux) und Minecraft-Server verwalten</description>
+  <licenses>
+    <license>
+      <name>GPL-3.0-or-later</name>
+      <url>https://www.gnu.org/licenses/gpl-3.0.html</url>
+    </license>
+  </licenses>
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <junit.jupiter.version>6.1.0-M1</junit.jupiter.version>
+    <!-- Gleicher Zeitstempel in jedem Bau: Dasselbe Commit ergibt byte-gleiche JARs, der SHA-256 auf dem Server ist prüfbar. -->
+    <project.build.outputTimestamp>2026-12-06T00:00:00Z</project.build.outputTimestamp>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-api</artifactId>
+      <version>${junit.jupiter.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-engine</artifactId>
+      <version>${junit.jupiter.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+  <build>
+    <finalName>baumeister-dashboard</finalName>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-clean-plugin</artifactId>
+        <version>3.2.0</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.3.1</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <!-- Wie im Relay: jede Warnung ist ein Grund zum Nachsehen. -->
+          <compilerArgs>
+            <arg>-Xlint:all,-processing,-serial</arg>
+            <arg>-Werror</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.4</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.3.0</version>
+        <configuration>
+          <archive>
+            <manifest>
+              <mainClass>com.blackn0va.baumeister.dashboard.Main</mainClass>
+              <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
+            </manifest>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

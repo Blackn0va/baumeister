@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Server-Dashboard</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+
+<section id="anmeldung" class="login" hidden>
+  <form id="anmeldeformular" class="karte login-karte" autocomplete="on">
+    <div class="marke"><img src="/favicon.svg" alt=""> <span>Server-Dashboard</span></div>
+    <label for="passwort">Passwort</label>
+    <input id="passwort" name="passwort" type="password" autocomplete="current-password" required maxlength="128">
+    <button type="submit" class="primär">Anmelden</button>
+    <p id="anmeldefehler" class="fehler" role="alert"></p>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <header class="kopf">
+    <div class="marke"><img src="/favicon.svg" alt=""> <span id="titel">Server-Dashboard</span></div>
+    <nav class="reiter" role="tablist">
+      <button role="tab" data-reiter="übersicht" class="aktiv">Übersicht</button>
+      <button role="tab" data-reiter="minecraft">Minecraft</button>
+      <button role="tab" data-reiter="konsole">Konsole</button>
+      <button role="tab" data-reiter="server">Server</button>
+      <button role="tab" data-reiter="konto">Konto</button>
+    </nav>
+    <div class="kopf-rechts">
+      <span id="verbindung" class="punkt" title="Verbindung zum Dashboard"></span>
+      <button id="abmelden" class="leise">Abmelden</button>
+    </div>
+  </header>
+
+  <div id="planleiste" class="planleiste" hidden>
+    <span id="plantext"></span>
+    <button id="planabbrechen" class="gefahr klein">Abbrechen</button>
+  </div>
+  <div id="meldung" class="meldung" hidden role="status"></div>
+
+  <main>
+    <!-- ======================================================== Übersicht -->
+    <section data-seite="übersicht" class="raster">
+      <article class="karte">
+        <h2>Prozessor</h2>
+        <div class="großwert"><span id="cpu">–</span><small> %</small></div>
+        <svg id="cpu-kurve" class="kurve" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
+        <p class="neben" id="last">Last –</p>
+      </article>
+      <article class="karte">
+        <h2>Arbeitsspeicher</h2>
+        <div class="großwert"><span id="ram">–</span><small> %</small></div>
+        <svg id="ram-kurve" class="kurve" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
+        <p class="neben" id="ram-text">–</p>
+      </article>
+      <article class="karte">
+        <h2>Minecraft</h2>
+        <div class="großwert"><span id="mc-spieler">–</span><small id="mc-max"></small></div>
+        <p class="neben"><span id="mc-status" class="marke-status">–</span> <span id="mc-tps"></span></p>
+        <ul id="mc-namen" class="namen"></ul>
+      </article>
+      <article class="karte">
+        <h2>Rechner</h2>
+        <dl class="werte">
+          <dt>Name</dt><dd id="rechnername">–</dd>
+          <dt>System</dt><dd id="system">–</dd>
+          <dt>Kernel</dt><dd id="kernel">–</dd>
+          <dt>Läuft seit</dt><dd id="laufzeit">–</dd>
+          <dt>Netz</dt><dd id="netz">–</dd>
+          <dt>Temperatur</dt><dd id="temperatur">–</dd>
+        </dl>
+        <p id="neustart-nötig" class="hinweis" hidden>Ein Paket-Update verlangt einen Neustart des Rechners.</p>
+      </article>
+      <article class="karte">
+        <h2>Platten</h2>
+        <div id="platten"></div>
+      </article>
+      <article class="karte">
+        <h2>Dienste</h2>
+        <ul id="dienste-kurz" class="dienstliste"></ul>
+        <p class="neben" id="relay"></p>
+      </article>
+    </section>
+
+    <!-- ======================================================== Minecraft -->
+    <section data-seite="minecraft" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Server steuern</h2>
+        <p class="neben">Stopp und Neustart werden im Spiel angesagt (über RCON), bevor sie ausgeführt werden.</p>
+        <div class="zeile">
+          <label for="mc-vorlauf">Vorlauf</label>
+          <select id="mc-vorlauf">
+            <option value="0">sofort</option>
+            <option value="30">30 Sekunden</option>
+            <option value="60" selected>1 Minute</option>
+            <option value="300">5 Minuten</option>
+            <option value="600">10 Minuten</option>
+          </select>
+          <button id="mc-start" class="ok">Starten</button>
+          <button id="mc-neustart" class="warnung">Neu starten</button>
+          <button id="mc-stopp" class="gefahr">Stoppen</button>
+        </div>
+      </article>
+      <article class="karte breit">
+        <h2>Spieler online</h2>
+        <table class="tabelle">
+          <thead><tr><th>Name</th><th class="rechts">Aktionen</th></tr></thead>
+          <tbody id="spielertabelle"></tbody>
+        </table>
+        <p id="spieler-leer" class="neben">Niemand online.</p>
+      </article>
+      <article class="karte">
+        <h2>Spieler verwalten</h2>
+        <p class="neben">Wirkt auch auf Spieler, die gerade nicht online sind.</p>
+        <form id="spielerformular" class="stapel">
+          <input id="spielername" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
+          <select id="spieleraktion">
+            <option value="whitelist-add">auf die Whitelist</option>
+            <option value="whitelist-remove">von der Whitelist</option>
+            <option value="op">Operator machen</option>
+            <option value="deop">Operator entziehen</option>
+            <option value="ban">bannen</option>
+            <option value="pardon">Bann aufheben</option>
+            <option value="kick">kicken</option>
+          </select>
+          <button type="submit">Ausführen</button>
+        </form>
+      </article>
+      <article class="karte">
+        <h2>Nachricht an alle</h2>
+        <form id="nachrichtformular" class="stapel">
+          <input id="nachricht" placeholder="Text im Chat (höchstens 200 Zeichen)" maxlength="200" required>
+          <button type="submit">Senden</button>
+        </form>
+      </article>
+      <article class="karte breit">
+        <h2>Sicherungen <button id="sicherung-jetzt" class="klein">Jetzt sichern</button></h2>
+        <p class="neben" id="sicherung-zeitplan"></p>
+        <table class="tabelle">
+          <thead><tr><th>Datei</th><th>Größe</th><th>Zeitpunkt</th></tr></thead>
+          <tbody id="sicherungstabelle"></tbody>
+        </table>
+      </article>
+    </section>
+
+    <!-- ======================================================== Konsole -->
+    <section data-seite="konsole" hidden>
+      <article class="karte konsole-karte">
+        <div class="zeile">
+          <h2>Konsole <small class="neben">logs/latest.log, live</small></h2>
+          <input id="logfilter" class="filter" placeholder="Filter …">
+          <label class="schalter"><input id="autoscroll" type="checkbox" checked> mitlaufen</label>
+        </div>
+        <pre id="log" class="log" tabindex="0"></pre>
+        <form id="konsolenformular" class="konsole-eingabe">
+          <span class="prompt">&gt;</span>
+          <input id="befehl" autocomplete="off" spellcheck="false" placeholder="Befehl ohne / (z. B. list, tps, say Hallo)" maxlength="1400">
+          <button type="submit">Senden</button>
+        </form>
+        <p id="konsole-hinweis" class="hinweis" hidden></p>
+      </article>
+    </section>
+
+    <!-- ======================================================== Server -->
+    <section data-seite="server" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Dienste</h2>
+        <table class="tabelle">
+          <thead><tr><th>Dienst</th><th>Zustand</th><th>Seit</th><th>Speicher</th><th>Neustarts</th><th class="rechts">Aktionen</th></tr></thead>
+          <tbody id="diensttabelle"></tbody>
+        </table>
+      </article>
+      <article class="karte breit">
+        <h2>Protokoll <small class="neben" id="journal-titel"></small></h2>
+        <div class="zeile">
+          <select id="journal-dienst"></select>
+          <select id="journal-zeilen">
+            <option value="100">100 Zeilen</option>
+            <option value="300" selected>300 Zeilen</option>
+            <option value="1000">1000 Zeilen</option>
+          </select>
+          <button id="journal-laden">Laden</button>
+        </div>
+        <pre id="journal" class="log kurz"></pre>
+      </article>
+      <article class="karte breit">
+        <h2>Updates</h2>
+        <p class="neben" id="pakete-stand"></p>
+        <div class="zeile">
+          <button id="pakete-neu">Liste neu lesen</button>
+          <button id="pakete-aktualisieren">Paketlisten holen (apt update)</button>
+          <button id="pakete-einspielen" class="warnung">Updates einspielen</button>
+          <button id="pakete-protokoll" class="leise">Protokoll</button>
+        </div>
+        <table class="tabelle">
+          <thead><tr><th>Paket</th><th>Installiert</th><th>Neu</th></tr></thead>
+          <tbody id="pakettabelle"></tbody>
+        </table>
+      </article>
+      <article class="karte breit">
+        <h2>Rechner</h2>
+        <p class="neben">Neustart des ganzen Servers. Minecraft wird vorher angesagt und sauber gestoppt (SIGTERM).</p>
+        <div class="zeile">
+          <label for="rechner-vorlauf">Vorlauf</label>
+          <select id="rechner-vorlauf">
+            <option value="0">sofort</option>
+            <option value="60">1 Minute</option>
+            <option value="300" selected>5 Minuten</option>
+            <option value="600">10 Minuten</option>
+          </select>
+          <button id="rechner-neustart" class="gefahr">Server neu starten</button>
+        </div>
+      </article>
+    </section>
+
+    <!-- ======================================================== Konto -->
+    <section data-seite="konto" class="raster" hidden>
+      <article class="karte">
+        <h2>Passwort ändern</h2>
+        <form id="passwortformular" class="stapel">
+          <label for="pw-alt">Bisheriges Passwort</label>
+          <input id="pw-alt" type="password" autocomplete="current-password" required maxlength="128">
+          <label for="pw-neu">Neues Passwort (mindestens 12 Zeichen)</label>
+          <input id="pw-neu" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+          <label for="pw-neu2">Neues Passwort wiederholen</label>
+          <input id="pw-neu2" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+          <button type="submit" class="primär">Ändern</button>
+          <p class="neben">Alle anderen Anmeldungen werden dabei beendet.</p>
+        </form>
+      </article>
+      <article class="karte">
+        <h2>Sitzung</h2>
+        <p class="neben">Die Anmeldung endet nach 30 Minuten ohne Aktivität und spätestens nach 12 Stunden.
+          Das Dashboard ist nur im Heimnetz erreichbar.</p>
+      </article>
+    </section>
+  </main>
+</div>
+
+<dialog id="frage">
+  <form method="dialog" class="stapel">
+    <h2 id="frage-titel"></h2>
+    <p id="frage-text"></p>
+    <div class="zeile rechts">
+      <button value="nein" class="leise">Abbrechen</button>
+      <button value="ja" id="frage-ja" class="gefahr">Ja</button>
+    </div>
+  </form>
+</dialog>
+
+</body>
+</html>

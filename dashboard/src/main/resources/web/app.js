@@ -1,0 +1,630 @@
+// Server-Dashboard – Seite ohne Rahmenwerk. Alles, was vom Server kommt (Spielernamen, Logzeilen, Paketnamen), geht
+// ausschließlich über textContent in die Seite, nie über innerHTML: Ein Spieler namens „<img onerror=…>“ oder eine
+// präparierte Chatzeile im Log wäre sonst Skript im angemeldeten Dashboard (OWASP A03, ASVS V5.3.3). Die CSP
+// (script-src 'self') ist die zweite Schranke, nicht die erste.
+'use strict';
+
+const zustand = {
+  csrf: '',
+  reiter: 'übersicht',
+  logVersatz: -1,
+  logZeilen: [],
+  verlauf: [],
+  verlaufPos: -1,
+  timer: null,
+  logTimer: null,
+  letzteÜbersicht: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs, ...kinder) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  for (const k of kinder) {
+    if (k == null) continue;
+    e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return e;
+}
+
+// ---------------------------------------------------------------- Netz
+
+class Fehler extends Error {
+  constructor(status, text) { super(text); this.status = status; }
+}
+
+async function api(pfad, felder) {
+  const opt = { credentials: 'same-origin', headers: {} };
+  if (felder) {
+    opt.method = 'POST';
+    opt.headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    opt.headers['X-CSRF-Token'] = zustand.csrf;
+    opt.body = new URLSearchParams(felder).toString();
+  }
+  let antwort;
+  try {
+    antwort = await fetch('/api/' + pfad, opt);
+  } catch (e) {
+    verbindung('fehler');
+    throw new Fehler(0, 'Dashboard nicht erreichbar.');
+  }
+  verbindung('ok');
+  let daten = {};
+  try { daten = await antwort.json(); } catch (e) { daten = { ok: false, fehler: 'Antwort unlesbar.' }; }
+  if (antwort.status === 401 && pfad !== 'anmelden') {
+    zeigeAnmeldung();
+    throw new Fehler(401, 'Nicht angemeldet.');
+  }
+  if (!antwort.ok || daten.ok === false) {
+    throw new Fehler(antwort.status, daten.fehler || ('Fehler ' + antwort.status));
+  }
+  return daten;
+}
+
+function verbindung(art) {
+  const p = $('verbindung');
+  p.className = 'punkt ' + art;
+}
+
+let meldungTimer = null;
+function melde(text, fehler) {
+  const m = $('meldung');
+  m.textContent = text;
+  m.className = 'meldung' + (fehler ? ' fehler' : '');
+  m.hidden = false;
+  clearTimeout(meldungTimer);
+  meldungTimer = setTimeout(() => { m.hidden = true; }, fehler ? 9000 : 5000);
+}
+
+async function aktion(knopf, fn) {
+  if (knopf) knopf.disabled = true;
+  try {
+    const r = await fn();
+    if (r && typeof r === 'string') melde(r);
+    return r;
+  } catch (e) {
+    if (e.status !== 401) melde(e.message, true);
+    return null;
+  } finally {
+    if (knopf) knopf.disabled = false;
+  }
+}
+
+function frage(titel, text, ja) {
+  return new Promise((fertig) => {
+    const d = $('frage');
+    $('frage-titel').textContent = titel;
+    $('frage-text').textContent = text;
+    $('frage-ja').textContent = ja || 'Ja';
+    d.returnValue = '';
+    d.addEventListener('close', () => fertig(d.returnValue === 'ja'), { once: true });
+    d.showModal();
+  });
+}
+
+// ---------------------------------------------------------------- Anmeldung
+
+function zeigeAnmeldung() {
+  stoppeTakt();
+  $('app').hidden = true;
+  $('anmeldung').hidden = false;
+  $('passwort').value = '';
+  $('passwort').focus();
+}
+
+async function zeigeApp() {
+  $('anmeldung').hidden = true;
+  $('app').hidden = false;
+  wechsle(location.hash.slice(1) ? decodeURIComponent(location.hash.slice(1)) : 'übersicht');
+  starteTakt();
+}
+
+$('anmeldeformular').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const knopf = ev.submitter;
+  knopf.disabled = true;
+  $('anmeldefehler').textContent = '';
+  try {
+    const r = await api('anmelden', { passwort: $('passwort').value });
+    zustand.csrf = r.csrf;
+    $('passwort').value = '';
+    zeigeApp();
+  } catch (e) {
+    $('anmeldefehler').textContent = e.message;
+  } finally {
+    knopf.disabled = false;
+  }
+});
+
+$('abmelden').addEventListener('click', async () => {
+  try { await api('abmelden', {}); } catch (e) { /* Sitzung ist ohnehin weg */ }
+  zustand.csrf = '';
+  zeigeAnmeldung();
+});
+
+// ---------------------------------------------------------------- Reiter
+
+for (const b of document.querySelectorAll('.reiter button')) {
+  b.addEventListener('click', () => wechsle(b.dataset.reiter));
+}
+
+function wechsle(name) {
+  if (!document.querySelector('[data-seite="' + CSS.escape(name) + '"]')) name = 'übersicht';
+  zustand.reiter = name;
+  history.replaceState(null, '', '#' + encodeURIComponent(name));
+  for (const b of document.querySelectorAll('.reiter button')) b.classList.toggle('aktiv', b.dataset.reiter === name);
+  for (const s of document.querySelectorAll('[data-seite]')) s.hidden = s.dataset.seite !== name;
+  if (name === 'konsole') { starteLog(); $('befehl').focus(); } else { stoppeLog(); }
+  if (name === 'minecraft') ladeSicherungen();
+  if (name === 'server') { ladePakete(false); if (!$('journal').textContent) ladeJournal(); }
+}
+
+// ---------------------------------------------------------------- Takt
+
+function starteTakt() {
+  stoppeTakt();
+  ladeÜbersicht();
+  zustand.timer = setInterval(() => { if (!document.hidden) ladeÜbersicht(); }, 5000);
+}
+
+function stoppeTakt() {
+  clearInterval(zustand.timer);
+  stoppeLog();
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) ladeÜbersicht(); });
+
+async function ladeÜbersicht() {
+  let d;
+  try { d = await api('status'); } catch (e) { return; }
+  zustand.letzteÜbersicht = d;
+  zeigeRechner(d.rechner, d.neustart_nötig);
+  zeigeMinecraft(d.minecraft, d.dienste);
+  zeigeDienste(d.dienste, d.relay);
+  zeigePlan(d.plan);
+}
+
+// ---------------------------------------------------------------- Anzeige
+
+function bytes(n) {
+  if (n == null || n < 0) return '–';
+  const e = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < e.length - 1) { v /= 1024; i++; }
+  return v.toLocaleString('de-DE', { maximumFractionDigits: v < 10 && i > 0 ? 1 : 0 }) + ' ' + e[i];
+}
+
+function dauer(s) {
+  if (s == null || s < 0) return '–';
+  const t = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (t > 0) return t + ' T ' + h + ' h';
+  if (h > 0) return h + ' h ' + m + ' min';
+  return m + ' min';
+}
+
+function zahl(v, stellen) {
+  if (v == null || v < 0) return '–';
+  return Number(v).toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen });
+}
+
+function zeit(ms) {
+  if (!ms) return '–';
+  return new Date(ms).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'medium' });
+}
+
+function kurve(svg, werte, max) {
+  svg.replaceChildren();
+  const pkt = werte.filter((v) => v != null && v >= 0);
+  if (pkt.length < 2) return;
+  const n = werte.length;
+  let pfad = '';
+  werte.forEach((v, i) => {
+    const x = (i / (n - 1)) * 300;
+    const y = 58 - (Math.max(0, Math.min(max, v < 0 ? 0 : v)) / max) * 56;
+    pfad += (i === 0 ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1) + ' ';
+  });
+  const ns = 'http://www.w3.org/2000/svg';
+  const fläche = document.createElementNS(ns, 'path');
+  fläche.setAttribute('d', pfad + 'L300 60 L0 60 Z');
+  fläche.setAttribute('class', 'fläche');
+  const linie = document.createElementNS(ns, 'path');
+  linie.setAttribute('d', pfad);
+  linie.setAttribute('class', 'linie');
+  svg.append(fläche, linie);
+}
+
+function zeigeRechner(r, neustartNötig) {
+  $('cpu').textContent = zahl(r.cpu_prozent, 0);
+  const ramProzent = r.ram_gesamt > 0 ? 100 * (r.ram_gesamt - r['ram_verfügbar']) / r.ram_gesamt : -1;
+  $('ram').textContent = zahl(ramProzent, 0);
+  $('ram-text').textContent = bytes(r.ram_gesamt - r['ram_verfügbar']) + ' von ' + bytes(r.ram_gesamt)
+    + ' · Swap ' + bytes(r.swap_gesamt - r.swap_frei) + ' von ' + bytes(r.swap_gesamt);
+  $('last').textContent = 'Last ' + (r.last || []).map((v) => zahl(v, 2)).join(' · ') + ' bei ' + r.kerne + ' Kernen';
+  const v = r.verlauf || [];
+  kurve($('cpu-kurve'), v.map((p) => p[1]), 100);
+  kurve($('ram-kurve'), v.map((p) => p[2]), 100);
+  $('rechnername').textContent = r.rechnername || '–';
+  $('titel').textContent = r.rechnername ? 'Server-Dashboard · ' + r.rechnername : 'Server-Dashboard';
+  document.title = (r.rechnername || 'Server') + ' – Dashboard';
+  $('system').textContent = r.system || '–';
+  $('kernel').textContent = r.kernel || '–';
+  $('laufzeit').textContent = dauer(r.laufzeit_s);
+  $('netz').textContent = '↓ ' + bytes(r.netz_rx_s) + '/s · ↑ ' + bytes(r.netz_tx_s) + '/s';
+  const t = (r.temperaturen || []).map((x) => x.name + ' ' + zahl(x.grad, 0) + ' °C');
+  $('temperatur').textContent = t.length ? t.join(' · ') : '–';
+  $('neustart-nötig').hidden = !neustartNötig;
+  const p = $('platten');
+  p.replaceChildren();
+  for (const d of r.platten || []) {
+    const belegt = d.gesamt - d.frei;
+    const prozent = d.gesamt > 0 ? (100 * belegt) / d.gesamt : 0;
+    p.append(el('div', { class: 'zeile' }, el('strong', { text: d.pfad }),
+      el('span', { class: 'neben', text: bytes(d.frei) + ' frei von ' + bytes(d.gesamt) })));
+    const b = el('div', { class: 'balken' + (prozent > 90 ? ' fehler' : prozent > 75 ? ' warn' : '') });
+    const füllung = el('div');
+    füllung.style.width = prozent.toFixed(1) + '%';
+    b.append(füllung);
+    p.append(b);
+  }
+}
+
+function dienst(dienste, id) {
+  return (dienste || []).find((d) => d.Id === id) || {};
+}
+
+function zeigeMinecraft(mc, dienste) {
+  const unit = dienst(dienste, 'minecraft.service');
+  const status = $('mc-status');
+  let art = 'fehler';
+  let text = 'aus';
+  if (mc.erreichbar) { art = 'ok'; text = 'online'; } else if (unit.ActiveState === 'active') {
+    art = 'warn'; text = 'startet …';
+  } else if (unit.ActiveState === 'activating' || unit.ActiveState === 'deactivating') {
+    art = 'warn'; text = unit.ActiveState === 'activating' ? 'startet …' : 'stoppt …';
+  }
+  status.textContent = text;
+  status.className = 'marke-status ' + art;
+  $('mc-spieler').textContent = mc.erreichbar ? mc.online : '–';
+  $('mc-max').textContent = mc.erreichbar ? ' / ' + mc.max : '';
+  const tps = mc.tps && mc.tps.length ? 'TPS ' + mc.tps.map((v) => zahl(v, 1)).join(' · ') : '';
+  $('mc-tps').textContent = [mc.fassung, tps, mc.erreichbar ? mc.antwort_ms + ' ms' : ''].filter(Boolean).join(' · ');
+  const namen = $('mc-namen');
+  namen.replaceChildren(...(mc.spieler || []).map((n) => el('li', { text: n })));
+
+  // Minecraft-Reiter
+  const tb = $('spielertabelle');
+  tb.replaceChildren();
+  for (const n of mc.spieler || []) {
+    tb.append(el('tr', null,
+      el('td', { text: n }),
+      el('td', { class: 'rechts' },
+        el('button', { class: 'klein', text: 'Kick', onclick: (e) => spieler(e.target, 'kick', n) }),
+        el('button', { class: 'klein', text: 'OP', onclick: (e) => spieler(e.target, 'op', n) }),
+        el('button', { class: 'klein', text: 'De-OP', onclick: (e) => spieler(e.target, 'deop', n) }),
+        el('button', { class: 'klein gefahr', text: 'Bann', onclick: (e) => spieler(e.target, 'ban', n) }))));
+  }
+  $('spieler-leer').hidden = (mc.spieler || []).length > 0;
+  $('mc-start').disabled = unit.ActiveState === 'active' || unit.ActiveState === 'activating';
+  const hinweis = $('konsole-hinweis');
+  if (!mc.rcon) {
+    hinweis.textContent = 'RCON ist nicht eingerichtet: Das Log läuft mit, Befehle gehen erst nach dem Einrichten.';
+    hinweis.hidden = false;
+  } else if (mc.rcon_ok === false) {
+    hinweis.textContent = 'RCON antwortet nicht: ' + (mc.rcon_grund || '') + ' (wirkt nach dem nächsten Neustart des Servers).';
+    hinweis.hidden = false;
+  } else {
+    hinweis.hidden = true;
+  }
+  const timer = dienst(dienste, 'minecraft-backup.timer');
+  const next = Number(String(timer.NextElapseUSecRealtime || '').replace('@', '')) * 1000;
+  $('sicherung-zeitplan').textContent = next > 0 ? 'Nächste automatische Sicherung: ' + zeit(next) : '';
+}
+
+function zustandText(d) {
+  if (!d.ActiveState) return 'unbekannt';
+  return d.ActiveState + (d.SubState && d.SubState !== d.ActiveState ? ' (' + d.SubState + ')' : '');
+}
+
+function zustandArt(d) {
+  if (d.ActiveState === 'active') return 'ok';
+  if (d.ActiveState === 'failed') return 'fehler';
+  if (d.ActiveState === 'activating' || d.ActiveState === 'deactivating' || d.ActiveState === 'reloading') return 'warn';
+  return '';
+}
+
+function seit(d) {
+  const s = Number(String(d.ActiveEnterTimestamp || '').replace('@', ''));
+  return s > 0 ? zeit(s * 1000) : '–';
+}
+
+function zeigeDienste(dienste, relay) {
+  const kurz = $('dienste-kurz');
+  kurz.replaceChildren();
+  const tb = $('diensttabelle');
+  tb.replaceChildren();
+  const auswahl = $('journal-dienst');
+  const gewählt = auswahl.value;
+  if (!auswahl.options.length) {
+    for (const d of dienste || []) auswahl.append(el('option', { value: d.Id, text: d.Id }));
+    auswahl.append(el('option', { value: 'baumeister-dashboard-pakete.service', text: 'Updates (apt)' }));
+    if (gewählt) auswahl.value = gewählt;
+  }
+  for (const d of dienste || []) {
+    kurz.append(el('li', null, el('span', { class: 'punkt ' + zustandArt(d) }), d.Id.replace(/\.service$/, ''),
+      el('span', { class: 'zustand', text: zustandText(d) })));
+    const aktionen = el('td', { class: 'rechts' });
+    aktionen.append(el('button', { class: 'klein leise', text: 'Protokoll', onclick: () => {
+      $('journal-dienst').value = d.Id; ladeJournal(); $('journal').scrollIntoView({ behavior: 'smooth' });
+    } }));
+    if (d.Id === 'baumeister-relay.service') {
+      aktionen.append(el('button', { class: 'klein warnung', text: 'Neu starten', onclick: async (e) => {
+        if (await frage('Relay neu starten?', 'Verbundene Baumeister-Apps verlieren kurz die Verbindung und melden sich neu an.')) {
+          aktion(e.target, async () => (await api('dienst', { dienst: 'baumeister-relay', aktion: 'restart' })).antwort || 'Relay neu gestartet.');
+        }
+      } }));
+    }
+    const speicher = Number(d.MemoryCurrent);
+    tb.append(el('tr', null,
+      el('td', null, el('strong', { text: d.Id }), el('div', { class: 'neben', text: d.Description || '' })),
+      el('td', null, el('span', { class: 'punkt ' + zustandArt(d) }), ' ', zustandText(d)),
+      el('td', { text: seit(d) }),
+      el('td', { text: speicher > 0 && speicher < 1e15 ? bytes(speicher) : '–' }),
+      el('td', { text: d.NRestarts || '0' }),
+      aktionen));
+  }
+  const app = relay && relay.app;
+  $('relay').textContent = relay && relay.fehler ? 'Relay: ' + relay.fehler
+    : 'Relay: ' + (app && app !== '-' ? 'App „' + app + '“ verbunden' : 'keine App verbunden');
+}
+
+function zeigePlan(plan) {
+  const leiste = $('planleiste');
+  if (plan && plan.art) {
+    leiste.hidden = false;
+    $('plantext').textContent = plan.text + ' in ' + plan.rest_s + ' s (angesetzt von ' + plan.von + ').';
+  } else {
+    leiste.hidden = true;
+  }
+}
+
+$('planabbrechen').addEventListener('click', (e) => aktion(e.target, async () => {
+  await api('plan/abbrechen', {});
+  ladeÜbersicht();
+  return 'Abgebrochen.';
+}));
+
+// ---------------------------------------------------------------- Minecraft-Aktionen
+
+async function plane(knopf, ziel, art, vorlauf, titel, text) {
+  if (!await frage(titel, text, 'Ja, ' + (art === 'stopp' ? 'stoppen' : 'neu starten'))) return;
+  await aktion(knopf, async () => {
+    await api('plan', { ziel, aktion: art, vorlauf });
+    ladeÜbersicht();
+    return Number(vorlauf) > 0 ? 'Geplant – wird im Spiel angesagt.' : 'Ausgelöst.';
+  });
+}
+
+$('mc-neustart').addEventListener('click', (e) => {
+  const v = $('mc-vorlauf').value;
+  plane(e.target, 'minecraft', 'neustart', v, 'Minecraft-Server neu starten?',
+    'Alle Spieler werden getrennt. Der Start dauert etwa eine Minute.');
+});
+$('mc-stopp').addEventListener('click', (e) => {
+  const v = $('mc-vorlauf').value;
+  plane(e.target, 'minecraft', 'stopp', v, 'Minecraft-Server stoppen?',
+    'Der Server bleibt aus, bis ihn jemand wieder startet.');
+});
+$('mc-start').addEventListener('click', (e) => aktion(e.target, async () => {
+  await api('dienst', { dienst: 'minecraft', aktion: 'start' });
+  ladeÜbersicht();
+  return 'Start ausgelöst.';
+}));
+$('rechner-neustart').addEventListener('click', (e) => {
+  plane(e.target, 'rechner', 'neustart', $('rechner-vorlauf').value, 'Ganzen Server neu starten?',
+    'Minecraft, Relay und Dashboard sind für ein bis zwei Minuten weg. Das Dashboard meldet sich danach von selbst wieder.');
+});
+
+async function spieler(knopf, art, name) {
+  if ((art === 'ban' || art === 'op') && !await frage(art === 'ban' ? name + ' bannen?' : name + ' zum Operator machen?',
+    art === 'ban' ? 'Der Spieler kommt nicht mehr auf den Server, bis der Bann aufgehoben wird.'
+      : 'Operatoren dürfen alle Befehle ausführen.')) return;
+  await aktion(knopf, async () => {
+    const r = await api('spieler', { aktion: art, name });
+    ladeÜbersicht();
+    return r.antwort || 'Erledigt.';
+  });
+}
+
+$('spielerformular').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  spieler(ev.submitter, $('spieleraktion').value, $('spielername').value.trim());
+});
+
+$('nachrichtformular').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  aktion(ev.submitter, async () => {
+    await api('nachricht', { text: $('nachricht').value });
+    $('nachricht').value = '';
+    return 'Gesendet.';
+  });
+});
+
+async function ladeSicherungen() {
+  let d;
+  try { d = await api('sicherungen'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  const tb = $('sicherungstabelle');
+  tb.replaceChildren();
+  const liste = (d.sicherungen || []).slice().sort((a, b) => b.zeit_s - a.zeit_s);
+  for (const s of liste) {
+    tb.append(el('tr', null, el('td', { text: s.name }), el('td', { text: bytes(s.bytes) }),
+      el('td', { text: zeit(s.zeit_s * 1000) })));
+  }
+  if (!liste.length) tb.append(el('tr', null, el('td', { colspan: '3', class: 'neben', text: 'Keine Sicherungen gefunden.' })));
+}
+
+$('sicherung-jetzt').addEventListener('click', (e) => aktion(e.target, async () => {
+  const r = await api('sicherung', {});
+  setTimeout(ladeSicherungen, 15000);
+  return r.antwort;
+}));
+
+// ---------------------------------------------------------------- Konsole
+
+function starteLog() {
+  stoppeLog();
+  holeLog();
+  zustand.logTimer = setInterval(() => { if (!document.hidden) holeLog(); }, 2000);
+}
+
+function stoppeLog() {
+  clearInterval(zustand.logTimer);
+  zustand.logTimer = null;
+}
+
+async function holeLog() {
+  let d;
+  try { d = await api('log?ab=' + zustand.logVersatz); } catch (e) { return; }
+  if (d.neu) zustand.logZeilen = [];
+  zustand.logVersatz = d.versatz;
+  for (const z of d.zeilen) zustand.logZeilen.push({ text: z, art: logArt(z) });
+  if (zustand.logZeilen.length > 2000) zustand.logZeilen.splice(0, zustand.logZeilen.length - 2000);
+  if (d.neu || d.zeilen.length) zeichneLog();
+}
+
+function logArt(z) {
+  if (/\/(ERROR|FATAL)\]/.test(z)) return 'e';
+  if (/\/WARN\]/.test(z)) return 'w';
+  return '';
+}
+
+function zeichneLog() {
+  const pre = $('log');
+  const filter = $('logfilter').value.toLowerCase();
+  const frag = document.createDocumentFragment();
+  for (const z of zustand.logZeilen) {
+    if (filter && !z.text.toLowerCase().includes(filter)) continue;
+    frag.append(el('span', { class: z.art, text: z.text + '\n' }));
+  }
+  pre.replaceChildren(frag);
+  if ($('autoscroll').checked) pre.scrollTop = pre.scrollHeight;
+}
+
+$('logfilter').addEventListener('input', zeichneLog);
+
+$('konsolenformular').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const eingabe = $('befehl');
+  const befehl = eingabe.value.trim();
+  if (!befehl) return;
+  zustand.verlauf.push(befehl);
+  if (zustand.verlauf.length > 100) zustand.verlauf.shift();
+  zustand.verlaufPos = zustand.verlauf.length;
+  eingabe.value = '';
+  zustand.logZeilen.push({ text: '> ' + befehl, art: 'ich' });
+  try {
+    const r = await api('konsole', { befehl });
+    zustand.logZeilen.push({ text: r.antwort ? r.antwort : '(keine Antwort)', art: 'antwort' });
+  } catch (e) {
+    zustand.logZeilen.push({ text: e.message, art: 'e' });
+  }
+  zeichneLog();
+});
+
+$('befehl').addEventListener('keydown', (ev) => {
+  if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+  ev.preventDefault();
+  const v = zustand.verlauf;
+  if (!v.length) return;
+  zustand.verlaufPos = Math.max(0, Math.min(v.length, zustand.verlaufPos + (ev.key === 'ArrowUp' ? -1 : 1)));
+  $('befehl').value = v[zustand.verlaufPos] || '';
+});
+
+// ---------------------------------------------------------------- Server
+
+async function ladeJournal() {
+  const dienstName = $('journal-dienst').value;
+  if (!dienstName) return;
+  await aktion($('journal-laden'), async () => {
+    const d = await api('journal?dienst=' + encodeURIComponent(dienstName) + '&zeilen=' + $('journal-zeilen').value);
+    const pre = $('journal');
+    pre.replaceChildren(...d.zeilen.map((z) => el('span', { class: /error|fehler|failed/i.test(z) ? 'e' : '', text: z + '\n' })));
+    pre.scrollTop = pre.scrollHeight;
+    $('journal-titel').textContent = dienstName;
+  });
+}
+
+$('journal-laden').addEventListener('click', ladeJournal);
+
+async function ladePakete(neu) {
+  let d;
+  try { d = neu ? await api('pakete', { aktion: 'neu-lesen' }) : await api('pakete'); } catch (e) {
+    if (e.status !== 401) melde(e.message, true);
+    return;
+  }
+  const tb = $('pakettabelle');
+  tb.replaceChildren();
+  for (const p of d.pakete || []) {
+    tb.append(el('tr', null, el('td', { text: p.name }), el('td', { text: p.alt }), el('td', { text: p.neu })));
+  }
+  const n = (d.pakete || []).length;
+  const job = d.auftrag || {};
+  let text = n === 0 ? 'Alles aktuell (laut letzter Paketliste).' : n + ' Pakete können aktualisiert werden.';
+  if (job.ActiveState === 'active' || job.ActiveState === 'activating') text += ' Ein Update-Auftrag läuft gerade.';
+  else if (job.Result && job.Result !== 'success' && job.ActiveState === 'failed') text += ' Letzter Auftrag gescheitert – siehe Protokoll.';
+  $('pakete-stand').textContent = text + ' Stand ' + zeit(d.stand_ms) + '.';
+}
+
+$('pakete-neu').addEventListener('click', () => ladePakete(true));
+$('pakete-aktualisieren').addEventListener('click', (e) => aktion(e.target, async () => {
+  const r = await api('pakete', { aktion: 'aktualisieren' });
+  setTimeout(() => ladePakete(true), 20000);
+  return r.antwort || 'Paketlisten werden geholt.';
+}));
+$('pakete-einspielen').addEventListener('click', async (e) => {
+  if (!await frage('Updates einspielen?', 'apt-get upgrade läuft im Hintergrund (ohne Paketentfernungen). '
+    + 'Den Fortschritt zeigt „Protokoll“. Ein Kernel-Update wirkt erst nach einem Neustart.', 'Einspielen')) return;
+  aktion(e.target, async () => {
+    const r = await api('pakete', { aktion: 'einspielen' });
+    return r.antwort || 'Updates laufen.';
+  });
+});
+$('pakete-protokoll').addEventListener('click', () => {
+  $('journal-dienst').value = 'baumeister-dashboard-pakete.service';
+  ladeJournal();
+  $('journal').scrollIntoView({ behavior: 'smooth' });
+});
+
+// ---------------------------------------------------------------- Konto
+
+$('passwortformular').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  if ($('pw-neu').value !== $('pw-neu2').value) { melde('Die beiden neuen Passwörter sind verschieden.', true); return; }
+  aktion(ev.submitter, async () => {
+    await api('passwort', { alt: $('pw-alt').value, neu: $('pw-neu').value });
+    for (const id of ['pw-alt', 'pw-neu', 'pw-neu2']) $(id).value = '';
+    return 'Passwort geändert.';
+  });
+});
+
+// ---------------------------------------------------------------- Start
+
+(async () => {
+  try {
+    const s = await api('sitzung');
+    if (s.angemeldet) { zustand.csrf = s.csrf; zeigeApp(); } else { zeigeAnmeldung(); }
+  } catch (e) {
+    zeigeAnmeldung();
+    $('anmeldefehler').textContent = e.message;
+  }
+})();
