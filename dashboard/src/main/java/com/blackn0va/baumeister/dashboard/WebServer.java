@@ -247,6 +247,7 @@ final class WebServer {
                 case "sicherungen" -> json(ex, 200, ok(dash.backups()));
                 case "plugin/einstellungen" -> json(ex, 200, ok(dash.plugin().settings()));
                 case "automatik" -> json(ex, 200, ok(auto().settings()));
+                case "plugins" -> json(ex, 200, ok(Map.of("plugins", dash.plugins().list())));
                 case "bericht" -> json(ex, 200, ok(Map.of("text", ls().bericht(java.time.LocalDate.now()))));
                 case "mcp/werkzeuge" -> {
                     List<Object> list = new java.util.ArrayList<>();
@@ -365,6 +366,14 @@ final class WebServer {
                 auto().update(f);
                 json(ex, 200, ok(auto().settings()));
             }
+            case "plugins/einspielen" -> {
+                var hit = shop().ablage().byId(f.getOrDefault("id", ""))
+                        .orElseThrow(() -> new Dashboard.UserError(404, "Datei nicht in der Ablage."));
+                json(ex, 200, Map.of("ok", true, "antwort", dash.plugins().deploy(hit.getValue(), hit.getKey().name(),
+                        (int) longOf(f.get("vorlauf"), -1), address)));
+            }
+            case "plugins/zurück" -> json(ex, 200, Map.of("ok", true, "antwort", dash.plugins().rollback(
+                    f.get("datei"), (int) longOf(f.get("vorlauf"), -1), address)));
             case "automatik/test" -> {
                 auto().melde("test-" + System.currentTimeMillis(), "Testmeldung vom Server-Dashboard.");
                 json(ex, 200, Map.of("ok", true, "antwort", "Testmeldung unterwegs (im Hintergrund)."));

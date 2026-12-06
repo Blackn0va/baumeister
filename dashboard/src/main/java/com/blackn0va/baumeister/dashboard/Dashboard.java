@@ -58,6 +58,7 @@ final class Dashboard {
     private final Planner planner;
     private final PluginAdmin plugin;
     private final KiLink ki;
+    private final PluginVerwaltung pluginVerwaltung;
 
     private final Cache<List<Map<String, String>>> services;
     private final Cache<Map<String, Object>> minecraft;
@@ -72,6 +73,7 @@ final class Dashboard {
         this.rcon = rcon;
         this.stats = stats;
         this.planner = new Planner(clock, this::announce, helper);
+        this.pluginVerwaltung = new PluginVerwaltung(cfg.minecraftDir(), clock, helper, this);
         this.ki = new KiLink(cfg.claudeUrl(), cfg.claudeToken(), cfg.relayLocal());
         this.plugin = new PluginAdmin(cfg.minecraftDir(), cfg.relayStatus(), helper, this::rconCommand);
         this.services = new Cache<>(clock, Duration.ofSeconds(3), this::readServices);
@@ -93,6 +95,10 @@ final class Dashboard {
 
     Map<String, Object> minecraftNow() {
         return minecraft.get();
+    }
+
+    PluginVerwaltung plugins() {
+        return pluginVerwaltung;
     }
 
     KiLink ki() {

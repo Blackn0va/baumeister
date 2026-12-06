@@ -28,6 +28,8 @@ APT_UNIT=baumeister-dashboard-pakete
 KONFIG=${BAUMEISTER_PLUGIN_KONFIG:-/srv/minecraft/plugins/Baumeister/config.yml}
 KONFIG_SICHERUNG="$(dirname "$KONFIG")/sicherung-dashboard"
 MAX_KONFIG=524288
+PLUGINS=${BAUMEISTER_PLUGINS:-/srv/minecraft/plugins}
+MAX_PLUGIN=104857600
 CLAUDE_SCHLUESSEL=${BAUMEISTER_CLAUDE_SCHLUESSEL:-/etc/baumeister-claude/api.key}
 
 ende() {
@@ -120,6 +122,48 @@ case "$zeile" in
             nft list chain inet baumeister eingang 2>&1
         fi
         ende 0 ;;
+    "plugin einspielen "*)
+        # Plugin-JAR einspielen (2026-12-06): „plugin einspielen <neu.jar> <alt.jar|-> <bytes>“, das JAR als Nutzlast.
+        # Der Helfer prüft selbst (dem Dashboard wird nicht geglaubt): Dateiname, Größe, ZIP-Kopf, plugin.yml oder
+        # paper-plugin.yml im Archiv. Die alte Fassung (gleicher Name und/oder <alt>) wandert nach
+        # plugins-backup-<datum>/vor-dashboard-<zeit>/ – von dort holt die Aktion zum Zurückholen sie wieder. Kein Neustart hier;
+        # den plant das Dashboard mit Ansage.
+        read -r _ _ neu alt n <<< "$zeile"
+        [[ "$neu" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}\.jar$ ]] || { echo "ungültiger Dateiname"; ende 2; }
+        [[ "$alt" == "-" || "$alt" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}\.jar$ ]] || { echo "ungültiger alter Name"; ende 2; }
+        [[ "$n" =~ ^[0-9]{1,9}$ ]] && [ "$n" -gt 0 ] && [ "$n" -le "$MAX_PLUGIN" ] || { echo "Größe außerhalb 1..$MAX_PLUGIN"; ende 2; }
+        [ -d "$PLUGINS" ] || { echo "Plugin-Ordner fehlt"; ende 1; }
+        tmp=$(mktemp) || ende 1
+        head -c "$n" > "$tmp"
+        if [ "$(stat -c %s "$tmp")" != "$n" ]; then rm -f "$tmp"; echo "Nutzlast unvollständig"; ende 2; fi
+        if [ "$(head -c 4 "$tmp" | od -An -tx1 | tr -d ' \n')" != "504b0304" ]; then
+            rm -f "$tmp"; echo "kein JAR (ZIP-Kopf fehlt)"; ende 2
+        fi
+        if ! unzip -Z1 "$tmp" 2>/dev/null | grep -qxE 'plugin\.yml|paper-plugin\.yml'; then
+            rm -f "$tmp"; echo "kein Minecraft-Plugin (plugin.yml fehlt)"; ende 2
+        fi
+        sicherung="$(dirname "$PLUGINS")/plugins-backup-$(date +%F)/vor-dashboard-$(date +%H%M%S)"
+        mkdir -p "$sicherung" || { rm -f "$tmp"; ende 1; }
+        for f in "$neu" "$alt"; do
+            [ "$f" != "-" ] && [ -f "$PLUGINS/$f" ] && mv -f "$PLUGINS/$f" "$sicherung/$f"
+        done
+        cp "$tmp" "$PLUGINS/$neu.neu" && chmod 644 "$PLUGINS/$neu.neu" && mv -f "$PLUGINS/$neu.neu" "$PLUGINS/$neu" \
+            && { rm -f "$tmp"; echo "eingespielt: $neu (Sicherung: $sicherung)"; ende 0; }
+        rm -f "$tmp" "$PLUGINS/$neu.neu"
+        ende 1 ;;
+    "plugin zurueck "*)  # umlaut-ok: Protokoll nur ASCII
+        # Neueste Sicherung dieser Datei aus plugins-backup-*/vor-dashboard-*/ zurückholen; die aktuelle Fassung
+        # wandert dabei selbst in eine neue Sicherung (der Rückweg ist wieder umkehrbar).
+        read -r _ _ datei <<< "$zeile"
+        [[ "$datei" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}\.jar$ ]] || { echo "ungültiger Dateiname"; ende 2; }
+        quelle=$(ls -1dt "$(dirname "$PLUGINS")"/plugins-backup-*/vor-dashboard-*/"$datei" 2>/dev/null | head -n 1)
+        [ -n "$quelle" ] || { echo "keine Sicherung von $datei"; ende 1; }
+        sicherung="$(dirname "$PLUGINS")/plugins-backup-$(date +%F)/vor-dashboard-$(date +%H%M%S)-zurueck"  # umlaut-ok
+        mkdir -p "$sicherung" || ende 1
+        [ -f "$PLUGINS/$datei" ] && cp -p "$PLUGINS/$datei" "$sicherung/$datei"
+        cp -p "$quelle" "$PLUGINS/$datei.neu" && mv -f "$PLUGINS/$datei.neu" "$PLUGINS/$datei" \
+            && { echo "zurückgeholt aus $quelle"; ende 0; }
+        ende 1 ;;
     "konfig wiederherstellen")
         letzte=$(ls -1t "$KONFIG_SICHERUNG"/config-*.yml 2>/dev/null | head -n 1)
         [ -n "$letzte" ] || { echo "keine Sicherung"; ende 1; }

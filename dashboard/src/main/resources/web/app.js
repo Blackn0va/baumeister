@@ -157,7 +157,7 @@ $('abmelden').addEventListener('click', async () => {
 // Die Seiten behalten ihre alten Namen, damit Lesezeichen wie #konsole weiter funktionieren.
 const BEREICHE = {
   system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['automatik', 'Automatik'], ['test', 'Sicherheit']],
-  minecraft: [['leitstand', 'Leitstand'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['mods', 'Mods'],
+  minecraft: [['leitstand', 'Leitstand'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['plugins', 'Plugins'], ['mods', 'Mods'],
     ['knoten', 'Knoten']],
   werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
     ['erreichbarkeit', 'Erreichbarkeit']],
@@ -201,6 +201,7 @@ function wechsle(name) {
   if (name === 'leitstand') starteLeitstand();
   if (name === 'spielerbuch') ladeSpielerbuch();
   if (name === 'automatik') ladeAutomatik();
+  if (name === 'plugins') ladePlugins();
   if (name === 'übersicht') ladeVerlauf();
   if (name === 'notizen') ladeNotizen();
   if (name === 'aufgaben') ladeAufgaben();
@@ -1737,6 +1738,38 @@ $('auto-webhook').addEventListener('submit', (ev) => speichereAutomatik(ev, () =
 $('auto-test').addEventListener('click', (e) => aktion(e.target, async () => (await api('automatik/test', {})).antwort));
 $('bericht-jetzt').addEventListener('click', (e) => aktion(e.target, async () => { await api('bericht', {}); ladeBericht(); return 'Bericht als Notiz gespeichert.'; }));
 $('bericht-neu').addEventListener('click', ladeBericht);
+
+// ---------------------------------------------------------------- Plugins
+
+async function ladePlugins() {
+  let d;
+  let ab;
+  try { [d, ab] = await Promise.all([api('plugins'), api('ablage')]); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  $('plugin-anzahl').textContent = d.plugins.length + ' Dateien';
+  $('plugin-tabelle').replaceChildren(...d.plugins.map((p) => el('tr', null,
+    el('td', null, el('strong', { text: p.name || '?' }), el('div', { class: 'neben', text: p.description || p.fehler || '' })),
+    el('td', { text: p.version || '–' }), el('td', null, el('code', { text: p.datei })), el('td', { text: bytes(p.bytes) }),
+    el('td', { text: zeit(p.zeit_ms) }),
+    el('td', null, el('span', { class: 'marke-status ' + (p.aktiv === true ? 'ok' : p.aktiv === false ? 'fehler' : ''),
+      text: p.aktiv === true ? 'geladen' : p.aktiv === false ? 'nicht geladen' : '–' })),
+    el('td', { class: 'rechts' }, el('button', { class: 'klein leise', text: 'Vorige Fassung', onclick: async (e) => {
+      if (!await frage('Vorige Fassung von ' + p.datei + '?', 'Die zuletzt gesicherte Fassung kommt zurück (die aktuelle wird gesichert). Danach Neustart in 1 min mit Ansage.', 'Zurückholen')) return;
+      aktion(e.target, async () => { const r = await api('plugins/zurück', { datei: p.datei, vorlauf: 60 }); ladePlugins(); ladeÜbersicht(); return r.antwort; });
+    } })))));
+  const jars = ab.dateien.filter((f) => f.name.toLowerCase().endsWith('.jar'));
+  $('plugin-ablage').replaceChildren(...jars.map((f) => el('option', { value: f.id, text: f.name + ' · ' + f.version + ' · ' + f.projekt + ' · ' + zeit(f.zeit_ms) })));
+  $('plugin-ablage-hinweis').textContent = jars.length ? '' : 'Noch kein JAR in der Ablage – unter Werkstatt → Ablage hochladen.';
+}
+
+$('plugin-formular').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const id = $('plugin-ablage').value;
+  if (!id) return;
+  const text = $('plugin-ablage').selectedOptions[0].textContent;
+  const v = Number($('plugin-vorlauf').value);
+  if (!await frage('Plugin einspielen?', text + '\n\n' + (v < 0 ? 'Ohne Neustart – wirkt beim nächsten.' : 'Danach Neustart in ' + v + ' s mit Ansage.'), 'Einspielen')) return;
+  aktion(ev.submitter, async () => { const r = await api('plugins/einspielen', { id, vorlauf: v }); ladePlugins(); ladeÜbersicht(); return r.antwort; });
+});
 
 $('palette-knopf').addEventListener('click', öffnePalette);
 

@@ -327,6 +327,34 @@
       </article>
     </section>
 
+    <!-- ======================================================== Plugins -->
+    <section data-seite="plugins" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Plugin einspielen</h2>
+        <p class="neben">Ein JAR aus der Ablage auf den Minecraft-Server bringen: Der Server prüft plugin.yml, sichert die
+          alte Fassung (plugins-backup-…/vor-dashboard-…) und ersetzt sie. Wirksam nach einem Neustart.
+          Aus Claude Code: <code>ablage_hochladen</code> → curl → <code>plugin_einspielen</code>.</p>
+        <form id="plugin-formular" class="zeile">
+          <select id="plugin-ablage" class="filter"></select>
+          <select id="plugin-vorlauf">
+            <option value="-1">ohne Neustart</option>
+            <option value="0">sofort neu starten</option>
+            <option value="60" selected>Neustart in 1 min (Ansage)</option>
+            <option value="300">Neustart in 5 min (Ansage)</option>
+          </select>
+          <button type="submit" class="primär">Einspielen</button>
+        </form>
+        <p class="neben" id="plugin-ablage-hinweis"></p>
+      </article>
+      <article class="karte breit">
+        <h2>Plugins <small id="plugin-anzahl" class="neben"></small></h2>
+        <table class="tabelle">
+          <thead><tr><th>Plugin</th><th>Version</th><th>Datei</th><th>Größe</th><th>Stand</th><th>Status</th><th class="rechts">Aktionen</th></tr></thead>
+          <tbody id="plugin-tabelle"></tbody>
+        </table>
+      </article>
+    </section>
+
     <!-- ======================================================== Mods -->
     <section data-seite="mods" class="raster" hidden>
       <article class="karte breit">

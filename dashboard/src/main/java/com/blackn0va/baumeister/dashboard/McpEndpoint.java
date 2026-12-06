@@ -241,6 +241,8 @@ final class McpEndpoint {
                     }
                     return out.size() > 150 ? out.subList(0, 150) : out;
                 }));
+        t.add(new Tool("plugins_liste", "Plugins", "Alle Plugins des Minecraft-Servers: Name, Version, Datei, Größe, "
+                + "SHA-256, geladen ja/nein.", schema(), 0, 'L', (a, c) -> dash.plugins().list()));
         t.add(new Tool("knoten", "Rechenknoten", "Eigene Rechner und Mitspieler-Knoten am Relay, Freigaben, Anmeldungen,"
                 + " Statistik, Summe der Leistung.", schema(), 0, 'L', (a, c) -> dash.plugin().nodes()));
         t.add(new Tool("mods", "Modpaket", "Mods im Modpaket, Dateien, Download-Einstellung.", schema(), 0, 'L',
@@ -364,6 +366,22 @@ final class McpEndpoint {
                     ch.put(nz(a.s("pfad")), nz(a.s("wert")));
                     return dash.plugin().saveSettings(base, ch, c.by());
                 }));
+        t.add(new Tool("plugin_einspielen", "Plugin einspielen", "Ein Plugin-JAR aus der Ablage auf dem "
+                + "Minecraft-Server einspielen (prüft plugin.yml, sichert die alte Fassung) und optional mit Ansage neu "
+                + "starten. Ablauf aus Claude Code: ablage_hochladen → curl → plugin_einspielen.", schema("ablage_id",
+                "string", "Kennung aus ablage_liste", "vorlauf_s?", "integer",
+                "Neustart nach so vielen Sekunden (0–3600); fehlt oder -1 = erst beim nächsten Neustart"), 2, 'D',
+                (a, c) -> {
+                    var hit = shop().ablage().byId(nz(a.s("ablage_id")))
+                            .orElseThrow(() -> new Dashboard.UserError(404, "Datei nicht in der Ablage."));
+                    return dash.plugins().deploy(hit.getValue(), hit.getKey().name(), (int) a.n("vorlauf_s", -1),
+                            c.by());
+                }));
+        t.add(new Tool("plugin_vorige_fassung", "Plugin zurücksetzen", "Die zuletzt gesicherte Fassung eines "
+                + "Plugin-JARs zurückholen (die aktuelle wird dabei selbst gesichert).", schema("datei", "string",
+                "Dateiname, z. B. Baumeister-0.2.0.jar", "vorlauf_s?", "integer", "Neustart nach so vielen Sekunden; "
+                + "fehlt = ohne"), 2, 'D', (a, c) -> dash.plugins().rollback(a.s("datei"), (int) a.n("vorlauf_s", -1),
+                c.by())));
         t.add(new Tool("pakete_aktualisieren", "Paketlisten holen", "apt-get update im Hintergrund.", schema(), 2, 'S',
                 (a, c) -> dash.packageAction("aktualisieren", c.by())));
         t.add(new Tool("pakete_einspielen", "Updates einspielen", "apt-get upgrade im Hintergrund (ohne Entfernen).",

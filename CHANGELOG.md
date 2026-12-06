@@ -5,6 +5,10 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Plugin-Deploy über das Dashboard:** neue Seite Minecraft → Plugins (Liste mit Version, SHA-256, geladen) und
+  Einspielen eines Plugin-JARs aus der Ablage mit Prüfung, Sicherung der alten Fassung und Neustart mit Ansage;
+  vorige Fassung per Klick. MCP: plugins_liste, plugin_einspielen, plugin_vorige_fassung – Deploy aus Claude Code in
+  drei Schritten.
 - **Dashboard-Automatik:** täglicher Minecraft-Neustart mit Ansage (ab Werk aus), täglicher Tagesbericht ins
   Projektgedächtnis, Alarme mit Hysterese (TPS, Platte, RAM, Dienste, Erreichbarkeit) und Benachrichtigung per
   Discord/ntfy/JSON-Webhook. MCP: Ressourcen (Notizen, Status, Ereignisse, Bericht), Prompts und die Werkzeuge

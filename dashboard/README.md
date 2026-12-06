@@ -13,6 +13,7 @@ Ein kleiner Java-Dienst (nur JDK, keine Bibliothek) mit Weboberfläche auf `http
 | Konsole | `logs/latest.log` live mit Filter, Befehle über RCON mit Verlauf (↑/↓) |
 | Server | Dienste mit Zustand, Speicher und Neustarts; Journal je Dienst; Updates (`apt-get update`/`upgrade` im Hintergrund, mit Protokoll); Neustart des ganzen Servers mit Vorlauf und Ansage |
 | Plugin | alle einfachen Einstellungen aus `config.yml` mit ihrer Erklärung, Suche, Speichern mit Sicherung und `/bm neuladen` (lehnt das Plugin ab, kommt die alte Datei zurück); Schnellaktionen Status, Leistung, Module, Stadtleben an/aus |
+| Plugins | alle Plugins mit Name, Version, Datei, Größe, SHA-256, geladen ja/nein; **Einspielen** eines JARs aus der Ablage (der root-Helfer prüft ZIP-Kopf und plugin.yml selbst, sichert die alte Fassung nach plugins-backup-…/vor-dashboard-…, ersetzt atomar), Neustart mit Ansage wählbar; **vorige Fassung** mit einem Klick |
 | Mods | Modliste und Dateien des Modpakets, Download freigeben/sperren, Link für einen Spieler (24 h, `/mods link`) |
 | Knoten | eigene Apps und Mitspieler-Knoten am Relay mit Gerät, Plätzen und Leistung, gesammelte Token/s, freigeben/entziehen, Statistik |
 | KI | Fragen an die Claude API (Opus/Sonnet/Haiku 5.5, Monatsbudget mit Anzeige) oder an die eigenen Rechner über das Relay; API-Schlüssel hinterlegen |
@@ -29,18 +30,20 @@ jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das
 
 **Navigation:** System · Minecraft · Werkstatt · MCP & KI, Konto rechts oben.
 
-**MCP-Werkzeuge (60) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
+**MCP-Werkzeuge (63) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
 (nur lesend / zerstörerisch), damit Claude vor heiklen Aufrufen nachfragt:
 - **lesen:** server_status, dienste, journal, verlauf, pakete_liste, sicherungen_liste, firewall_regeln,
-  sicherheit_pruefen, datenbanken_pruefen, bericht_heute, automatik, minecraft_status, server_log, log_suchen (auch gepackte Logs),
+  sicherheit_pruefen, datenbanken_pruefen, plugins_liste, bericht_heute, automatik, minecraft_status, server_log, log_suchen (auch gepackte Logs),
   ereignisse, spieler_positionen, spielerbuch, spieler_profil, welten, plugin_einstellungen, knoten, mods,
   notizen_liste, notiz_lesen, notizen_suchen, aufgaben_liste, ablage_liste, ablage_link, erreichbarkeit,
   dns_aufloesen, tls_pruefen, http_pruefen (Sicherheitsköpfe), port_pruefen, ki_lokal
 - **verwalten:** bericht_speichern, konsole, nachricht, spieler_aktion, plugin_aktion, knoten_aktion, mods_link, sicherung_starten,
   minecraft_starten, plan_abbrechen, notiz_schreiben/_loeschen, aufgabe_anlegen/_aendern/_loeschen,
   ablage_hochladen/_loeschen, erreichbarkeit_ziel/_entfernen, ki_claude
-- **voll:** minecraft_neustart (mit Ansage), rechner_neustart, relay_neustart, plugin_einstellung_setzen,
+- **voll:** plugin_einspielen, plugin_vorige_fassung, minecraft_neustart (mit Ansage), rechner_neustart, relay_neustart, plugin_einstellung_setzen,
   pakete_aktualisieren, pakete_einspielen
+
+**Deploy aus Claude Code:** `ablage_hochladen` (liefert den curl-Befehl) → `plugin_einspielen` mit `vorlauf_s` → fertig; Rückweg `plugin_vorige_fassung`.
 
 Netzprüfungen sind gebremst (20 je Minute, dasselbe Ziel höchstens alle 5 s – fail2ban auf streamwizard.de).
 

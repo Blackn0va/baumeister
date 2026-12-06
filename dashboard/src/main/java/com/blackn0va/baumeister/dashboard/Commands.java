@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -47,10 +48,24 @@ final class Commands {
 
         /** Mit Nutzlast hinter der Zeile (nur „konfig schreiben &lt;bytes&gt;“; der Helfer liest genau so viele Bytes). */
         Result call(String request, byte[] body) throws IOException;
+
+        /**
+         * Mit einer Datei als Nutzlast. Der echte Helfer streamt sie (ein Plugin-JAR soll nicht in den 48-MiB-Heap
+         * des Dashboards); Test-Attrappen lesen sie einfach ein.
+         */
+        default Result callFile(String request, Path file) throws IOException {
+            return call(request, Files.readAllBytes(file));
+        }
     }
 
-    /** Zeilen an den Helfer: Kleinbuchstaben, Ziffern, Bindestrich, einzelne Leerzeichen. */
-    static final Pattern REQUEST = Pattern.compile("[a-z0-9-]{1,40}( [a-z0-9-]{1,40}){0,3}");
+    /**
+     * Zeilen an den Helfer: ein Befehlswort, danach bis zu vier Wörter aus Buchstaben, Ziffern und . _ + -
+     * (Dateinamen von Plugins wie „Baumeister-0.2.0.jar“). Keine Leerzeichen in Wörtern, keine Shell-Zeichen.
+     * Vorher nur Kleinbuchstaben – reichte, bis Plugin-Dateinamen dazukamen (2026-12-06).
+     */
+    // „-“ allein steht für „kein alter Dateiname“ (plugin einspielen, gleicher Name). Fehlte bis 2026-12-06 – live
+    // gefunden: das Einspielen unter gleichem Dateinamen scheiterte mit „Ungültige Anfrage“.
+    static final Pattern REQUEST = Pattern.compile("[a-z0-9-]{1,40}( (?:-|[A-Za-z0-9][A-Za-z0-9._+-]{0,79})){0,4}");
     static final int MAX_OUTPUT = 512 * 1024;
 
     private Commands() {
@@ -85,27 +100,53 @@ final class Commands {
      * vielleicht doch lief.
      */
     static Privileged helper(Path socket) {
-        return (request, body) -> {
-            if (!REQUEST.matcher(request).matches()) {
-                throw new IOException("Ungültige Anfrage an den Helfer.");
+        return new Privileged() {
+            @Override
+            public Result call(String request, byte[] body) throws IOException {
+                return send(socket, request, ch -> {
+                    ByteBuffer payload = ByteBuffer.wrap(body);
+                    while (payload.hasRemaining()) {
+                        ch.write(payload);
+                    }
+                });
             }
-            try (SocketChannel ch = SocketChannel.open(StandardProtocolFamily.UNIX)) {
-                ch.connect(UnixDomainSocketAddress.of(socket));
-                ByteBuffer out = ByteBuffer.wrap((request + "\n").getBytes(StandardCharsets.US_ASCII));
-                while (out.hasRemaining()) {
-                    ch.write(out);
-                }
-                ByteBuffer payload = ByteBuffer.wrap(body);
-                while (payload.hasRemaining()) {
-                    ch.write(payload);
-                }
-                ch.shutdownOutput();
-                byte[] raw = readLimited(Channels.newInputStream(ch));
-                return parseHelperOutput(new String(raw, StandardCharsets.UTF_8));
-            } catch (IOException e) {
-                throw new IOException("Helfer nicht erreichbar (" + socket + "): " + e.getMessage(), e);
+
+            @Override
+            public Result callFile(String request, Path file) throws IOException {
+                return send(socket, request, ch -> {
+                    try (java.nio.channels.FileChannel in = java.nio.channels.FileChannel.open(file)) {
+                        long pos = 0;
+                        long size = in.size();
+                        while (pos < size) {
+                            pos += in.transferTo(pos, size - pos, ch);
+                        }
+                    }
+                });
             }
         };
+    }
+
+    private interface BodyWriter {
+        void write(SocketChannel ch) throws IOException;
+    }
+
+    private static Result send(Path socket, String request, BodyWriter body) throws IOException {
+        if (!REQUEST.matcher(request).matches()) {
+            throw new IOException("Ungültige Anfrage an den Helfer.");
+        }
+        try (SocketChannel ch = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+            ch.connect(UnixDomainSocketAddress.of(socket));
+            ByteBuffer out = ByteBuffer.wrap((request + "\n").getBytes(StandardCharsets.US_ASCII));
+            while (out.hasRemaining()) {
+                ch.write(out);
+            }
+            body.write(ch);
+            ch.shutdownOutput();
+            byte[] raw = readLimited(Channels.newInputStream(ch));
+            return parseHelperOutput(new String(raw, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new IOException("Helfer nicht erreichbar (" + socket + "): " + e.getMessage(), e);
+        }
     }
 
     static Result parseHelperOutput(String text) throws IOException {
