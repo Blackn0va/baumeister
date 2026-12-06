@@ -5,6 +5,12 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Dashboard als Verwaltungsschicht:** neue Reiter Plugin (alle Einstellungen aus config.yml mit Erklärung, speichern
+  mit Sicherung und Neuladen), Mods (Modpaket ansehen, Download freigeben, Link für einen Spieler), Knoten (eigene
+  Rechner und Mitspieler-PCs am Relay, gesammelte Leistung, freigeben/entziehen) und KI (Claude API mit Monatsbudget
+  über den neuen Dienst `claude-anbindung/`, oder die eigenen Rechner). Im Konto: Gerät 90 Tage merken, MCP-Zugänge
+  für Claude Code, Test-Center für Sicherheit, Datenbanken und API. Neu im Plugin: `/mods link <spieler>` (Admin/
+  Konsole) erzeugt einen Download-Link für jemanden, der nicht im Spiel ist.
 - **Server-Dashboard (`dashboard/`):** Weboberfläche im Heimnetz (`https://<server>:8443/`), um den Linux-Server und
   den Minecraft-Server ohne SSH zu verwalten: CPU/RAM mit Verlauf, Platten, Temperatur, Dienste mit Journal, Updates,
   Sicherungen, Neustart des Rechners; Minecraft starten, neu starten und stoppen mit Vorlauf und Ansage im Spiel,

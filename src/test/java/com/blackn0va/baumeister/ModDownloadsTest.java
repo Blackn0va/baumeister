@@ -59,6 +59,24 @@ class ModDownloadsTest {
         return d;
     }
 
+    /** /mods link &lt;name&gt; (Dashboard über RCON): nur Admin, gültiger Name, Link funktioniert wie der aus /mods. */
+    @Test
+    void adminLinkOnlyForAdminsAndValidNames() throws IOException {
+        assertTrue(ModsInfo.adminLink(new String[] {"link", "Alex"}, false, null).contains("nur ein Admin"));
+        assertTrue(ModsInfo.adminLink(new String[] {"link", "Alex op"}, true, null).startsWith("Aufruf"));
+        assertTrue(ModsInfo.adminLink(new String[] {"link"}, true, null).startsWith("Aufruf"));
+        assertTrue(ModsInfo.adminLink(new String[] {"link", "Alex"}, true, null).contains("aus"));
+        started();
+        String answer = ModsInfo.adminLink(new String[] {"link", "Alex"}, true, d);
+        assertTrue(answer.startsWith("Link für Alex (24 h gültig): http://mein-server.ddns.net:"), answer);
+        String link = answer.substring(answer.indexOf("http"));
+        assertTrue(raw("GET /m/" + token(link) + " HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 200"));
+        // Ein zweiter Link für denselben Namen ersetzt den ersten.
+        String second = ModsInfo.adminLink(new String[] {"link", "alex"}, true, d);
+        assertTrue(raw("GET /m/" + token(link) + " HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 404"));
+        assertTrue(second.contains("/m/"));
+    }
+
     /** Rohe Anfrage, Antwort komplett (der Server schließt nach jeder Antwort). */
     private String raw(String request) throws IOException {
         return new String(rawBytes(request), StandardCharsets.ISO_8859_1);

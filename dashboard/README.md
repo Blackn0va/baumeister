@@ -12,7 +12,19 @@ Ein kleiner Java-Dienst (nur JDK, keine Bibliothek) mit Weboberfläche auf `http
 | Minecraft | Start; Neustart und Stopp mit Vorlauf und Ansage im Spiel (10/5/2/1 min, 30/10/5–1 s), abbrechbar; Spieler kicken, bannen, Operator, Whitelist; Nachricht an alle; Sicherungen ansehen und sofort sichern |
 | Konsole | `logs/latest.log` live mit Filter, Befehle über RCON mit Verlauf (↑/↓) |
 | Server | Dienste mit Zustand, Speicher und Neustarts; Journal je Dienst; Updates (`apt-get update`/`upgrade` im Hintergrund, mit Protokoll); Neustart des ganzen Servers mit Vorlauf und Ansage |
-| Konto | Passwort ändern (beendet alle anderen Anmeldungen) |
+| Plugin | alle einfachen Einstellungen aus `config.yml` mit ihrer Erklärung, Suche, Speichern mit Sicherung und `/bm neuladen` (lehnt das Plugin ab, kommt die alte Datei zurück); Schnellaktionen Status, Leistung, Module, Stadtleben an/aus |
+| Mods | Modliste und Dateien des Modpakets, Download freigeben/sperren, Link für einen Spieler (24 h, `/mods link`) |
+| Knoten | eigene Apps und Mitspieler-Knoten am Relay mit Gerät, Plätzen und Leistung, gesammelte Token/s, freigeben/entziehen, Statistik |
+| KI | Fragen an die Claude API (Opus/Sonnet/Haiku 5.5, Monatsbudget mit Anzeige) oder an die eigenen Rechner über das Relay; API-Schlüssel hinterlegen |
+| Konto | Passwort ändern (beendet alle anderen Anmeldungen und gemerkten Geräte), gemerkte Geräte, MCP-Zugänge, Test-Center (Sicherheit, Datenbanken, API-Tester) |
+
+**Einfacher Login:** „Dieses Gerät 90 Tage merken“ – das Gerät meldet sich danach ohne Passwort an. Das Zeichen wird bei
+jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das Gerät abgemeldet.
+
+**MCP:** Unter Konto einen Zugang anlegen (nur lesen, oder verwalten = zusätzlich Konsole und Nachricht). Dann z. B.
+`claude mcp add --transport http baumeister https://<server>:8443/mcp --header "Authorization: Bearer <zeichen>"`.
+Das Zertifikat ist selbst signiert: `https://<server>:8443/zertifikat.pem` laden und `NODE_EXTRA_CA_CERTS` darauf
+zeigen lassen. Neustarts, Pakete und Einstellungen gibt es über MCP bewusst nicht.
 
 ## Aufbau und Sicherheit
 
@@ -80,4 +92,6 @@ Unter Windows fehlen `/proc`, `systemctl` und der Helfer – die Seite zeigt dan
 - ✅ Auf dem eigenen Server (Debian 13, Paper 26.2) eingerichtet und live geprüft: Anmeldung, Status, Log, Journal, Sicherungen, Pakete, Konsole
   über RCON, CSRF-Ablehnung, Planen und Abbrechen mit Ansage, Abmelden
 - ✅ Oberfläche lokal im Browser geprüft (Desktop und Handybreite)
+- ✅ Verwaltungsschicht live geprüft (Probe-Instanz auf dem Server): Knoten, Mods, Einstellungen speichern und zurück, veralteter Stand abgelehnt, Test-Center, MCP mit Umfangsgrenze, gemerktes Gerät
 - ⏳ Neustart des Rechners und „Updates einspielen“ aus dem Dashboard noch nicht live ausgelöst
+- ⏳ Claude-Anfrage erst mit hinterlegtem Schlüssel; Mitspieler-Knoten erst mit einem echten zweiten PC

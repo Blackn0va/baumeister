@@ -25,10 +25,12 @@ class ActionsTest {
     /** Helfer-Attrappe: merkt sich jede Zeile, antwortet „#ende 0“. */
     static final class RecordingHelper implements Commands.Privileged {
         final List<String> calls = new ArrayList<>();
+        final List<byte[]> bodies = new ArrayList<>();
 
         @Override
-        public synchronized Commands.Result call(String request) {
+        public synchronized Commands.Result call(String request, byte[] body) {
             calls.add(request);
+            bodies.add(body);
             return new Commands.Result(0, "");
         }
     }

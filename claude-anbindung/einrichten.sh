@@ -1,0 +1,49 @@
+#!/bin/bash
+# Richtet die Claude-Anbindung des Server-Dashboards ein oder aktualisiert sie – als root, NACH dem Dashboard.
+#
+# WOZU (2026-12-06): Das Dashboard soll die Claude API nutzen (Monatsguthaben 100 €), ohne selbst den Schlüssel oder
+# das SDK zu halten. Dieser Dienst lauscht nur auf 127.0.0.1:18090, prüft jede Anfrage gegen das Monatsbudget und
+# kennt als Einziger den API-Schlüssel.
+#
+# Aufruf (im Ordner mit baumeister-claude.jar, lib/ und deploy/):
+#   sudo bash einrichten.sh
+# Den API-Schlüssel hinterlegst du danach selbst: im Dashboard unter „KI → API-Schlüssel“ (geht über den Helfer)
+# oder auf dem Server: read -rs K; printf '%s' "$K" > /etc/baumeister-claude/api.key; systemctl restart baumeister-claude
+# Exitcodes: 0 fertig · 1 Fehler.
+set -euo pipefail
+umask 077
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+fail() { echo "einrichten.sh | FEHLER | $*" >&2; exit 1; }
+step() { echo "==> $*"; }
+
+[ "$(id -u)" -eq 0 ] || fail "nur als root"
+for f in baumeister-claude.jar deploy/baumeister-claude.service deploy/claude.properties.beispiel; do
+    [ -f "$HERE/$f" ] || fail "$f fehlt"
+done
+[ -d "$HERE/lib" ] || fail "lib/ fehlt (Abhängigkeiten aus target/lib)"
+[ -f /etc/baumeister-dashboard/claude.token ] || fail "Dashboard zuerst einrichten (claude.token fehlt)"
+
+step "Benutzer baumeister-claude"
+id baumeister-claude >/dev/null 2>&1 || useradd --system --home-dir /nonexistent --no-create-home \
+    --shell /usr/sbin/nologin baumeister-claude
+
+step "Programm"
+install -d -m 0755 /opt/baumeister-claude /opt/baumeister-claude/lib
+install -m 0644 "$HERE/baumeister-claude.jar" /opt/baumeister-claude/baumeister-claude.jar
+# lib/ ersetzen statt ergänzen: alte SDK-Fassungen sollen nicht im Klassenpfad liegen bleiben.
+find /opt/baumeister-claude/lib -maxdepth 1 -name '*.jar' -delete
+install -m 0644 "$HERE"/lib/*.jar /opt/baumeister-claude/lib/
+install -m 0644 "$HERE/deploy/baumeister-claude.service" /etc/systemd/system/baumeister-claude.service
+
+step "Konfiguration"
+install -d -m 0755 /etc/baumeister-claude
+[ -f /etc/baumeister-claude/claude.properties ] || install -m 0644 "$HERE/deploy/claude.properties.beispiel" \
+    /etc/baumeister-claude/claude.properties
+[ -f /etc/baumeister-claude/api.key ] || install -m 0600 /dev/null /etc/baumeister-claude/api.key
+
+step "Dienst starten"
+systemctl daemon-reload
+systemctl enable baumeister-claude.service
+systemctl restart baumeister-claude.service
+echo "Fertig. Schlüssel: im Dashboard unter KI hinterlegen."

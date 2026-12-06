@@ -25,6 +25,8 @@ Environment=MALLOC_ARENA_MAX=2
 LoadCredential=dashboard.p12:/etc/baumeister-dashboard/dashboard.p12
 LoadCredential=dashboard.pass:/etc/baumeister-dashboard/dashboard.pass
 LoadCredential=rcon.pass:/etc/baumeister-dashboard/rcon.pass
+# Zugangszeichen zur Claude-Anbindung (claude-anbindung/, 127.0.0.1:18090) – nicht der API-Schlüssel.
+LoadCredential=claude.token:/etc/baumeister-dashboard/claude.token
 # Zugangsdatei (Passwort-Hash), schreibbar für den Dienst (Passwort ändern).
 StateDirectory=baumeister-dashboard
 StateDirectoryMode=0700

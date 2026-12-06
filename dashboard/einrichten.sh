@@ -121,6 +121,29 @@ if [ ! -f /etc/baumeister-dashboard/rcon.pass ]; then
     fi
 fi
 
+if [ ! -f /etc/baumeister-dashboard/claude.token ]; then
+    # Zugangszeichen zwischen Dashboard und Claude-Anbindung (2026-12-06). Beide Dienste bekommen es per
+    # LoadCredential; es öffnet nur die Anbindung auf 127.0.0.1, nicht die Claude API selbst.
+    if [ "$DRY" = 1 ]; then
+        echo "    (probelauf) claude.token mit 48 Zufallszeichen"
+    else
+        zufall 48 > /etc/baumeister-dashboard/claude.token
+        chmod 0600 /etc/baumeister-dashboard/claude.token
+    fi
+fi
+if ! grep -q '^claude\.zugang=' /etc/baumeister-dashboard/dashboard.properties 2>/dev/null; then
+    # Ältere Einrichtung ohne die Schlüssel: anhängen statt die Datei zu ersetzen.
+    if [ "$DRY" = 1 ]; then
+        echo "    (probelauf) claude.adresse, claude.zugang, relay.lokal an dashboard.properties anhängen"
+    else
+        {
+            echo "claude.adresse=http://127.0.0.1:18090"
+            echo "claude.zugang=credential:claude.token"
+            echo "relay.lokal=http://127.0.0.1:18080"
+        } >> /etc/baumeister-dashboard/dashboard.properties
+    fi
+fi
+
 if [ -n "$MC" ]; then
     step "RCON in $MC/server.properties (nur 127.0.0.1 über die Firewall; wirkt nach dem nächsten Neustart)"
     P="$MC/server.properties"

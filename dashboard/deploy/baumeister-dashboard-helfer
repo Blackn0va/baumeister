@@ -24,6 +24,11 @@ export LC_ALL=C.UTF-8
 
 BACKUP_DIR=${BAUMEISTER_SICHERUNGEN:-/root/backups/minecraft}
 APT_UNIT=baumeister-dashboard-pakete
+# config.yml des Plugins und ihre Sicherungen (je Änderung aus dem Dashboard eine, die 20 neuesten bleiben).
+KONFIG=${BAUMEISTER_PLUGIN_KONFIG:-/srv/minecraft/plugins/Baumeister/config.yml}
+KONFIG_SICHERUNG="$(dirname "$KONFIG")/sicherung-dashboard"
+MAX_KONFIG=524288
+CLAUDE_SCHLUESSEL=${BAUMEISTER_CLAUDE_SCHLUESSEL:-/etc/baumeister-claude/api.key}
 
 ende() {
     echo "#ende $1"
@@ -58,6 +63,68 @@ case "$zeile" in
         ausfuehren systemctl start --no-block minecraft-backup.service && ende 0 || ende 1 ;;
     "rechner neustart")
         ausfuehren systemctl --no-block reboot && ende 0 || ende 1 ;;
+    "konfig schreiben "[0-9]*)
+        # Neuer Inhalt für config.yml kommt als Nutzlast hinter der Zeile, genau <bytes> lang. Nicht aus einer Datei
+        # des Dashboards: Dessen Ordner könnte ein Symlink belegen (z. B. auf /etc/shadow), und root kopierte ihn dann
+        # in eine für alle lesbare Datei.
+        n=${zeile#konfig schreiben }
+        case "$n" in ''|*[!0-9]*) echo "ungültige Länge"; ende 2 ;; esac
+        [ "${#n}" -le 7 ] && [ "$n" -gt 0 ] && [ "$n" -le "$MAX_KONFIG" ] || { echo "Länge außerhalb 1..$MAX_KONFIG"; ende 2; }
+        [ -f "$KONFIG" ] || { echo "config.yml fehlt"; ende 1; }
+        tmp=$(mktemp) || ende 1
+        head -c "$n" > "$tmp"
+        if [ "$(stat -c %s "$tmp")" != "$n" ]; then
+            rm -f "$tmp"; echo "Nutzlast unvollständig"; ende 2
+        fi
+        # Nur gültiges UTF-8 ohne NUL – alles andere ist keine config.yml.
+        if ! iconv -f UTF-8 -t UTF-8 "$tmp" >/dev/null 2>&1 || [ "$(tr -d '\000' < "$tmp" | wc -c)" != "$n" ]; then
+            rm -f "$tmp"; echo "kein gültiges UTF-8"; ende 2
+        fi
+        mkdir -p "$KONFIG_SICHERUNG" && chmod 700 "$KONFIG_SICHERUNG"
+        cp -p "$KONFIG" "$KONFIG_SICHERUNG/config-$(date +%Y%m%d-%H%M%S-%N).yml" || { rm -f "$tmp"; ende 1; }
+        ls -1t "$KONFIG_SICHERUNG"/config-*.yml 2>/dev/null | tail -n +21 | xargs -r rm -f
+        # Atomar ersetzen: daneben schreiben, dann umbenennen – das Plugin liest nie eine halbe Datei.
+        cp "$tmp" "$KONFIG.neu" && chmod 644 "$KONFIG.neu" && mv -f "$KONFIG.neu" "$KONFIG" \
+            && { rm -f "$tmp"; echo "config.yml ersetzt"; ende 0; }
+        rm -f "$tmp" "$KONFIG.neu"
+        ende 1 ;;
+    "claude schluessel "[0-9]*)  # umlaut-ok: Protokoll nur [a-z0-9 -]
+        # API-Schlüssel der Claude-Anbindung, als Nutzlast. Geprüft wird die Form (sk-ant-…), gespeichert 0600 root;
+        # der Dienst baumeister-claude bekommt ihn per LoadCredential. Nie ausgegeben, nie geloggt.
+        n=${zeile#claude schluessel }  # umlaut-ok
+        case "$n" in ''|*[!0-9]*) echo "ungültige Länge"; ende 2 ;; esac
+        [ "${#n}" -le 3 ] && [ "$n" -ge 27 ] && [ "$n" -le 320 ] || { echo "Länge außerhalb 27..320"; ende 2; }
+        tmp=$(mktemp) || ende 1
+        head -c "$n" > "$tmp"
+        if [ "$(stat -c %s "$tmp")" != "$n" ] || ! LC_ALL=C grep -Eqx 'sk-ant-[A-Za-z0-9_-]+' "$tmp" \
+                || [ "$(wc -l < "$tmp")" != 0 ]; then
+            rm -f "$tmp"; echo "kein gültiger Schlüssel"; ende 2
+        fi
+        install -d -m 0755 "$(dirname "$CLAUDE_SCHLUESSEL")" && install -m 0600 "$tmp" "$CLAUDE_SCHLUESSEL"
+        rc=$?
+        rm -f "$tmp"
+        [ "$rc" = 0 ] || ende 1
+        ausfuehren systemctl restart baumeister-claude.service >/dev/null 2>&1 || true
+        echo "Schlüssel gespeichert"
+        ende 0 ;;
+    "claude schluessel-entfernen")  # umlaut-ok
+        [ -f "$CLAUDE_SCHLUESSEL" ] && : > "$CLAUDE_SCHLUESSEL"
+        ausfuehren systemctl restart baumeister-claude.service >/dev/null 2>&1 || true
+        echo "Schlüssel entfernt"
+        ende 0 ;;
+    "firewall zeigen")
+        # Nur lesen: die geladene Eingangsregel für das Test-Center (nft braucht root).
+        if [ "${BAUMEISTER_HELFER_PROBELAUF:-}" = 1 ]; then
+            echo "probelauf: nft list chain inet baumeister eingang"
+        else
+            nft list chain inet baumeister eingang 2>&1
+        fi
+        ende 0 ;;
+    "konfig wiederherstellen")
+        letzte=$(ls -1t "$KONFIG_SICHERUNG"/config-*.yml 2>/dev/null | head -n 1)
+        [ -n "$letzte" ] || { echo "keine Sicherung"; ende 1; }
+        cp -p "$letzte" "$KONFIG.neu" && mv -f "$KONFIG.neu" "$KONFIG" && { echo "wiederhergestellt"; ende 0; }
+        ende 1 ;;
     "sicherungen")
         # Name|Bytes|Zeit (Unix-Sekunden), je Sicherung eine Zeile. /root ist 0700 – deshalb liest der Helfer.
         if [ -d "$BACKUP_DIR" ]; then

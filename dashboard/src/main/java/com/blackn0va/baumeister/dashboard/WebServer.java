@@ -66,16 +66,23 @@ final class WebServer {
     private final Dashboard dash;
     private final Sessions sessions;
     private final LoginThrottle throttle;
+    private final TokenStore tokens;
+    private final TestCenter tests;
+    private final McpEndpoint mcp;
     private final Semaphore verifying = new Semaphore(1);
     private final Map<String, byte[]> resources = new HashMap<>();
     private HttpServer server;
     private ExecutorService pool;
 
-    WebServer(DashboardConfig cfg, Dashboard dash, Sessions sessions, LoginThrottle throttle) throws IOException {
+    WebServer(DashboardConfig cfg, Dashboard dash, Sessions sessions, LoginThrottle throttle, TokenStore tokens)
+            throws IOException {
         this.cfg = cfg;
         this.dash = dash;
         this.sessions = sessions;
         this.throttle = throttle;
+        this.tokens = tokens;
+        this.tests = new TestCenter(cfg, dash, dash.helper());
+        this.mcp = new McpEndpoint(dash);
         for (String[] r : STATIC.values()) {
             try (InputStream in = WebServer.class.getResourceAsStream(r[0])) {
                 if (in == null) {
@@ -144,8 +151,18 @@ final class WebServer {
     private void handle(HttpExchange ex) throws IOException {
         try (ex) {
             securityHeaders(ex.getResponseHeaders());
-            String path = ex.getRequestURI().getRawPath();
+            // Dekodierter Pfad: Routen tragen echte Umlaute („/api/gerät“), der Browser schickt sie als %C3%A4.
+            String path = ex.getRequestURI().getPath();
             String method = ex.getRequestMethod();
+            if (path.equals("/mcp")) {
+                ex.getResponseHeaders().set("Cache-Control", "no-store");
+                mcp(ex, method);
+                return;
+            }
+            if (path.equals("/zertifikat.pem") && cfg.tls()) {
+                send(ex, 200, "application/x-pem-file", certificatePem());
+                return;
+            }
             if (!path.startsWith("/api/")) {
                 serveStatic(ex, path, method);
                 return;
@@ -186,6 +203,11 @@ final class WebServer {
             login(ex, address);
             return;
         }
+        if (route.equals("gerät")) {
+            requirePost(ex, method);
+            deviceLogin(ex, address);
+            return;
+        }
         Optional<Sessions.Session> s = session(ex);
         if (route.equals("sitzung")) {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -207,6 +229,24 @@ final class WebServer {
                 case "log" -> json(ex, 200, ok(dash.log(longOf(q.get("ab"), -1))));
                 case "journal" -> json(ex, 200, ok(dash.journal(q.get("dienst"), (int) longOf(q.get("zeilen"), 200))));
                 case "sicherungen" -> json(ex, 200, ok(dash.backups()));
+                case "plugin/einstellungen" -> json(ex, 200, ok(dash.plugin().settings()));
+                case "konto" -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("geräte", tokens.list("gerät"));
+                    m.put("mcp", tokens.list("mcp"));
+                    m.put("sitzungen", sessions.size());
+                    json(ex, 200, ok(m));
+                }
+                case "test/sicherheit" -> json(ex, 200, ok(Map.of("prüfungen", tests.security())));
+                case "test/datenbanken" -> json(ex, 200, ok(Map.of("datenbanken", tests.databases())));
+                case "knoten" -> json(ex, 200, ok(dash.plugin().nodes()));
+                case "mods" -> json(ex, 200, ok(dash.plugin().mods()));
+                case "ki" -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("claude", dash.ki().claudeStatus());
+                    m.put("knoten", dash.plugin().nodes().get("summe"));
+                    json(ex, 200, ok(m));
+                }
                 case "pakete" -> json(ex, 200, ok(dash.packages(false)));
                 default -> throw new Dashboard.UserError(404, "Unbekannte Route.");
             }
@@ -216,6 +256,20 @@ final class WebServer {
         requireCsrf(ex, session);
         Map<String, String> f = form(ex);
         switch (route) {
+            case "konto/gerät-entfernen" -> json(ex, 200, Map.of("ok", true, "entfernt",
+                    tokens.revoke("gerät", f.get("kennung"))));
+            case "konto/mcp-neu" -> {
+                String name = f.getOrDefault("name", "").strip();
+                String scope = f.getOrDefault("umfang", "");
+                if (!TokenStore.NAME.matcher(name).matches() || !(scope.equals("lesen") || scope.equals("verwalten"))) {
+                    throw new Dashboard.UserError(400, "Name (1–40 Zeichen) und Umfang lesen/verwalten angeben.");
+                }
+                String plain = tokens.issue("mcp", name, scope, null);
+                LOG.info("dashboard | mcp_zugang_neu | von=" + address + " name=" + name + " umfang=" + scope);
+                json(ex, 200, Map.of("ok", true, "zeichen", plain));
+            }
+            case "konto/mcp-entfernen" -> json(ex, 200, Map.of("ok", true, "entfernt",
+                    tokens.revoke("mcp", f.get("kennung"))));
             case "abmelden" -> {
                 sessions.remove(session.id);
                 ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=; Path=/; Max-Age=0; Secure; HttpOnly; "
@@ -234,6 +288,29 @@ final class WebServer {
             case "dienst" -> json(ex, 200, Map.of("ok", true, "antwort",
                     dash.serviceAction(f.get("dienst"), f.get("aktion"), by)));
             case "sicherung" -> json(ex, 200, Map.of("ok", true, "antwort", dash.startBackup(by)));
+            case "plugin/einstellungen" -> {
+                Map<String, String> changes = new java.util.TreeMap<>();
+                f.forEach((k, v) -> {
+                    if (k.startsWith("w.")) {
+                        changes.put(k.substring(2), v);
+                    }
+                });
+                json(ex, 200, ok(dash.plugin().saveSettings(f.get("stand"), changes, by)));
+            }
+            case "plugin/aktion" -> json(ex, 200, Map.of("ok", true, "antwort",
+                    dash.plugin().quick(f.get("aktion"), by)));
+            case "knoten" -> json(ex, 200, Map.of("ok", true, "antwort",
+                    dash.plugin().nodeAction(f.get("aktion"), f.get("name"), by)));
+            case "ki/frage" -> {
+                List<KiLink.Turn> turns = KiLink.parseTurns(f.get("verlauf"));
+                Map<String, Object> r = "knoten".equals(f.get("ziel")) ? dash.ki().askNodes(turns, by)
+                        : dash.ki().askClaude(f.get("modell"), f.get("aufwand"), turns, by);
+                json(ex, 200, ok(r));
+            }
+            case "ki/schlüssel" -> json(ex, 200, Map.of("ok", true, "antwort",
+                    dash.setClaudeKey(f.get("schlüssel"), by)));
+            case "mods/link" -> json(ex, 200, Map.of("ok", true, "antwort",
+                    dash.plugin().modLink(f.get("name"), by)));
             case "pakete" -> {
                 String action = f.getOrDefault("aktion", "");
                 if (action.equals("neu-lesen")) {
@@ -278,6 +355,11 @@ final class WebServer {
             throw new Dashboard.UserError(401, "Passwort falsch.");
         }
         throttle.success(address);
+        if ("ja".equals(f.get("merken"))) {
+            String device = tokens.issue("gerät", deviceName(ex), "", DEVICE_LIFETIME);
+            ex.getResponseHeaders().add("Set-Cookie", DEVICE_COOKIE + "=" + device + "; Path=/; Max-Age="
+                    + DEVICE_LIFETIME.toSeconds() + "; Secure; HttpOnly; SameSite=Strict");
+        }
         Sessions.Session s = sessions.create(address);
         ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + s.id + "; Path=/; Secure; HttpOnly; SameSite=Strict");
         LOG.info("dashboard | anmeldung | adresse=" + address);
@@ -299,6 +381,7 @@ final class WebServer {
             }
             writeAccess(Passwords.hash(neu));
             sessions.removeAllExcept(session);
+            tokens.revokeAll("gerät");
             LOG.info("dashboard | passwort_geändert | adresse=" + address);
             json(ex, 200, Map.of("ok", true));
         } finally {
@@ -331,6 +414,127 @@ final class WebServer {
     }
 
     // ---------------------------------------------------------------- Prüfungen
+
+    static final String DEVICE_COOKIE = "__Host-bmg";
+    static final Duration DEVICE_LIFETIME = Duration.ofDays(90);
+
+    /**
+     * Einfacher Login im Heimnetz (Wunsch 2026-12-06): Ein gemerktes Gerät bekommt ohne Passwort eine neue Sitzung.
+     * Das Gerätezeichen wird dabei ersetzt; ein wiederverwendetes altes Zeichen beendet das Gerät (TokenStore).
+     * Passwort ändern beendet alle gemerkten Geräte. Nur POST mit gleicher Herkunft – ein fremde Seite kann das
+     * Cookie (SameSite=Strict) ohnehin nicht mitschicken.
+     */
+    private void deviceLogin(HttpExchange ex, String address) throws IOException, Dashboard.UserError {
+        requireSameOrigin(ex);
+        String plain = cookie(ex, DEVICE_COOKIE);
+        Optional<Map.Entry<TokenStore.Token, String>> r = tokens.rotateDevice(plain);
+        if (r.isEmpty()) {
+            ex.getResponseHeaders().add("Set-Cookie", DEVICE_COOKIE + "=; Path=/; Max-Age=0; Secure; HttpOnly; "
+                    + "SameSite=Strict");
+            throw new Dashboard.UserError(401, "Gerät nicht (mehr) gemerkt – bitte mit Passwort anmelden.");
+        }
+        ex.getResponseHeaders().add("Set-Cookie", DEVICE_COOKIE + "=" + r.get().getValue() + "; Path=/; Max-Age="
+                + DEVICE_LIFETIME.toSeconds() + "; Secure; HttpOnly; SameSite=Strict");
+        Sessions.Session s = sessions.create(address);
+        ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + s.id + "; Path=/; Secure; HttpOnly; SameSite=Strict");
+        LOG.info("dashboard | anmeldung_gerät | adresse=" + address + " gerät=" + r.get().getKey().name());
+        json(ex, 200, Map.of("ok", true, "csrf", s.csrf));
+    }
+
+    private static String deviceName(HttpExchange ex) {
+        String ua = ex.getRequestHeaders().getFirst("User-Agent");
+        String name = ua == null ? "Gerät" : ua.contains("Android") ? "Android" : ua.contains("iPhone") ? "iPhone"
+                : ua.contains("Windows") ? "Windows" : ua.contains("Mac OS") ? "Mac" : ua.contains("Linux") ? "Linux"
+                : "Gerät";
+        String browser = ua == null ? "" : ua.contains("Edg/") ? " Edge" : ua.contains("Firefox/") ? " Firefox"
+                : ua.contains("Chrome/") ? " Chrome" : ua.contains("Safari/") ? " Safari" : "";
+        return name + browser + " (" + ex.getRemoteAddress().getAddress().getHostAddress() + ")";
+    }
+
+    private static String cookie(HttpExchange ex, String name) {
+        List<String> cookies = ex.getRequestHeaders().get("Cookie");
+        if (cookies == null) {
+            return null;
+        }
+        for (String header : cookies) {
+            for (String part : header.split(";")) {
+                String p = part.strip();
+                if (p.startsWith(name + "=")) {
+                    return p.substring(name.length() + 1);
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * MCP über HTTP: POST mit JSON-RPC, Bearer-Zeichen aus „Konto → MCP-Zugänge“. Kein Cookie, deshalb kein CSRF;
+     * gegen DNS-Rebinding wird ein mitgeschickter Origin-Kopf wie bei der Seite geprüft (MCP-Spezifikation,
+     * Abschnitt Sicherheit). GET (Ereignisstrom) gibt es nicht: 405.
+     */
+    private void mcp(HttpExchange ex, String method) throws IOException {
+        if (!method.equals("POST")) {
+            ex.getResponseHeaders().set("Allow", "POST");
+            send(ex, 405, "text/plain; charset=utf-8", new byte[0]);
+            return;
+        }
+        try {
+            requireSameOrigin(ex);
+        } catch (Dashboard.UserError e) {
+            json(ex, 403, Map.of("ok", false, "fehler", e.getMessage()));
+            return;
+        }
+        String auth = ex.getRequestHeaders().getFirst("Authorization");
+        Optional<TokenStore.Token> t = auth != null && auth.startsWith("Bearer ")
+                ? tokens.check("mcp", auth.substring(7).strip()) : Optional.empty();
+        if (t.isEmpty()) {
+            ex.getResponseHeaders().set("WWW-Authenticate", "Bearer");
+            json(ex, 401, Map.of("ok", false, "fehler", "Kein gültiger MCP-Zugang."));
+            return;
+        }
+        byte[] body;
+        try (InputStream in = ex.getRequestBody()) {
+            body = in.readNBytes(MAX_BODY + 1);
+        }
+        if (body.length > MAX_BODY) {
+            json(ex, 413, Map.of("ok", false, "fehler", "Anfrage zu groß."));
+            return;
+        }
+        Json.Value v;
+        try {
+            v = Json.parse(new String(body, StandardCharsets.UTF_8), 16);
+        } catch (Json.JsonException e) {
+            json(ex, 400, Map.of("jsonrpc", "2.0", "error", Map.of("code", -32700, "message", "Parse error")));
+            return;
+        }
+        if (!(v instanceof Json.Obj req)) {
+            json(ex, 400, Map.of("jsonrpc", "2.0", "error", Map.of("code", -32600, "message",
+                    "Nur einzelne Anfragen (keine Stapel).")));
+            return;
+        }
+        Map<String, Object> answer = mcp.handle(req, t.get().scope(), t.get().name());
+        if (answer == null) {
+            send(ex, 202, "text/plain; charset=utf-8", new byte[0]);
+            return;
+        }
+        json(ex, 200, answer);
+    }
+
+    private byte[] certificatePem() throws IOException {
+        try {
+            KeyStore ks = KeyStore.getInstance("PKCS12");
+            try (InputStream in = Files.newInputStream(cfg.keystore())) {
+                ks.load(in, cfg.keystorePassword());
+            }
+            String alias = ks.aliases().nextElement();
+            String b64 = java.util.Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
+                    .encodeToString(ks.getCertificate(alias).getEncoded());
+            return ("-----BEGIN CERTIFICATE-----\n" + b64 + "\n-----END CERTIFICATE-----\n")
+                    .getBytes(StandardCharsets.US_ASCII);
+        } catch (GeneralSecurityException e) {
+            throw new IOException("Zertifikat nicht lesbar", e);
+        }
+    }
 
     private Optional<Sessions.Session> session(HttpExchange ex) {
         List<String> cookies = ex.getRequestHeaders().get("Cookie");

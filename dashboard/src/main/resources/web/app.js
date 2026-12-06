@@ -133,7 +133,7 @@ $('anmeldeformular').addEventListener('submit', async (ev) => {
   knopf.disabled = true;
   $('anmeldefehler').textContent = '';
   try {
-    const r = await api('anmelden', { passwort: $('passwort').value });
+    const r = await api('anmelden', { passwort: $('passwort').value, merken: $('merken').checked ? 'ja' : 'nein' });
     zustand.csrf = r.csrf;
     $('passwort').value = '';
     zeigeApp();
@@ -165,6 +165,11 @@ function wechsle(name) {
   if (name === 'konsole') { starteLog(); $('befehl').focus(); } else { stoppeLog(); }
   if (name === 'minecraft') ladeSicherungen();
   if (name === 'server') { ladePakete(false); if (!$('journal').textContent) ladeJournal(); }
+  if (name === 'plugin' && !einstellung.einträge.length) ladeEinstellungen();
+  if (name === 'mods') ladeMods();
+  if (name === 'knoten') ladeKnoten();
+  if (name === 'ki') ladeKi();
+  if (name === 'konto') ladeKonto();
 }
 
 // ---------------------------------------------------------------- Takt
@@ -617,12 +622,351 @@ $('passwortformular').addEventListener('submit', (ev) => {
   });
 });
 
+// ---------------------------------------------------------------- Plugin
+
+for (const b of document.querySelectorAll('[data-plugin]')) {
+  b.addEventListener('click', async () => {
+    if (b.dataset.plugin.startsWith('stadtleben') && !await frage('Stadtleben umschalten?',
+      'Schaltet die Dorfbewohner des Plugins ' + (b.dataset.plugin.endsWith('an') ? 'ein.' : 'aus.'))) return;
+    await aktion(b, async () => {
+      const r = await api('plugin/aktion', { aktion: b.dataset.plugin });
+      const pre = $('plugin-antwort');
+      pre.hidden = false;
+      pre.textContent = r.antwort || '(keine Antwort)';
+      return null;
+    });
+  });
+}
+
+const einstellung = { stand: '', einträge: [], geändert: new Map() };
+
+async function ladeEinstellungen() {
+  let d;
+  try { d = await api('plugin/einstellungen'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  einstellung.stand = d.stand;
+  einstellung.einträge = d['einträge'];
+  einstellung.geändert.clear();
+  const bereich = $('einstellung-bereich');
+  const alt = bereich.value;
+  const bereiche = [...new Set(einstellung.einträge.map((e) => e.pfad.split('.')[0]))];
+  bereich.replaceChildren(el('option', { value: '', text: 'alle Bereiche' }),
+    ...bereiche.map((b) => el('option', { value: b, text: b })));
+  bereich.value = bereiche.includes(alt) ? alt : '';
+  zeichneEinstellungen();
+}
+
+function zeichneEinstellungen() {
+  const box = $('einstellungen');
+  const filter = $('einstellung-filter').value.toLowerCase();
+  const bereich = $('einstellung-bereich').value;
+  box.replaceChildren();
+  let gezeigt = 0;
+  for (const e of einstellung.einträge) {
+    if (bereich && !e.pfad.startsWith(bereich + '.') && e.pfad !== bereich) continue;
+    if (filter && !e.pfad.toLowerCase().includes(filter) && !e.hilfe.toLowerCase().includes(filter)) continue;
+    if (++gezeigt > 300) break;
+    let feld;
+    const wert = einstellung.geändert.has(e.pfad) ? einstellung.geändert.get(e.pfad) : e.wert;
+    if (e.typ === 'bool') {
+      feld = el('select', null, el('option', { value: 'true', text: 'an (true)' }),
+        el('option', { value: 'false', text: 'aus (false)' }));
+      feld.value = wert;
+    } else {
+      feld = el('input', { value: wert, inputmode: e.typ === 'ganz' || e.typ === 'komma' ? 'decimal' : 'text' });
+    }
+    feld.addEventListener('change', () => {
+      if (feld.value === e.wert) einstellung.geändert.delete(e.pfad); else einstellung.geändert.set(e.pfad, feld.value);
+      zeile.classList.toggle('geändert', einstellung.geändert.has(e.pfad));
+      zeigeÄnderungen();
+    });
+    const zeile = el('div', { class: 'einstellung' + (einstellung.geändert.has(e.pfad) ? ' geändert' : '') },
+      el('div', null, el('code', { text: e.pfad }), el('small', { class: 'neben', text: '  ' + e.typ }),
+        e.hilfe ? el('p', { class: 'neben', text: e.hilfe }) : null),
+      feld);
+    box.append(zeile);
+  }
+  if (!gezeigt) box.append(el('p', { class: 'neben', text: 'Nichts gefunden.' }));
+  zeigeÄnderungen();
+}
+
+function zeigeÄnderungen() {
+  const n = einstellung.geändert.size;
+  $('einstellung-geändert').textContent = n ? n + ' geändert' : '';
+  $('einstellung-speichern').disabled = n === 0;
+}
+
+$('einstellung-filter').addEventListener('input', zeichneEinstellungen);
+$('einstellung-bereich').addEventListener('change', zeichneEinstellungen);
+$('einstellung-speichern').addEventListener('click', async (ev) => {
+  const liste = [...einstellung.geändert].map(([k, v]) => k + ' = ' + v).join('\n');
+  if (!await frage('Einstellungen speichern?', liste + '\n\nconfig.yml wird gesichert, ersetzt und neu geladen. '
+    + 'Lehnt das Plugin die Datei ab, kommt die alte zurück.', 'Speichern')) return;
+  const felder = { stand: einstellung.stand };
+  for (const [k, v] of einstellung.geändert) felder['w.' + k] = v;
+  await aktion(ev.target, async () => {
+    const r = await api('plugin/einstellungen', felder);
+    const pre = $('plugin-antwort');
+    pre.hidden = false;
+    pre.textContent = r.antwort || 'Gespeichert.';
+    await ladeEinstellungen();
+    return 'Gespeichert und neu geladen.';
+  });
+});
+
+// ---------------------------------------------------------------- Mods
+
+async function ladeMods() {
+  let d;
+  try { d = await api('mods'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  $('mods-kopf').textContent = d.kopf || 'Keine Modliste im Ordner plugins/Baumeister/modpaket/.';
+  $('modtabelle').replaceChildren(...(d.mods || []).map((m) => el('tr', null,
+    el('td', { text: m.datei }), el('td', { text: m.quelle }), el('td', { text: m.fassung }))));
+  $('moddateien').replaceChildren(...(d.dateien || []).sort((a, b) => b.zeit_s - a.zeit_s).map((f) => el('tr', null,
+    el('td', { text: f.name }), el('td', { text: bytes(f.bytes) }), el('td', { text: zeit(f.zeit_s * 1000) }))));
+  const dl = d.download || {};
+  $('mods-download').textContent = (dl.an ? 'Freigegeben' : 'Gesperrt') + ' – ' + (dl.https ? 'https' : 'http') + '://'
+    + (dl.adresse || '?') + ':' + dl.port + '. Spieler holen sich ihren Link im Spiel mit /mods.';
+  $('mods-an').disabled = !!dl.an;
+  $('mods-aus').disabled = !dl.an;
+}
+
+async function setzeEinstellung(knopf, pfad, wert, titel) {
+  if (!await frage(titel, pfad + ' = ' + wert, 'Ja')) return;
+  await aktion(knopf, async () => {
+    const d = await api('plugin/einstellungen');
+    const r = await api('plugin/einstellungen', { stand: d.stand, ['w.' + pfad]: wert });
+    ladeMods();
+    return r.antwort ? 'Gespeichert. ' + r.antwort.split('\n')[0] : 'Gespeichert.';
+  });
+}
+
+$('mods-an').addEventListener('click', (e) => setzeEinstellung(e.target, 'mods.download.an', 'true', 'Mod-Download freigeben?'));
+$('mods-aus').addEventListener('click', (e) => setzeEinstellung(e.target, 'mods.download.an', 'false', 'Mod-Download sperren?'));
+$('modlinkformular').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  aktion(ev.submitter, async () => {
+    const r = await api('mods/link', { name: $('modlink-name').value.trim() });
+    const pre = $('modlink');
+    pre.hidden = false;
+    pre.textContent = r.antwort;
+    return null;
+  });
+});
+
+// ---------------------------------------------------------------- Knoten
+
+async function ladeKnoten() {
+  let d;
+  try { d = await api('knoten'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  const s = d.summe || {};
+  $('kn-rechner').textContent = s.rechner;
+  $('kn-text').textContent = s.knoten + ' davon Mitspieler-Knoten, ' + s.laufend + ' Aufträge laufen gerade';
+  $('kn-leistung').textContent = zahl(s.leistung_tps, 1);
+  $('kn-plätze').textContent = s['plätze'] + ' Plätze gleichzeitig';
+  $('kn-verbunden').replaceChildren(...(d.verbunden || []).map((c) => el('tr', null,
+    el('td', { text: c.app }), el('td', { text: c.klasse === 'knoten' ? 'Mitspieler-Knoten' : 'eigene App' }),
+    el('td', { text: c.geraet || '–' }), // umlaut-ok: Feldname der Relay-Statusdatei el('td', { text: (c.laufend || 0) + ' / ' + (c.max || 0) }),
+    el('td', { text: c.erledigt || '0' }), el('td', { text: (c.leistung_tps || '–') + ' T/s' }),
+    el('td', { text: c.seit ? zeit(Date.parse(c.seit)) : '–' }))));
+  if (!(d.verbunden || []).length) $('kn-verbunden').append(el('tr', null, el('td', { colspan: '7', class: 'neben', text: 'Kein Rechner verbunden.' })));
+  const knopf = (text, art, name, klasse) => el('button', { class: 'klein ' + klasse, text, onclick: async (e) => {
+    if (!await frage('Knoten „' + name + '“ ' + text.toLowerCase() + '?', art === 'entziehen'
+      ? 'Der PC rechnet nicht mehr mit; sein Fingerabdruck landet wieder bei den Anmeldungen.'
+      : 'Der PC rechnet ab jetzt Baupläne von Spielern ohne Admin-Recht mit.')) return;
+    aktion(e.target, async () => { const r = await api('knoten', { aktion: art, name }); ladeKnoten(); return r.antwort || 'Erledigt.'; });
+  } });
+  $('kn-frei').replaceChildren(...(d.freigegeben || []).map((n) => el('li', null, el('span', { class: 'punkt ok' }), n,
+    el('span', { class: 'zustand' }, knopf('Entziehen', 'entziehen', n, 'gefahr')))));
+  if (!(d.freigegeben || []).length) $('kn-frei').append(el('li', { class: 'neben', text: 'Keine.' }));
+  $('kn-anmeldungen').replaceChildren(...(d.anmeldungen || []).map((n) => el('li', null, el('span', { class: 'punkt warn' }), n,
+    el('span', { class: 'zustand' }, knopf('Freigeben', 'freigeben', n, 'ok')))));
+  if (!(d.anmeldungen || []).length) $('kn-anmeldungen').append(el('li', { class: 'neben', text: 'Keine offenen Anmeldungen.' }));
+  $('kn-statistik').replaceChildren(...(d.statistik || []).map((s2) => el('tr', null,
+    el('td', { text: s2.name }), el('td', { text: s2.fertig }), el('td', { text: s2.nachgebessert }),
+    el('td', { text: s2.verworfen }), el('td', { text: s2.token }),
+    el('td', { text: Number(s2.millis) > 0 ? zahl(1000 * Number(s2.token) / Number(s2.millis), 1) : '–' }),
+    el('td', { text: s2.serie }))));
+}
+
+// ---------------------------------------------------------------- KI
+
+const ki = { verlauf: [] };
+
+async function ladeKi() {
+  let d;
+  try { d = await api('ki'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  const c = d.claude || {};
+  const st = c.stand || {};
+  if (!c.eingerichtet) {
+    $('ki-stand').textContent = 'Claude-Anbindung ist auf dem Server nicht eingerichtet (claude-anbindung/einrichten.sh).';
+  } else if (!c.erreichbar) {
+    $('ki-stand').textContent = c.grund || 'Claude-Anbindung antwortet nicht.';
+  } else {
+    $('ki-verbraucht').textContent = zahl(st.ausgegeben_eur, 2) + ' €';
+    $('ki-limit').textContent = ' von ' + zahl(st.limit_eur, 0) + ' € im ' + st.monat;
+    const p = st.limit_eur > 0 ? Math.min(100, 100 * st.ausgegeben_eur / st.limit_eur) : 0;
+    $('ki-balken').style.width = p.toFixed(1) + '%';
+    $('ki-balken').parentElement.className = 'balken' + (p > 90 ? ' fehler' : p > 70 ? ' warn' : '');
+    $('ki-stand').textContent = (st['schlüssel'] ? 'Schlüssel hinterlegt' : 'Kein Schlüssel hinterlegt') + ' · '
+      + st.anfragen + ' Anfragen diesen Monat · Kurs 1 USD = ' + zahl(st.kurs_usd_eur, 2) + ' €';
+  }
+  const k = d.knoten || {};
+  $('ki-ziel').options[1].textContent = 'Eigene Rechner (' + (k.rechner || 0) + ' verbunden, ' + zahl(k.leistung_tps, 1) + ' T/s)';
+}
+
+function zeichneKi() {
+  const box = $('ki-verlauf');
+  box.replaceChildren(...ki.verlauf.map((t) => el('div', { class: 'ki-nachricht ' + t.rolle },
+    el('div', { class: 'ki-wer', text: t.rolle === 'user' ? 'Du' : (t.wer || 'KI') }),
+    el('div', { class: 'ki-text', text: t.text }))));
+  box.scrollTop = box.scrollHeight;
+}
+
+$('ki-ziel').addEventListener('change', () => {
+  $('ki-modell').hidden = $('ki-ziel').value !== 'claude';
+  $('ki-aufwand').hidden = $('ki-ziel').value !== 'claude';
+});
+$('ki-neu').addEventListener('click', () => { ki.verlauf = []; zeichneKi(); });
+$('kiformular').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const frageText = $('ki-frage').value.trim();
+  if (!frageText) return;
+  ki.verlauf.push({ rolle: 'user', text: frageText });
+  $('ki-frage').value = '';
+  zeichneKi();
+  const knopf = ev.submitter;
+  knopf.disabled = true;
+  knopf.textContent = 'denkt …';
+  try {
+    const r = await api('ki/frage', {
+      ziel: $('ki-ziel').value, modell: $('ki-modell').value, aufwand: $('ki-aufwand').value,
+      verlauf: JSON.stringify(ki.verlauf.map((t) => ({ rolle: t.rolle, text: t.text }))),
+    });
+    const wer = r.modell + (r.kosten_eur != null ? ' · ' + zahl(r.kosten_eur, 4) + ' €' : '')
+      + (r.rechner ? ' · ' + r.rechner : '') + (r.stopp && r.stopp !== 'end_turn' ? ' · ' + r.stopp : '');
+    ki.verlauf.push({ rolle: 'assistant', text: r.text || '(leer)', wer });
+    ladeKi();
+  } catch (e) {
+    ki.verlauf.pop();
+    $('ki-frage').value = frageText;
+    if (e.status !== 401) melde(e.message, true);
+  } finally {
+    knopf.disabled = false;
+    knopf.textContent = 'Senden';
+    zeichneKi();
+  }
+});
+$('ki-schlüssel-formular').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  aktion(ev.submitter, async () => {
+    const r = await api('ki/schlüssel', { 'schlüssel': $('ki-schlüssel').value });
+    $('ki-schlüssel').value = '';
+    setTimeout(ladeKi, 4000);
+    return r.antwort;
+  });
+});
+$('ki-schlüssel-weg').addEventListener('click', async (e) => {
+  if (!await frage('API-Schlüssel entfernen?', 'Danach geht keine Anfrage mehr an die Claude API.')) return;
+  aktion(e.target, async () => { const r = await api('ki/schlüssel', { 'schlüssel': '' }); setTimeout(ladeKi, 4000); return r.antwort; });
+});
+
+// ---------------------------------------------------------------- Konto: Geräte, MCP, Test-Center, API-Tester
+
+async function ladeKonto() {
+  let d;
+  try { d = await api('konto'); } catch (e) { return; }
+  const eintrag = (t, art) => el('li', null, el('span', { class: 'punkt ok' }), t.name + (t.umfang ? ' – ' + t.umfang : ''),
+    el('span', { class: 'zustand' }, 'zuletzt ' + zeit(t.benutzt_ms) + ' ',
+      el('button', { class: 'klein gefahr', text: 'Entfernen', onclick: (e) => aktion(e.target, async () => {
+        await api('konto/' + art + '-entfernen', { kennung: t.kennung }); ladeKonto(); return 'Entfernt.';
+      }) })));
+  $('geräte').replaceChildren(...(d['geräte'] || []).map((t) => eintrag(t, 'gerät')));
+  if (!(d['geräte'] || []).length) $('geräte').append(el('li', { class: 'neben', text: 'Keine gemerkten Geräte.' }));
+  $('mcp-liste').replaceChildren(...(d.mcp || []).map((t) => eintrag(t, 'mcp')));
+}
+
+$('mcpformular').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  aktion(ev.submitter, async () => {
+    const r = await api('konto/mcp-neu', { name: $('mcp-name').value.trim(), umfang: $('mcp-umfang').value });
+    const pre = $('mcp-neu');
+    pre.hidden = false;
+    pre.textContent = 'Zeichen (wird nur jetzt angezeigt):\n' + r.zeichen + '\n\nClaude Code:\n'
+      + 'claude mcp add --transport http baumeister ' + location.origin + '/mcp --header "Authorization: Bearer '
+      + r.zeichen + '"\n\nDas Zertifikat ist selbst signiert: ' + location.origin + '/zertifikat.pem herunterladen und '
+      + 'NODE_EXTRA_CA_CERTS=<pfad> setzen.';
+    $('mcp-name').value = '';
+    ladeKonto();
+    return null;
+  });
+});
+
+function zeigeTests(liste) {
+  $('testtabelle').replaceChildren(...liste.map((t) => el('tr', null, el('td', { text: t.name }),
+    el('td', null, el('span', { class: 'marke-status ' + (t.ok ? 'ok' : 'fehler'), text: t.ok ? 'bestanden' : 'nicht bestanden' })),
+    el('td', { text: t.detail + (t.bytes != null ? ' · ' + bytes(t.bytes) + ' · vor ' + dauer(t.alter_s) : '') }))));
+}
+
+$('test-sicherheit').addEventListener('click', (e) => aktion(e.target, async () => {
+  const r = await api('test/sicherheit');
+  const liste = r['prüfungen'];
+  // Prüfungen im Browser: Kopfzeilen der Seite, so wie der Browser sie wirklich bekommt.
+  const seite = await fetch('/', { credentials: 'same-origin', cache: 'no-store' });
+  const csp = seite.headers.get('content-security-policy') || '';
+  liste.push({ name: 'CSP ohne unsafe-inline', ok: csp.includes("script-src 'self'") && !csp.includes('unsafe'), detail: csp });
+  liste.push({ name: 'Einbetten verboten', ok: seite.headers.get('x-frame-options') === 'DENY', detail: 'X-Frame-Options ' + seite.headers.get('x-frame-options') });
+  liste.push({ name: 'HTTPS im Browser', ok: location.protocol === 'https:', detail: location.origin });
+  liste.push({ name: 'Cookie für Skripte unsichtbar', ok: !document.cookie.includes('bmd'), detail: 'HttpOnly' });
+  const ohne = await fetch('/api/plugin/aktion', { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'aktion=status' });
+  liste.push({ name: 'Änderung ohne CSRF-Zeichen abgelehnt', ok: ohne.status === 403, detail: 'Status ' + ohne.status });
+  zeigeTests(liste);
+  return null;
+}));
+$('test-datenbanken').addEventListener('click', (e) => aktion(e.target, async () => {
+  const r = await api('test/datenbanken');
+  zeigeTests(r.datenbanken.length ? r.datenbanken : [{ name: 'Datenbanken', ok: true, detail: 'keine Datenbankdateien gefunden' }]);
+  return null;
+}));
+$('apiformular').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const pfad = $('api-pfad').value.trim().replace(/^\/?(api\/)?/, '');
+  const post = $('api-methode').value === 'POST';
+  const t0 = performance.now();
+  const opt = { credentials: 'same-origin', headers: {} };
+  if (post) {
+    opt.method = 'POST';
+    opt.headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    opt.headers['X-CSRF-Token'] = zustand.csrf;
+    opt.body = $('api-felder').value;
+  }
+  try {
+    const r = await fetch('/api/' + pfad, opt);
+    const text = await r.text();
+    let schön = text;
+    try { schön = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* kein JSON */ }
+    const köpfe = [...r.headers].map(([k, v]) => k + ': ' + v).join('\n');
+    $('api-antwort').textContent = r.status + ' ' + r.statusText + ' · ' + Math.round(performance.now() - t0) + ' ms\n'
+      + köpfe + '\n\n' + schön;
+  } catch (e) {
+    $('api-antwort').textContent = 'Fehler: ' + e.message;
+  }
+});
+
 // ---------------------------------------------------------------- Start
 
 (async () => {
   try {
     const s = await api('sitzung');
-    if (s.angemeldet) { zustand.csrf = s.csrf; zeigeApp(); } else { zeigeAnmeldung(); }
+    if (s.angemeldet) { zustand.csrf = s.csrf; zeigeApp(); return; }
+    // Gemerktes Gerät: ohne Passwort hinein (das Cookie ist HttpOnly, also einfach versuchen).
+    try {
+      const g = await api('gerät', {});
+      zustand.csrf = g.csrf;
+      zeigeApp();
+    } catch (e) {
+      zeigeAnmeldung();
+    }
   } catch (e) {
     zeigeAnmeldung();
     $('anmeldefehler').textContent = e.message;

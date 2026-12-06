@@ -41,7 +41,12 @@ final class Commands {
     }
 
     interface Privileged {
-        Result call(String request) throws IOException;
+        default Result call(String request) throws IOException {
+            return call(request, new byte[0]);
+        }
+
+        /** Mit Nutzlast hinter der Zeile (nur „konfig schreiben &lt;bytes&gt;“; der Helfer liest genau so viele Bytes). */
+        Result call(String request, byte[] body) throws IOException;
     }
 
     /** Zeilen an den Helfer: Kleinbuchstaben, Ziffern, Bindestrich, einzelne Leerzeichen. */
@@ -80,13 +85,20 @@ final class Commands {
      * vielleicht doch lief.
      */
     static Privileged helper(Path socket) {
-        return request -> {
+        return (request, body) -> {
             if (!REQUEST.matcher(request).matches()) {
                 throw new IOException("Ungültige Anfrage an den Helfer.");
             }
             try (SocketChannel ch = SocketChannel.open(StandardProtocolFamily.UNIX)) {
                 ch.connect(UnixDomainSocketAddress.of(socket));
-                ch.write(ByteBuffer.wrap((request + "\n").getBytes(StandardCharsets.US_ASCII)));
+                ByteBuffer out = ByteBuffer.wrap((request + "\n").getBytes(StandardCharsets.US_ASCII));
+                while (out.hasRemaining()) {
+                    ch.write(out);
+                }
+                ByteBuffer payload = ByteBuffer.wrap(body);
+                while (payload.hasRemaining()) {
+                    ch.write(payload);
+                }
                 ch.shutdownOutput();
                 byte[] raw = readLimited(Channels.newInputStream(ch));
                 return parseHelperOutput(new String(raw, StandardCharsets.UTF_8));

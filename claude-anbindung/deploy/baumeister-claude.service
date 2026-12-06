@@ -1,0 +1,61 @@
+# Claude-Anbindung des Server-Dashboards – gehört nach /etc/systemd/system/baumeister-claude.service.
+# Einrichtung: claude-anbindung/einrichten.sh (nach dem Dashboard). Beschreibung: claude-anbindung/README.md.
+#
+# Lauscht nur auf 127.0.0.1:18090. Hält den API-Schlüssel (api.key, leer = aus) und das Monatsbudget
+# (/var/lib/baumeister-claude/verbrauch.properties). Zugang nur mit dem Zeichen, das auch das Dashboard hat.
+[Unit]
+Description=Claude-Anbindung des Server-Dashboards (nur localhost)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=baumeister-claude
+Group=baumeister-claude
+# Heap 96 MiB: Das SDK bringt OkHttp, Jackson und Kotlin mit; Antworten sind höchstens 16 000 Token.
+ExecStart=/opt/temurin-25-jre/bin/java -Xms32m -Xmx96m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 \
+    -XX:-UsePerfData -XX:+ExitOnOutOfMemoryError -XX:MaxMetaspaceSize=96m \
+    -jar /opt/baumeister-claude/baumeister-claude.jar --konfig /etc/baumeister-claude/claude.properties
+Environment=MALLOC_ARENA_MAX=2
+# Beide Dateien gibt es immer (einrichten.sh legt api.key leer an): LoadCredential scheitert sonst am Start.
+LoadCredential=api.key:/etc/baumeister-claude/api.key
+LoadCredential=zugang.token:/etc/baumeister-dashboard/claude.token
+StateDirectory=baumeister-claude
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+SuccessExitStatus=143
+TimeoutStopSec=15
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+SocketBindAllow=tcp:18090
+SocketBindDeny=any
+MemoryMax=256M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

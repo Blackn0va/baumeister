@@ -31,3 +31,8 @@ platten=/,/srv/minecraft
 
 sitzung.leerlauf.minuten=30
 sitzung.höchstens.stunden=12
+
+# Claude-Anbindung (claude-anbindung/) und eigene Rechner über das Relay – beide nur über localhost.
+claude.adresse=http://127.0.0.1:18090
+claude.zugang=credential:claude.token
+relay.lokal=http://127.0.0.1:18080

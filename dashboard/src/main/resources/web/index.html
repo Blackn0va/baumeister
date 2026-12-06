@@ -16,6 +16,7 @@
     <div class="marke"><img src="/favicon.svg" alt=""> <span>Server-Dashboard</span></div>
     <label for="passwort">Passwort</label>
     <input id="passwort" name="passwort" type="password" autocomplete="current-password" required maxlength="128">
+    <label class="schalter"><input id="merken" type="checkbox"> Dieses Gerät 90 Tage merken</label>
     <button type="submit" class="primär">Anmelden</button>
     <p id="anmeldefehler" class="fehler" role="alert"></p>
   </form>
@@ -27,8 +28,12 @@
     <nav class="reiter" role="tablist">
       <button role="tab" data-reiter="übersicht" class="aktiv">Übersicht</button>
       <button role="tab" data-reiter="minecraft">Minecraft</button>
+      <button role="tab" data-reiter="plugin">Plugin</button>
+      <button role="tab" data-reiter="mods">Mods</button>
+      <button role="tab" data-reiter="knoten">Knoten</button>
+      <button role="tab" data-reiter="ki">KI</button>
       <button role="tab" data-reiter="konsole">Konsole</button>
-      <button role="tab" data-reiter="server">Server</button>
+      <button role="tab" data-reiter="server">System</button>
       <button role="tab" data-reiter="konto">Konto</button>
     </nav>
     <div class="kopf-rechts">
@@ -218,6 +223,144 @@
       </article>
     </section>
 
+    <!-- ======================================================== Plugin -->
+    <section data-seite="plugin" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Baumeister-Plugin</h2>
+        <div class="zeile">
+          <button data-plugin="status">Status</button>
+          <button data-plugin="leistung">Leistung</button>
+          <button data-plugin="module">Module</button>
+          <button data-plugin="neuladen" class="warnung">Konfiguration neu laden</button>
+          <button data-plugin="stadtleben-an">Stadtleben an</button>
+          <button data-plugin="stadtleben-aus">Stadtleben aus</button>
+        </div>
+        <pre id="plugin-antwort" class="log kurz" hidden></pre>
+      </article>
+      <article class="karte breit">
+        <h2>Einstellungen <small class="neben">config.yml – geändert wird nur der Wert, Kommentare bleiben</small></h2>
+        <div class="zeile">
+          <input id="einstellung-filter" class="filter" placeholder="Suchen (Name oder Erklärung) …">
+          <select id="einstellung-bereich"></select>
+          <span id="einstellung-geändert" class="neben"></span>
+          <button id="einstellung-speichern" class="primär" disabled>Speichern und neu laden</button>
+        </div>
+        <div id="einstellungen" class="einstellungen"></div>
+      </article>
+    </section>
+
+    <!-- ======================================================== Mods -->
+    <section data-seite="mods" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Modpaket</h2>
+        <p class="neben" id="mods-kopf"></p>
+        <table class="tabelle">
+          <thead><tr><th>Mod</th><th>Quelle</th><th>Fassung</th></tr></thead>
+          <tbody id="modtabelle"></tbody>
+        </table>
+      </article>
+      <article class="karte">
+        <h2>Download für Spieler</h2>
+        <p class="neben" id="mods-download"></p>
+        <div class="zeile">
+          <button id="mods-an" class="ok">Download freigeben</button>
+          <button id="mods-aus" class="gefahr">Download sperren</button>
+        </div>
+        <p class="neben">An/aus wirkt nach dem nächsten Neustart des Minecraft-Servers.</p>
+      </article>
+      <article class="karte">
+        <h2>Link für einen Spieler</h2>
+        <form id="modlinkformular" class="stapel">
+          <input id="modlink-name" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
+          <button type="submit">Link erzeugen (24 h)</button>
+        </form>
+        <pre id="modlink" class="log kurz" hidden></pre>
+      </article>
+      <article class="karte breit">
+        <h2>Dateien im Modpaket-Ordner</h2>
+        <table class="tabelle">
+          <thead><tr><th>Datei</th><th>Größe</th><th>Stand</th></tr></thead>
+          <tbody id="moddateien"></tbody>
+        </table>
+      </article>
+    </section>
+
+    <!-- ======================================================== Knoten -->
+    <section data-seite="knoten" class="raster" hidden>
+      <article class="karte"><h2>Rechner am Relay</h2><div class="großwert" id="kn-rechner">–</div>
+        <p class="neben" id="kn-text"></p></article>
+      <article class="karte"><h2>Gesammelte KI-Leistung</h2><div class="großwert"><span id="kn-leistung">–</span><small> Token/s</small></div>
+        <p class="neben" id="kn-plätze"></p></article>
+      <article class="karte breit">
+        <h2>Verbunden</h2>
+        <table class="tabelle">
+          <thead><tr><th>Name</th><th>Art</th><th>Gerät</th><th>Plätze</th><th>Erledigt</th><th>Leistung</th><th>Seit</th></tr></thead>
+          <tbody id="kn-verbunden"></tbody>
+        </table>
+      </article>
+      <article class="karte">
+        <h2>Freigegebene Knoten</h2>
+        <ul id="kn-frei" class="dienstliste"></ul>
+      </article>
+      <article class="karte">
+        <h2>Anmeldungen (warten auf Freigabe)</h2>
+        <ul id="kn-anmeldungen" class="dienstliste"></ul>
+      </article>
+      <article class="karte breit">
+        <h2>Statistik</h2>
+        <table class="tabelle">
+          <thead><tr><th>Knoten</th><th>Fertig</th><th>Nachgebessert</th><th>Verworfen</th><th>Token</th><th>Token/s</th><th>Serie</th></tr></thead>
+          <tbody id="kn-statistik"></tbody>
+        </table>
+      </article>
+    </section>
+
+    <!-- ======================================================== KI -->
+    <section data-seite="ki" class="raster" hidden>
+      <article class="karte">
+        <h2>Claude API</h2>
+        <div class="großwert"><span id="ki-verbraucht">–</span><small id="ki-limit"></small></div>
+        <div class="balken"><div id="ki-balken"></div></div>
+        <p class="neben" id="ki-stand"></p>
+      </article>
+      <article class="karte">
+        <h2>API-Schlüssel</h2>
+        <form id="ki-schlüssel-formular" class="stapel" autocomplete="off">
+          <input id="ki-schlüssel" type="password" placeholder="sk-ant-…" autocomplete="off" maxlength="320">
+          <div class="zeile">
+            <button type="submit" class="primär">Hinterlegen</button>
+            <button type="button" id="ki-schlüssel-weg" class="gefahr">Entfernen</button>
+          </div>
+          <p class="neben">Wird nur auf dem Server gespeichert (0600 root) und nie wieder angezeigt.</p>
+        </form>
+      </article>
+      <article class="karte breit ki-karte">
+        <div class="zeile">
+          <h2>Fragen</h2>
+          <select id="ki-ziel">
+            <option value="claude">Claude API</option>
+            <option value="knoten">Eigene Rechner (Relay)</option>
+          </select>
+          <select id="ki-modell">
+            <option value="claude-opus-5-5">Claude Opus 5.5</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
+          </select>
+          <select id="ki-aufwand">
+            <option value="low">Aufwand niedrig</option>
+            <option value="medium" selected>Aufwand mittel</option>
+            <option value="high">Aufwand hoch</option>
+          </select>
+          <button id="ki-neu" class="leise">Neues Gespräch</button>
+        </div>
+        <div id="ki-verlauf" class="ki-verlauf"></div>
+        <form id="kiformular" class="konsole-eingabe">
+          <input id="ki-frage" autocomplete="off" placeholder="Frage …" maxlength="20000">
+          <button type="submit" class="primär">Senden</button>
+        </form>
+      </article>
+    </section>
+
     <!-- ======================================================== Konto -->
     <section data-seite="konto" class="raster" hidden>
       <article class="karte">
@@ -232,6 +375,45 @@
           <button type="submit" class="primär">Ändern</button>
           <p class="neben">Alle anderen Anmeldungen werden dabei beendet.</p>
         </form>
+      </article>
+      <article class="karte">
+        <h2>Gemerkte Geräte</h2>
+        <ul id="geräte" class="dienstliste"></ul>
+        <p class="neben">Ein gemerktes Gerät meldet sich 90 Tage ohne Passwort an. Passwort ändern beendet alle.</p>
+      </article>
+      <article class="karte breit">
+        <h2>MCP-Zugänge <small class="neben">für Claude Code und andere KI-Anwendungen</small></h2>
+        <form id="mcpformular" class="zeile">
+          <input id="mcp-name" placeholder="Name, z. B. Claude Code PC" maxlength="40" required>
+          <select id="mcp-umfang">
+            <option value="lesen">nur lesen</option>
+            <option value="verwalten">verwalten (Konsole, Nachricht)</option>
+          </select>
+          <button type="submit">Zugang anlegen</button>
+        </form>
+        <pre id="mcp-neu" class="log kurz" hidden></pre>
+        <ul id="mcp-liste" class="dienstliste"></ul>
+      </article>
+      <article class="karte breit">
+        <h2>Test-Center</h2>
+        <div class="zeile">
+          <button id="test-sicherheit" class="primär">Sicherheit prüfen</button>
+          <button id="test-datenbanken">Datenbanken prüfen</button>
+        </div>
+        <table class="tabelle">
+          <thead><tr><th>Prüfung</th><th>Ergebnis</th><th>Einzelheiten</th></tr></thead>
+          <tbody id="testtabelle"></tbody>
+        </table>
+      </article>
+      <article class="karte breit">
+        <h2>API-Tester <small class="neben">mit deiner Sitzung, CSRF-Zeichen wird automatisch gesetzt</small></h2>
+        <form id="apiformular" class="zeile">
+          <select id="api-methode"><option>GET</option><option>POST</option></select>
+          <input id="api-pfad" class="filter" value="status" placeholder="Pfad nach /api/">
+          <input id="api-felder" placeholder="feld=wert&amp;feld2=wert (nur POST)">
+          <button type="submit">Senden</button>
+        </form>
+        <pre id="api-antwort" class="log kurz"></pre>
       </article>
       <article class="karte">
         <h2>Sitzung</h2>

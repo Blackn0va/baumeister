@@ -1,0 +1,187 @@
+package com.blackn0va.baumeister.claude;
+
+import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.Reader;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.concurrent.Executors;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Claude-Anbindung: kleiner HTTP-Dienst NUR auf 127.0.0.1 für das Server-Dashboard.
+ *
+ * <pre>
+ *   GET  /v1/stand   → Schlüssel da?, Monat, Verbrauch, Limit, Modelle
+ *   POST /v1/frage   → {"modell","system","aufwand","verlauf":[{"rolle":"user|assistant","text"}]} → Antwort + Kosten
+ * </pre>
+ * Jede Anfrage braucht „Authorization: Bearer &lt;zugang&gt;“ (Vergleich in konstanter Zeit). Das Zeichen und der
+ * API-Schlüssel kommen per systemd LoadCredential, nie aus der Konfiguration selbst.
+ * Fail-closed: Adresse außerhalb von localhost oder fehlendes Zeichen = kein Start (Exit 78).
+ */
+public final class Main {
+
+    static final int EXIT_CONFIG = 78;
+    static final int MAX_BODY = 512 * 1024;
+    private static final Logger LOG = Logger.getLogger("claude");
+
+    private Main() {
+    }
+
+    public static void main(String[] args) {
+        System.setProperty("java.util.logging.SimpleFormatter.format", "%4$s %5$s%6$s%n");
+        if (args.length != 2 || !args[0].equals("--konfig")) {
+            System.err.println("Aufruf: --konfig <claude.properties>");
+            System.exit(64);
+        }
+        try {
+            Properties p = new Properties();
+            try (Reader r = Files.newBufferedReader(Path.of(args[1]), StandardCharsets.UTF_8)) {
+                p.load(r);
+            }
+            String creds = System.getenv("CREDENTIALS_DIRECTORY");
+            String address = p.getProperty("adresse", "127.0.0.1").strip();
+            if (!InetAddress.getByName(address).isLoopbackAddress()) {
+                throw new IllegalArgumentException("adresse muss localhost sein (" + address + ")");
+            }
+            int port = Integer.parseInt(p.getProperty("port", "18090").strip());
+            String token = secret(p.getProperty("zugang", "credential:zugang.token"), creds)
+                    .orElseThrow(() -> new IllegalArgumentException("Zugangszeichen fehlt"));
+            if (token.length() < 32) {
+                throw new IllegalArgumentException("Zugangszeichen zu kurz (mindestens 32 Zeichen)");
+            }
+            Optional<String> key = secret(p.getProperty("schlüssel", "credential:api.key"), creds);
+            Budget budget = new Budget(Path.of(p.getProperty("verbrauch",
+                    "/var/lib/baumeister-claude/verbrauch.properties").strip()), Clock.systemUTC(),
+                    Double.parseDouble(p.getProperty("budget.monat.eur", "90").strip()),
+                    Double.parseDouble(p.getProperty("kurs.usd.eur", "1.0").strip()));
+            Optional<AnthropicClient> client = key.map(k -> AnthropicOkHttpClient.builder().apiKey(k)
+                    .timeout(Duration.ofMinutes(10)).maxRetries(2).build());
+            ClaudeService service = new ClaudeService(client, budget);
+            start(address, port, token, service);
+            LOG.info("claude | lauscht | adresse=" + address + " port=" + port + " schlüssel=" + key.isPresent());
+        } catch (IOException | RuntimeException e) {
+            LOG.severe("claude | konfig_fehler | grund=" + e);
+            System.exit(EXIT_CONFIG);
+        }
+    }
+
+    static HttpServer start(String address, int port, String token, ClaudeService service) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(address, port), 16);
+        server.setExecutor(Executors.newFixedThreadPool(4));
+        byte[] expected = ("Bearer " + token).getBytes(StandardCharsets.UTF_8);
+        server.createContext("/", ex -> {
+            try (ex) {
+                String auth = ex.getRequestHeaders().getFirst("Authorization");
+                if (auth == null || !MessageDigest.isEqual(auth.getBytes(StandardCharsets.UTF_8), expected)) {
+                    send(ex, 401, Map.of("ok", false, "fehler", "Kein gültiges Zugangszeichen."));
+                    return;
+                }
+                String path = ex.getRequestURI().getPath();
+                if (path.equals("/v1/stand") && ex.getRequestMethod().equals("GET")) {
+                    Map<String, Object> m = new LinkedHashMap<>(service.status());
+                    m.put("ok", true);
+                    send(ex, 200, m);
+                } else if (path.equals("/v1/frage") && ex.getRequestMethod().equals("POST")) {
+                    ask(ex, service);
+                } else {
+                    send(ex, 404, Map.of("ok", false, "fehler", "Unbekannt."));
+                }
+            } catch (RuntimeException e) {
+                // Anfragegrenze: Fehler protokollieren, Verbindung zu (try-with-resources).
+                LOG.log(Level.WARNING, "claude | anfrage_fehler | grund=" + e, e);
+            }
+        });
+        server.start();
+        return server;
+    }
+
+    private static void ask(HttpExchange ex, ClaudeService service) throws IOException {
+        byte[] body;
+        try (InputStream in = ex.getRequestBody()) {
+            body = in.readNBytes(MAX_BODY + 1);
+        }
+        if (body.length > MAX_BODY) {
+            send(ex, 413, Map.of("ok", false, "fehler", "Anfrage zu groß."));
+            return;
+        }
+        try {
+            if (!(Json.parse(new String(body, StandardCharsets.UTF_8), 8) instanceof Json.Obj o)) {
+                throw new ClaudeService.Failure(400, "JSON-Objekt erwartet.");
+            }
+            List<ClaudeService.Turn> turns = new ArrayList<>();
+            if (o.get("verlauf") instanceof Json.Arr arr) {
+                for (Json.Value v : arr.items()) {
+                    if (v instanceof Json.Obj t && t.get("rolle") instanceof Json.Str r
+                            && t.get("text") instanceof Json.Str s) {
+                        turns.add(new ClaudeService.Turn(r.value(), s.value()));
+                    } else {
+                        throw new ClaudeService.Failure(400, "Verlauf: je Eintrag rolle und text.");
+                    }
+                }
+            }
+            Map<String, Object> r = new LinkedHashMap<>(service.ask(str(o, "modell"), str(o, "system"), turns,
+                    str(o, "aufwand")));
+            r.put("ok", true);
+            send(ex, 200, r);
+        } catch (Json.JsonException e) {
+            send(ex, 400, Map.of("ok", false, "fehler", "Ungültiges JSON: " + e.getMessage()));
+        } catch (ClaudeService.Failure f) {
+            send(ex, f.status, Map.of("ok", false, "fehler", f.getMessage()));
+        }
+    }
+
+    private static String str(Json.Obj o, String key) {
+        return o.get(key) instanceof Json.Str s ? s.value() : null;
+    }
+
+    static Optional<String> secret(String value, String credentialsDir) throws IOException {
+        if (value == null || value.isBlank()) {
+            return Optional.empty();
+        }
+        Path file;
+        if (value.startsWith("credential:")) {
+            if (credentialsDir == null) {
+                return Optional.empty();
+            }
+            file = Path.of(credentialsDir, value.substring(11));
+        } else if (value.startsWith("datei:")) {
+            file = Path.of(value.substring(6));
+        } else {
+            throw new IllegalArgumentException("Geheimnisse nur als credential:<name> oder datei:<pfad>");
+        }
+        if (!Files.exists(file)) {
+            return Optional.empty();
+        }
+        String s = Files.readString(file, StandardCharsets.UTF_8).strip();
+        return s.isEmpty() ? Optional.empty() : Optional.of(s);
+    }
+
+    private static void send(HttpExchange ex, int status, Map<String, ?> body) throws IOException {
+        byte[] b = Json.write(body).getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        ex.sendResponseHeaders(status, b.length);
+        try (OutputStream out = ex.getResponseBody()) {
+            out.write(b);
+        }
+    }
+}

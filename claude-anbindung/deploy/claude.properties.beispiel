@@ -1,0 +1,11 @@
+# Claude-Anbindung – Vorlage für /etc/baumeister-claude/claude.properties (einrichten.sh kopiert sie).
+# Nur localhost. Geheimnisse nie hier, nur als credential:<name>.
+adresse=127.0.0.1
+port=18090
+zugang=credential:zugang.token
+schlüssel=credential:api.key
+# Monatsbudget in Euro. Das Guthaben ist 100 €; 90 € lassen Luft für Rundung und Kurs.
+budget.monat.eur=90
+# 1 US-Dollar in Euro. 1.0 rechnet eher zu viel (sicher); mit dem echten Kurs genauer.
+kurs.usd.eur=1.0
+verbrauch=/var/lib/baumeister-claude/verbrauch.properties

@@ -221,6 +221,10 @@ public final class BaumeisterPlugin extends JavaPlugin {
             modDownloads = null;
         }
         mc.setExecutor((sender, cmd, label, args) -> {
+            if (args.length > 0 && args[0].equalsIgnoreCase("link")) {
+                sender.sendMessage(ModsInfo.adminLink(args, sender.hasPermission("baumeister.admin"), modDownloads));
+                return true;
+            }
             ModsInfo.show(sender, getDataFolder().toPath(), getConfig().getString("mods.link", ""), modDownloads);
             return true;
         });

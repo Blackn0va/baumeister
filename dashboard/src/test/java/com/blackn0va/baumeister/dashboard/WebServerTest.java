@@ -40,14 +40,14 @@ class WebServerTest {
         Files.writeString(access, Passwords.hash(PASSWORD.toCharArray(), Passwords.MIN_ITERATIONS) + "\n");
         DashboardConfig cfg = new DashboardConfig("127.0.0.1", 0, false, null, null, access, dir, 1, 1, "",
                 dir.resolve("helfer.sock"), dir.resolve("relay-status"), List.of("minecraft.service"), List.of(dir),
-                Duration.ofMinutes(30), Duration.ofHours(12));
+                Duration.ofMinutes(30), Duration.ofHours(12), "http://127.0.0.1:1", "", "http://127.0.0.1:1");
         helper = new ActionsTest.RecordingHelper();
         Commands.Local local = (argv, timeout) -> new Commands.Result(0, "Id=minecraft.service\nActiveState=active\n");
         Clock clock = Clock.systemUTC();
         Dashboard dash = new Dashboard(cfg, clock, local, helper, new Rcon("127.0.0.1", 1, "", Duration.ofSeconds(1)),
                 new HostStats(dir, dir, List.of(dir)));
         web = new WebServer(cfg, dash, new Sessions(clock, cfg.sessionIdle(), cfg.sessionMax(), 20),
-                new LoginThrottle(clock));
+                new LoginThrottle(clock), new TokenStore(dir.resolve("zeichen.properties"), clock));
         web.start();
         base = "http://127.0.0.1:" + web.port();
     }
@@ -189,6 +189,52 @@ class WebServerTest {
                 Files.readString(dir.resolve("zugang"))));
         assertEquals(200, post("/api/abmelden", a.cookie, a.csrf, null).statusCode());
         assertEquals(401, get("/api/status", a.cookie).statusCode());
+    }
+
+    private static String cookieOf(HttpResponse<String> r, String name) {
+        String c = r.headers().allValues("Set-Cookie").stream().filter(x -> x.startsWith(name + "=")).findFirst()
+                .orElseThrow();
+        assertTrue(c.contains("Secure") && c.contains("HttpOnly") && c.contains("SameSite=Strict"), c);
+        return c.substring(0, c.indexOf(';'));
+    }
+
+    @Test
+    void rememberedDeviceLogsInWithoutPasswordRotatesAndDetectsReuse() throws Exception {
+        HttpResponse<String> r = post("/api/anmelden", null, null, null, "passwort", PASSWORD, "merken", "ja");
+        assertEquals(200, r.statusCode());
+        String dev = cookieOf(r, WebServer.DEVICE_COOKIE);
+        HttpResponse<String> g = post("/api/gerät", dev, null, null);
+        assertEquals(200, g.statusCode(), g.body());
+        String session = cookieOf(g, WebServer.COOKIE);
+        assertEquals(200, get("/api/status", session).statusCode());
+        String dev2 = cookieOf(g, WebServer.DEVICE_COOKIE);
+        assertEquals(401, post("/api/gerät", dev, null, null).statusCode(), "altes Gerätezeichen wiederverwendet");
+        assertEquals(401, post("/api/gerät", dev2, null, null).statusCode(), "Diebstahl beendet das Gerät ganz");
+        assertEquals(401, post("/api/gerät", null, null, null).statusCode());
+        assertEquals(403, post("/api/gerät", dev2, null, "https://boese.example").statusCode());
+    }
+
+    @Test
+    void mcpNeedsATokenAndReadersGetNoConsole() throws Exception {
+        Login l = login();
+        HttpResponse<String> t = post("/api/konto/mcp-neu", l.cookie, l.csrf, null, "name", "Test", "umfang", "lesen");
+        assertEquals(200, t.statusCode(), t.body());
+        Matcher m = Pattern.compile("\"zeichen\":\"([^\"]+)\"").matcher(t.body());
+        assertTrue(m.find());
+        String rpc = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + "/mcp"))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(rpc));
+        assertEquals(401, http.send(b.build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(401, http.send(b.copy().header("Authorization", "Bearer " + "x".repeat(43)).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(401, http.send(b.copy().header("Cookie", l.cookie).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode(), "Sitzungscookie ist kein MCP-Zugang");
+        HttpResponse<String> ok = http.send(b.copy().header("Authorization", "Bearer " + m.group(1)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, ok.statusCode());
+        assertTrue(ok.body().contains("server_status") && !ok.body().contains("\"konsole\""), ok.body());
+        assertEquals(405, http.send(HttpRequest.newBuilder(URI.create(base + "/mcp")).GET().build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode());
     }
 
     @Test

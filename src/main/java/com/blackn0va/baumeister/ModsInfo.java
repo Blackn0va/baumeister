@@ -85,6 +85,30 @@ final class ModsInfo {
         return m.find() ? m.group(1) : bukkitVersion;
     }
 
+    /**
+     * /mods link &lt;name&gt; (2026-12-06, Wunsch „Mods im Dashboard sehen und freigeben“): Link für jemanden, der gerade
+     * nicht im Spiel ist. Das Server-Dashboard ruft das über RCON auf und zeigt dem Admin den Link zum Weitergeben.
+     * Nur mit baumeister.admin (die Konsole hat es): Ein Link öffnet fremde Mods, deren Lizenzen keine öffentliche
+     * Weitergabe erlauben. Die Kennung im Link-Speicher ist eine aus dem Namen abgeleitete UUID – kein Aufruf der
+     * veralteten Namenssuche, und ein zweiter Link für denselben Namen ersetzt den ersten (wie bei /mods im Spiel).
+     */
+    static String adminLink(String[] args, boolean admin, ModDownloads downloads) {
+        if (!admin) {
+            return "Links für andere darf nur ein Admin erzeugen.";
+        }
+        if (args.length != 2 || !args[1].matches("\\.?[A-Za-z0-9_]{1,16}")) {
+            return "Aufruf: /mods link <spielername>";
+        }
+        if (downloads == null) {
+            return "Der Download vom Server ist aus (mods.download.an) – kein Link möglich.";
+        }
+        String name = args[1];
+        java.util.UUID id = java.util.UUID.nameUUIDFromBytes(("mods-link:" + name.toLowerCase(java.util.Locale.ROOT))
+                .getBytes(StandardCharsets.UTF_8));
+        return downloads.link(id, name).map(l -> "Link für " + name + " (24 h gültig): " + l)
+                .orElse("Kein Link: Der Download läuft nicht oder das Modpaket fehlt.");
+    }
+
     static void show(CommandSender to, Path dataFolder, String link, ModDownloads downloads) {
         Texts.info(to, "Server: Minecraft " + minecraftVersion() + " – im Launcher genau diese Fassung mit "
                 + "Fabric starten. Für Sprache mit Vera: Simple Voice Chat; Fabric API gehört immer dazu.");

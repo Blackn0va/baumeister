@@ -65,7 +65,8 @@ public final class Main {
         Dashboard dash = new Dashboard(cfg, clock, Commands.processes(), Commands.helper(cfg.helperSocket()), rcon,
                 stats);
         Sessions sessions = new Sessions(clock, cfg.sessionIdle(), cfg.sessionMax(), 20);
-        WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock));
+        TokenStore tokens = new TokenStore(cfg.accessFile().resolveSibling("zeichen.properties"), clock);
+        WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock), tokens);
 
         ScheduledExecutorService tick = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "dashboard-takt");

@@ -42,12 +42,16 @@ record DashboardConfig(
         List<String> units,
         List<Path> disks,
         Duration sessionIdle,
-        Duration sessionMax) {
+        Duration sessionMax,
+        String claudeUrl,
+        String claudeToken,
+        String relayLocal) {
 
     static final Pattern UNIT = Pattern.compile("[a-z0-9][a-z0-9@._-]{0,80}\\.(service|timer|socket)");
     private static final List<String> KEYS = List.of("adresse", "port", "tls", "tls.schlüssel", "tls.passwort",
             "zugang", "minecraft.ordner", "minecraft.port", "rcon.port", "rcon.passwort", "helfer", "relay.status",
-            "dienste", "platten", "sitzung.leerlauf.minuten", "sitzung.höchstens.stunden");
+            "dienste", "platten", "sitzung.leerlauf.minuten", "sitzung.höchstens.stunden", "claude.adresse",
+            "claude.zugang", "relay.lokal");
 
     static DashboardConfig load(Path file) throws IOException {
         Properties p = new Properties();
@@ -108,7 +112,36 @@ record DashboardConfig(
                 Path.of(p.getProperty("relay.status", "/run/baumeister-relay/status").strip()),
                 List.copyOf(units), List.copyOf(disks),
                 Duration.ofMinutes(intIn(p, "sitzung.leerlauf.minuten", 30, 1, 240)),
-                Duration.ofHours(intIn(p, "sitzung.höchstens.stunden", 12, 1, 72)));
+                Duration.ofHours(intIn(p, "sitzung.höchstens.stunden", 12, 1, 72)),
+                loopbackUrl(p.getProperty("claude.adresse", "http://127.0.0.1:18090")),
+                optionalSecret(p.getProperty("claude.zugang", ""), credentialsDir),
+                loopbackUrl(p.getProperty("relay.lokal", "http://127.0.0.1:18080")));
+    }
+
+    /**
+     * Claude-Anbindung und Relay nur über localhost: Das Zugangszeichen soll nie über das Netz gehen, und eine
+     * Konfiguration, die auf einen fremden Rechner zeigt, wäre ein Weg, Fragen des Admins umzuleiten.
+     */
+    static String loopbackUrl(String url) {
+        java.net.URI u = java.net.URI.create(url.strip());
+        if (!"http".equals(u.getScheme()) || u.getHost() == null || !loopback(u.getHost()) || u.getPort() < 1
+                || (u.getPath() != null && !u.getPath().isEmpty())) {
+            throw new IllegalArgumentException("Nur http://127.0.0.1:<port> erlaubt: " + url);
+        }
+        return "http://" + u.getHost() + ":" + u.getPort();
+    }
+
+    /** Leer = Funktion aus (keine Claude-Anbindung); sonst wie {@link #secret}, fehlende Datei = aus. */
+    private static String optionalSecret(String value, String credentialsDir) throws IOException {
+        String v = value.strip();
+        if (v.isEmpty()) {
+            return "";
+        }
+        if (v.startsWith("credential:") && (credentialsDir == null
+                || !Files.exists(credentialPath(credentialsDir, v.substring(11))))) {
+            return "";
+        }
+        return secret(v, credentialsDir);
     }
 
     private static String required(Properties p, String key) {

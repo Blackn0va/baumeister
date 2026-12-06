@@ -56,6 +56,8 @@ final class Dashboard {
     private final Rcon rcon;
     private final HostStats stats;
     private final Planner planner;
+    private final PluginAdmin plugin;
+    private final KiLink ki;
 
     private final Cache<List<Map<String, String>>> services;
     private final Cache<Map<String, Object>> minecraft;
@@ -70,9 +72,43 @@ final class Dashboard {
         this.rcon = rcon;
         this.stats = stats;
         this.planner = new Planner(clock, this::announce, helper);
+        this.ki = new KiLink(cfg.claudeUrl(), cfg.claudeToken(), cfg.relayLocal());
+        this.plugin = new PluginAdmin(cfg.minecraftDir(), cfg.relayStatus(), helper, this::rconCommand);
         this.services = new Cache<>(clock, Duration.ofSeconds(3), this::readServices);
         this.minecraft = new Cache<>(clock, Duration.ofSeconds(5), this::readMinecraft);
         this.packages = new Cache<>(clock, Duration.ofMinutes(10), this::readPackages);
+    }
+
+    Commands.Privileged helper() {
+        return helper;
+    }
+
+    Map<String, Object> minecraftNow() {
+        return minecraft.get();
+    }
+
+    KiLink ki() {
+        return ki;
+    }
+
+    /** API-Schlüssel an den Helfer; leer = entfernen. Der Schlüssel steht nie im Log und kommt nie zurück. */
+    String setClaudeKey(String key, String by) throws UserError, IOException {
+        String k = key == null ? "" : key.strip();
+        if (!k.isEmpty() && !k.matches("sk-ant-[A-Za-z0-9_-]{20,300}")) {
+            throw new UserError(400, "Das sieht nicht wie ein Anthropic-API-Schlüssel aus (sk-ant-…).");
+        }
+        LOG.info("dashboard | claude_schlüssel | von=" + by + " aktion=" + (k.isEmpty() ? "entfernen" : "setzen"));
+        byte[] body = k.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        Commands.Result r = k.isEmpty() ? helper.call("claude schluessel-entfernen") // umlaut-ok: Helfer-Protokoll ASCII
+                : helper.call("claude schluessel " + body.length, body); // umlaut-ok: Helfer-Protokoll
+        if (!r.ok()) {
+            throw new UserError(502, "Helfer meldet Fehler: " + r.output().strip());
+        }
+        return k.isEmpty() ? "Schlüssel entfernt." : "Schlüssel hinterlegt, die Anbindung startet neu.";
+    }
+
+    PluginAdmin plugin() {
+        return plugin;
     }
 
     Planner planner() {
@@ -293,7 +329,7 @@ final class Dashboard {
         return b.toString().strip();
     }
 
-    private String rconCommand(String command) throws UserError {
+    String rconCommand(String command) throws UserError {
         if (!rcon.configured()) {
             throw new UserError(409, "RCON ist nicht eingerichtet – die Konsole braucht enable-rcon=true und das "
                     + "Passwort in der Dashboard-Konfiguration.");

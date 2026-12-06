@@ -148,6 +148,7 @@ Alle Befehle und Rechte: [Handbuch → Befehle](docs/handbuch.md#befehle).
 | [`host/`](host) | Baumeister-Host für den GPU-PC (C++20, Qt 6, llama.cpp) – [README](host/README.md) |
 | [`relay/`](relay) | Relay für die Verbindung Host ↔ Server über TLS mit gepinnten Zertifikaten – [Einrichtung](relay/deploy/README.md) |
 | [`dashboard/`](dashboard) | Server-Dashboard im Browser: Linux-Server und Minecraft-Server verwalten (nur Heimnetz) – [README](dashboard/README.md) |
+| [`claude-anbindung/`](claude-anbindung) | Claude API für das Dashboard, mit Monatsbudget, nur localhost – [README](claude-anbindung/README.md) |
 | [`client/`](client) | Fabric-Mod: der Baumeister baut mit deiner eigenen Spielfigur, auch ohne Server-Plugin – [README](client/README.md) |
 | [`probes/`](probes) | Messproben: kleine Programme, die eine Frage am echten Verhalten klären |
 | [`tools/`](tools) | Paket, Modpaket, Kanal-Testvektoren, Training eines eigenen Modells |
