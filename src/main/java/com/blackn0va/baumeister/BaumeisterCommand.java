@@ -602,7 +602,8 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
                             + "(nur mit stadtleben.weltänderung) · stadtleben feld bauen <name> an|aus – Baufeld, in "
                             + "dem Bewohner kleine Dinge bauen (nur mit stadtleben.bauen.an) · stadtleben feld rückgängig <name> – letzten "
                             + "Bau der Bewohner dort zurücknehmen" : ""));
-            out.add(bm + " knoten – wer mitrechnet · knoten anmelden <fingerabdruck> – deine Grafikkarte über die "
+            out.add(bm + " knoten – wer mitrechnet · knoten top – wer am meisten gerechnet hat · knoten anmelden "
+                    + "<fingerabdruck> – deine Grafikkarte über die "
                     + "Baumeister-App anbieten (bekommt nur Baupläne von Spielern ohne Admin-Recht)"
                     + (has.test(NodeAdmin.PERMISSION) ? " · knoten freigeben <spieler> [fingerabdruck] · knoten "
                             + "entziehen <name>" : ""));
@@ -1467,7 +1468,8 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
                     : args.length == 3 && args[1].equalsIgnoreCase("abenteuer") ? ADVENTURE_VERBS : List.of();
             case "bauteil" -> args.length == 3 ? DIRECTIONS : List.of();
             case "knoten" -> args.length == 2 ? (admin
-                    ? List.of("liste", "anmelden", "freigeben", "entziehen") : List.of("liste", "anmelden"))
+                    ? List.of("liste", "top", "anmelden", "freigeben", "entziehen") : List.of("liste", "top",
+                            "anmelden"))
                     : List.of();
             case "spawn" -> args.length == 2 ? players : List.of();
             case "bauenbei" -> args.length == 2 ? worlds : args.length == 6 ? DIRECTIONS : List.of();

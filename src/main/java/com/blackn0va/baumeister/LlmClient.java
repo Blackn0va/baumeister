@@ -30,7 +30,31 @@ import java.util.logging.Logger;
  */
 final class LlmClient {
 
-    record Reply(String content, long millis, int tokens, double tokensPerSecond) {
+    /**
+     * computedBy: Name der App, die gerechnet hat (Kopf X-Baumeister-App des Relays, Kanal v1 Abschnitt 6), sonst
+     * leer – direkt am llama-server, über den SSH-Tunnel oder bei einem ungültigen Wert. Seit 2026-12-06: Daran hängen
+     * Statistik, Dank und automatischer Entzug der Rechenknoten (NodeAdmin).
+     */
+    record Reply(String content, long millis, int tokens, double tokensPerSecond, String computedBy) {
+
+        Reply(String content, long millis, int tokens, double tokensPerSecond) {
+            this(content, millis, tokens, tokensPerSecond, "");
+        }
+
+        Reply withComputedBy(String app) {
+            return new Reply(content, millis, tokens, tokensPerSecond, app);
+        }
+    }
+
+    /** Kopf des Relays mit dem Namen der rechnenden App (relay LocalExchange.head). */
+    static final String APP_HEADER = "X-Baumeister-App";
+
+    /**
+     * Name aus dem Kopf, nur wenn er der Namensregel des Relays folgt (a–z, 0–9, „-“, 1–32) – der Wert landet in
+     * Chatzeilen und Dateinamen-ähnlichen Schlüsseln. Sonst leer. Rein, testbar.
+     */
+    static String appName(java.util.Optional<String> header) {
+        return header.map(String::strip).filter(v -> NodeAdmin.NAME.matcher(v).matches()).orElse("");
     }
 
     private static final Gson GSON = new Gson();
@@ -173,7 +197,7 @@ final class LlmClient {
                                 }
                                 Reply r = b.reply();
                                 return new Reply(r.content(), a.reply().millis() + r.millis(), r.tokens(),
-                                        r.tokensPerSecond());
+                                        r.tokensPerSecond(), r.computedBy());
                             });
                 });
     }
@@ -250,7 +274,8 @@ final class LlmClient {
                     if (response.statusCode() != 200) {
                         throw new LlmException("llm_http_" + response.statusCode());
                     }
-                    Reply reply = parse(response.body(), millis);
+                    Reply reply = parse(response.body(), millis)
+                            .withComputedBy(appName(response.headers().firstValue(APP_HEADER)));
                     return new Answer(reply, truncated(response.body(), reply.content()));
                 });
         if (retry >= retries) {

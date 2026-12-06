@@ -37,7 +37,7 @@ import org.bukkit.entity.Player;
  *
  * Threads: Hauptthread (Befehle); Dateizugriffe sind klein (≤ 64 KiB). Fehler: IOException → Meldung an den Absender.
  */
-final class NodeAdmin {
+final class NodeAdmin implements BuildService.NodeOutcomes {
 
     private static final Logger LOG = Logger.getLogger("Baumeister");
 
@@ -64,10 +64,11 @@ final class NodeAdmin {
      * fernverbindung.knoten.*: an = Baupläne dürfen an Knoten; datei = Knotendatei (leer = Verwaltung aus);
      * relay-konfig = relay.properties des Relays, nur gelesen, um eigene Apps (erlaubt.*) zu erkennen.
      */
-    record Config(boolean enabled, Path nodeFile, Path statusFile, Path requestFile, Path relayConfig) {
+    record Config(boolean enabled, Path nodeFile, Path statusFile, Path requestFile, Path relayConfig,
+            Path ledgerFile, int revokeAfter) {
 
         Config(boolean enabled, Path nodeFile, Path statusFile, Path requestFile) {
-            this(enabled, nodeFile, statusFile, requestFile, null);
+            this(enabled, nodeFile, statusFile, requestFile, null, null, DEFAULT_REVOKE_AFTER);
         }
 
         static Config from(FileConfiguration c, Path dataFolder) {
@@ -76,11 +77,21 @@ final class NodeAdmin {
             String relay = c.getString(SECTION + ".relay-konfig", "/etc/baumeister-relay/relay.properties").strip();
             return new Config(c.getBoolean(SECTION + ".an", true), file.isEmpty() ? null : Path.of(file),
                     status.isEmpty() ? null : Path.of(status), dataFolder.resolve("knoten-anmeldungen.properties"),
-                    relay.isEmpty() ? null : Path.of(relay));
+                    relay.isEmpty() ? null : Path.of(relay), dataFolder.resolve("knoten-statistik.properties"),
+                    Math.clamp(c.getInt(SECTION + ".entzug-nach-fehlschlägen", DEFAULT_REVOKE_AFTER), 0, 20));
         }
     }
 
+    /**
+     * Verworfene Pläne in Folge bis zum automatischen Entzug. 3: Eine einzelne verworfene Antwort passiert auch der
+     * eigenen Grafikkarte (dev01 bis 2026-12-06: „plan_verworfen“ vereinzelt), drei hintereinander deuten auf ein zu
+     * kleines Modell oder Unfug. Nicht gemessen, gewählt; 0 = nie.
+     */
+    static final int DEFAULT_REVOKE_AFTER = 3;
+
     private volatile Config config;
+    /** Statistik, beim ersten Zugriff aus ledgerFile geladen. Hauptthread. */
+    private NodeLedger ledger;
 
     NodeAdmin(Config config) {
         this.config = config;
@@ -236,6 +247,101 @@ final class NodeAdmin {
                 + "– als Knoten zählt er nicht. Knoten sind die PCs von Mitspielern.";
     }
 
+    private NodeLedger ledger() {
+        if (ledger == null) {
+            try {
+                ledger = NodeLedger.load(config.ledgerFile());
+            } catch (IOException e) {
+                LOG.warning("knoten | statistik_unlesbar | grund=" + e.getMessage() + " – beginne leer");
+                ledger = new NodeLedger();
+            }
+        }
+        return ledger;
+    }
+
+    private void saveLedger() {
+        Path f = config.ledgerFile();
+        if (f == null) {
+            return;
+        }
+        try {
+            ledger().save(f);
+        } catch (IOException e) {
+            LOG.warning("knoten | statistik_nicht_gespeichert | grund=" + e.getMessage());
+        }
+    }
+
+    /** Online-Spieler, dem der Knoten gehört (Name nach nameFor), sonst null. */
+    private static Player ownerOf(String node) {
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (nameFor(p.getName()).equals(node)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Eine Antwort ist ausgewertet (BuildService.handleReply). Nur Namen aus der Knotendatei zählen – eigene Apps
+     * rechnen ohnehin, und ihre Namen stehen dort nie (das Relay verwirft solche Einträge). Hauptthread.
+     */
+    @Override
+    public void answered(String app, NodeLedger.Outcome outcome, LlmClient.Reply reply, CommandSender requester) {
+        Config c = config;
+        if (c.nodeFile() == null) {
+            return;
+        }
+        Map<String, String> nodes;
+        try {
+            nodes = read(c.nodeFile());
+        } catch (IOException e) {
+            LOG.warning("knoten | datei_fehler | grund=" + e.getMessage());
+            return;
+        }
+        String pin = nodes.get(app);
+        if (pin == null) {
+            return;
+        }
+        NodeLedger.Stats after = ledger().record(app, outcome, reply.tokens(), reply.millis());
+        LOG.info("knoten | ergebnis | name=" + app + " ergebnis=" + outcome.name().toLowerCase(Locale.ROOT)
+                + " token=" + reply.tokens() + " ms=" + reply.millis() + " serie=" + after.streak());
+        Player owner = ownerOf(app);
+        if (outcome == NodeLedger.Outcome.ACCEPTED) {
+            if (owner != null) {
+                Texts.info(owner, "Deine Grafikkarte hat gerade einen Bauplan" + (owner.equals(requester) ? ""
+                        : " für " + requester.getName()) + " gerechnet (" + reply.tokens() + " Token, "
+                        + Math.round(reply.millis() / 1000.0) + " s). Danke!");
+            }
+            if (!requester.equals(owner)) {
+                Texts.info(requester, "Gerechnet hat der PC von „" + app + "“.");
+            }
+        }
+        if (NodeLedger.revoke(outcome, after, c.revokeAfter())) {
+            try {
+                nodes.remove(app);
+                write(c.nodeFile(), nodes);
+                // Pin in die Anmeldungen: Ein Admin lässt den PC mit /bm knoten freigeben <name> wieder zu.
+                Map<String, String> pending = read(c.requestFile());
+                pending.put(app, pin);
+                write(c.requestFile(), pending);
+            } catch (IOException e) {
+                LOG.warning("knoten | entzug_fehlgeschlagen | name=" + app + " grund=" + e.getMessage());
+                saveLedger();
+                return;
+            }
+            ledger().clearStreak(app);
+            LOG.warning("knoten | entzogen_automatisch | name=" + app + " serie=" + after.streak());
+            String text = "„" + app + "“ hat " + after.streak() + " unbrauchbare Pläne in Folge geliefert und rechnet "
+                    + "nicht mehr mit. Wieder zulassen: /bm knoten freigeben " + app;
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (p.hasPermission(PERMISSION) || p.equals(owner)) {
+                    Texts.info(p, text);
+                }
+            }
+        }
+        saveLedger();
+    }
+
     /** Freigeben: Name und Pin dürfen nicht schon (anders) vergeben sein. Rückgabe: Fehlertext oder null. */
     static String add(Map<String, String> nodes, String name, String pin) {
         if (!NAME.matcher(name).matches()) {
@@ -258,6 +364,7 @@ final class NodeAdmin {
         try {
             switch (verb) {
                 case "liste", "status" -> list(s);
+                case "top", "bestenliste" -> top(s);
                 case "anmelden" -> register(s, args);
                 case "freigeben" -> approve(s, args);
                 case "entziehen" -> revoke(s, args);
@@ -270,8 +377,8 @@ final class NodeAdmin {
     }
 
     private void help(CommandSender s) {
-        Texts.info(s, "/bm knoten – wer rechnet mit · /bm knoten anmelden <fingerabdruck> – eigene Grafikkarte "
-                + "anbieten" + (s.hasPermission(PERMISSION) ? " · /bm knoten freigeben <spieler|name> [fingerabdruck]"
+        Texts.info(s, "/bm knoten – wer rechnet mit · /bm knoten top – wer am meisten gerechnet hat · "
+                + "/bm knoten anmelden <fingerabdruck> – eigene Grafikkarte anbieten" + (s.hasPermission(PERMISSION) ? " · /bm knoten freigeben <spieler|name> [fingerabdruck]"
                 + " · /bm knoten entziehen <name>" : ""));
     }
 
@@ -297,6 +404,25 @@ final class NodeAdmin {
             Texts.info(s, "Freigegeben: " + (shown.isEmpty() ? "–" : String.join(", ", shown))
                     + " · Anmeldungen: " + (pending.isEmpty() ? "–" : String.join(", ", pending.keySet()))
                     + (c.enabled() ? "" : " · Baupläne an Knoten: aus (fernverbindung.knoten.an)"));
+        }
+    }
+
+    /** Zeile für einen Knoten: „lotte: 12 fertig, 3 nachgebessert, 1 verworfen, 9,8 Token/s“. Rein, testbar. */
+    static String statsLine(String name, NodeLedger.Stats st) {
+        return name + ": " + st.accepted() + " fertig, " + st.repaired() + " nachgebessert, " + st.rejected()
+                + " verworfen, " + String.format(Locale.GERMANY, "%.1f", st.tokensPerSecond()) + " Token/s";
+    }
+
+    private void top(CommandSender s) {
+        List<Map.Entry<String, NodeLedger.Stats>> best = ledger().top(10);
+        if (best.isEmpty()) {
+            Texts.info(s, "Noch hat kein Rechenknoten einen Bauplan gerechnet.");
+            return;
+        }
+        Texts.info(s, "Rechenknoten – wer am meisten gerechnet hat:");
+        int rank = 1;
+        for (Map.Entry<String, NodeLedger.Stats> e : best) {
+            Texts.info(s, rank++ + ". " + statsLine(e.getKey(), e.getValue()));
         }
     }
 

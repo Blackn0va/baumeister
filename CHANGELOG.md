@@ -14,6 +14,10 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   „Inhalte“. Die App im Knotenmodus leitet nur Rechenaufträge weiter, ein fremder Server kann nicht mithören. Neu in
   der Konfiguration: `fernverbindung.knoten` (Plugin), `knoten.*` und `knoten.datei` (Relay), Recht
   `baumeister.knoten`.
+- **Rechenknoten-Statistik:** `/bm knoten top` zeigt, welcher Mitspieler-PC wie viele Baupläne gerechnet hat
+  (fertig, nachgebessert, verworfen, Token/s). Der Besitzer bekommt im Spiel einen Dank, der Auftraggeber erfährt den
+  PC. Nach `fernverbindung.knoten.entzug-nach-fehlschlägen` (3) unbrauchbaren Plänen in Folge wird ein Knoten
+  automatisch entzogen. Den eigenen PC lehnt `/bm knoten freigeben` mit klarer Meldung ab, statt still zu scheitern.
 - **Bewohner bauen in Baufeldern:** Mit `stadtleben.bauen.an: true` (zusätzlich `stadtleben.weltänderung: true`)
   bauen Bewohner in Feldern, die ein Admin mit `/bm stadtleben feld bauen <name> an` freigibt, nach und nach Zaun,
   Laterne, Gartenbeet, Marktstand, Brunnen oder Hütte – sichtbar Block für Block über die Bau-Pipeline des

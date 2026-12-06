@@ -443,6 +443,22 @@ class TownLifeTest {
         }
     }
 
+    /**
+     * Keine Bewohner ab Werk (Nutzer 2026-12-06: „im standard keine dorfbewohner vom plugin, das muss default aus
+     * sein“): Vorlage, fehlender Schlüssel und leere Konfig ergeben aus. Wer die Vorgabe umdreht, lässt auf jedem neuen
+     * Server Bots herumlaufen, die niemand eingeschaltet hat.
+     */
+    @Test
+    void residentsAreOffByDefault() {
+        org.bukkit.configuration.file.YamlConfiguration bundled = org.bukkit.configuration.file.YamlConfiguration
+                .loadConfiguration(new java.io.File("src/main/resources/config.yml"));
+        assertTrue(bundled.isBoolean(TownSettings.KEY_ENABLED));
+        assertFalse(bundled.getBoolean(TownSettings.KEY_ENABLED), "Vorlage");
+        assertFalse(TownSettings.from(bundled).enabled(), "aus der Vorlage gelesen");
+        assertFalse(TownSettings.from(new YamlConfiguration()).enabled(), "Schlüssel fehlt");
+        assertFalse(TownSettings.DEFAULT_ENABLED);
+    }
+
     /** ohne-ki steht in der Vorlage (Vorgabe false), und ConfigCheck meldet einen kaputten Wert. */
     @Test
     void withoutKiKeyIsInTheTemplateAndChecked() {

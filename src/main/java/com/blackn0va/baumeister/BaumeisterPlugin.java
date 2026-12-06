@@ -332,6 +332,8 @@ public final class BaumeisterPlugin extends JavaPlugin {
         } else {
             nodes.reconfigure(nodeConfig);
         }
+        // Jeder Neuaufbau des BuildService (Neuladen) braucht den Rückweg zur Knoten-Statistik.
+        service.nodeOutcomes(nodes);
         if (!templatesPreloaded) {
             templatesPreloaded = true;
             templates.preload(this);

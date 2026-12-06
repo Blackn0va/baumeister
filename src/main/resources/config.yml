@@ -398,6 +398,9 @@ fernverbindung:
     # relay.properties des Relays, nur gelesen: Ein PC, der dort schon als eigene App (erlaubt.*) steht, wird nicht
     # als Knoten freigegeben (das Relay würde ihn ohnehin verwerfen). Leer = keine Prüfung.
     relay-konfig: /etc/baumeister-relay/relay.properties
+    # So viele unbrauchbare Pläne (verworfen) in Folge, dann wird ein Knoten automatisch entzogen; sein Fingerabdruck
+    # steht danach wieder unter den Anmeldungen (0–20, 0 = nie). Statistik: plugins/Baumeister/knoten-statistik.properties.
+    entzug-nach-fehlschlägen: 3
 mods:
   # /mods im Spiel: Download-Link für das Modpaket (z. B. ein geteilter Ordner). Leer = „gibt dir der Admin“. Das Paket
   # baut tools/modpaket/Modpaket-Erstellen.ps1 auf dem Spiele-PC; es enthält fremde Mods – nicht öffentlich teilen.

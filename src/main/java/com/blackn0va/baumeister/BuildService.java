@@ -931,6 +931,26 @@ final class BuildService {
         nodesAllowed = allowed;
     }
 
+    /** Wer erfährt, wie eine Antwort ausging (NodeAdmin: Statistik, Dank, Entzug). Hauptthread. */
+    interface NodeOutcomes {
+        void answered(String app, NodeLedger.Outcome outcome, LlmClient.Reply reply,
+                org.bukkit.command.CommandSender requester);
+    }
+
+    private volatile NodeOutcomes nodeOutcomes;
+
+    void nodeOutcomes(NodeOutcomes o) {
+        nodeOutcomes = o;
+    }
+
+    /** Ergebnis einer Antwort melden – nur mit Rechnernamen (über das Relay), sonst gibt es nichts zuzuordnen. */
+    private void reportOutcome(LlmClient.Reply reply, NodeLedger.Outcome outcome, Request r) {
+        NodeOutcomes o = nodeOutcomes;
+        if (o != null && reply != null && !reply.computedBy().isEmpty()) {
+            o.answered(reply.computedBy(), outcome, reply, r.sender());
+        }
+    }
+
     /** Darf dieser Auftrag an einen Rechenknoten? Hauptthread (liest Rechte des Spielers). */
     private boolean openToNodes(Request r) {
         org.bukkit.command.CommandSender s = r.sender();
@@ -990,8 +1010,9 @@ final class BuildService {
             Texts.say(npc.name(), npcLoc, r.sender(), LlmClient.describe(err));
             return;
         }
-        LOG.info(() -> String.format("llm | antwort | besitzer=%s versuch=%d dauer_ms=%d tokens=%d tps=%.1f",
-                r.ownerName(), attempt, reply.millis(), reply.tokens(), reply.tokensPerSecond()));
+        LOG.info(() -> String.format("llm | antwort | besitzer=%s versuch=%d dauer_ms=%d tokens=%d tps=%.1f rechner=%s",
+                r.ownerName(), attempt, reply.millis(), reply.tokens(), reply.tokensPerSecond(),
+                reply.computedBy().isEmpty() ? "-" : reply.computedBy()));
         RequestHints.Hints hints = RequestHints.parse(prompt, moduleNames());
         PlotLayout.Frame pf = plotFrame(r);
         int footprint = plotFootprint(pf);
@@ -1006,6 +1027,7 @@ final class BuildService {
                 pf == null ? 0 : pf.depth()))
                 .judge(reply.content(), attempt);
         if (verdict instanceof PlanReview.Repair rep) {
+            reportOutcome(reply, NodeLedger.Outcome.REPAIRED, r);
             LOG.info(() -> "llm | reparatur | grund=" + rep.reason());
             Texts.say(npc.name(), npcLoc, r.sender(), rep.playerText());
             List<JsonObject> next = com.blackn0va.baumeister.plan.PlanPrompt.repairConversation(messages, prompt,
@@ -1014,6 +1036,7 @@ final class BuildService {
             return;
         }
         if (verdict instanceof PlanReview.GiveUp g) {
+            reportOutcome(reply, NodeLedger.Outcome.REJECTED, r);
             // siteCheck: Überbau und fehlender Anschluss hängen am Bauplatz, nicht am Entwurf – dort hilft kein
             // Ersatz-Hochhaus, das ja ebenso über das Nachbarhaus fiele oder frei stünde.
             if (hints.highRise() && !g.siteCheck() && fallBack(r, prompt, hints, new PlanException(g.reason()))) {
@@ -1030,6 +1053,7 @@ final class BuildService {
             return;
         }
         PlanReview.Accept ok = (PlanReview.Accept) verdict;
+        reportOutcome(reply, NodeLedger.Outcome.ACCEPTED, r);
         BuildPlan plan = ok.plan();
         CompiledBuild build = ok.build();
         thinking = false;

@@ -171,4 +171,79 @@ class NodeAdminTest {
                 "nur erlaubt.* zählt");
         assertEquals(Optional.empty(), NodeAdmin.ownAppFor("erlaubt.=" + PIN + "\n", PIN), "ohne Namen nichts");
     }
+
+    @Test
+    void ledgerCountsAndOnlyConsecutiveRejectionsRevoke() {
+        NodeLedger l = new NodeLedger();
+        NodeLedger.Stats s = l.record("lotte", NodeLedger.Outcome.REJECTED, 900, 30_000);
+        assertFalse(NodeLedger.revoke(NodeLedger.Outcome.REJECTED, s, 3));
+        s = l.record("lotte", NodeLedger.Outcome.REPAIRED, 800, 20_000);
+        assertEquals(1, s.streak(), "Nachbessern ist kein Makel, unterbricht die Serie aber auch nicht");
+        s = l.record("lotte", NodeLedger.Outcome.REJECTED, 700, 10_000);
+        assertFalse(NodeLedger.revoke(NodeLedger.Outcome.REJECTED, s, 3));
+        s = l.record("lotte", NodeLedger.Outcome.REJECTED, 600, 10_000);
+        assertEquals(3, s.streak());
+        assertTrue(NodeLedger.revoke(NodeLedger.Outcome.REJECTED, s, 3), "drittes Verwerfen in Folge");
+        assertFalse(NodeLedger.revoke(NodeLedger.Outcome.REJECTED, s, 0), "0 = nie entziehen");
+        s = l.record("lotte", NodeLedger.Outcome.ACCEPTED, 1000, 10_000);
+        assertEquals(0, s.streak(), "ein fertiger Plan setzt die Serie zurück");
+        assertEquals(1, s.accepted());
+        assertEquals(1, s.repaired());
+        assertEquals(3, s.rejected());
+        assertEquals(4000, s.tokens());
+        assertEquals(50.0, s.tokensPerSecond(), 1e-9);
+        assertEquals("lotte: 1 fertig, 1 nachgebessert, 3 verworfen, 50,0 Token/s", NodeAdmin.statsLine("lotte", s));
+    }
+
+    @Test
+    void ledgerFileRoundTripTopAndBrokenLines(@TempDir Path dir) throws IOException {
+        NodeLedger l = new NodeLedger();
+        l.record("max", NodeLedger.Outcome.ACCEPTED, 100, 1000);
+        l.record("lotte", NodeLedger.Outcome.ACCEPTED, 500, 1000);
+        l.record("lotte", NodeLedger.Outcome.ACCEPTED, 500, 1000);
+        l.record("emil", NodeLedger.Outcome.REJECTED, 10, 1000);
+        Path f = dir.resolve("knoten-statistik.properties");
+        l.save(f);
+        assertFalse(Files.exists(dir.resolve("knoten-statistik.properties.neu")));
+        NodeLedger back = NodeLedger.load(f);
+        assertEquals(l.render(), back.render());
+        assertEquals(List.of("lotte", "max", "emil"), back.top(10).stream().map(Map.Entry::getKey).toList());
+        assertEquals(1, back.top(1).size());
+        // Kaputte Zeilen kosten nur sich selbst; Namen außerhalb der Relay-Regel kommen nie hinein.
+        NodeLedger broken = NodeLedger.parse("max=1,2,3\nGroß=1,0,0,0,0,0\nemil=x,0,0,0,0,0\nlotte=2,0,0,5,6,0\n");
+        assertEquals(List.of("lotte"), broken.top(10).stream().map(Map.Entry::getKey).toList());
+        assertTrue(NodeLedger.load(dir.resolve("fehlt")).top(10).isEmpty());
+    }
+
+    @Test
+    void computingAppIsReadFromTheRelayHeader() throws Exception {
+        assertEquals("lotte", LlmClient.appName(Optional.of(" lotte ")));
+        assertEquals("", LlmClient.appName(Optional.of("Lotte Böse")), "nur Namen nach der Relay-Regel");
+        assertEquals("", LlmClient.appName(Optional.of("a".repeat(33))));
+        assertEquals("", LlmClient.appName(Optional.empty()));
+        AtomicReference<String> app = new AtomicReference<>("lotte");
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/v1/chat/completions", ex -> {
+            byte[] b = "{\"choices\":[{\"message\":{\"content\":\"{}\"},\"finish_reason\":\"stop\"}]}"
+                    .getBytes(StandardCharsets.UTF_8);
+            if (app.get() != null) {
+                ex.getResponseHeaders().add("X-Baumeister-App", app.get());
+            }
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.start();
+        try {
+            URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/chat/completions");
+            LlmClient c = new LlmClient(settings(url), new JsonObject(), new long[0]);
+            assertEquals("lotte", c.complete(List.of(LlmClient.message("user", "Haus")), true)
+                    .get(10, TimeUnit.SECONDS).computedBy());
+            app.set(null);
+            assertEquals("", c.complete(List.of(LlmClient.message("user", "Haus")))
+                    .get(10, TimeUnit.SECONDS).computedBy(), "direkt am llama-server: kein Name");
+        } finally {
+            server.stop(0);
+        }
+    }
 }

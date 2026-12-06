@@ -61,6 +61,13 @@ gemessenen Leistung. Zwei Spieler, zwei Baupläne, zwei Knoten – beide laufen 
 2. „Befehl kopieren“ in der App, im Spiel einfügen: `/bm knoten anmelden sha256:…`.
 3. Ein Admin (Recht `baumeister.knoten`): `/bm knoten freigeben <spieler>`. Das Plugin schreibt die Knotendatei,
    das Relay nimmt den PC binnen 2 s an. `/bm knoten` zeigt, wer mitrechnet, `/bm knoten entziehen <name>` trennt.
+   Den eigenen PC (schon `erlaubt.*` im Relay) lehnt das Plugin ab – er rechnet ohnehin alles mit.
+
+Wer gerechnet hat, steht im Kopf `X-Baumeister-App` jeder Antwort. Daraus führt das Plugin eine Statistik je Knoten
+(`plugins/Baumeister/knoten-statistik.properties`, `/bm knoten top`): fertige, nachgebesserte und verworfene Pläne,
+Token/s. Der Besitzer bekommt im Spiel einen Dank, wenn seine Grafikkarte einen Bauplan gerechnet hat, der Auftraggeber
+erfährt, auf welchem PC. Liefert ein Knoten `fernverbindung.knoten.entzug-nach-fehlschlägen` (Vorgabe 3) unbrauchbare
+Pläne in Folge, wird er automatisch entzogen; sein Fingerabdruck steht danach wieder unter den Anmeldungen.
 
 Einrichtung einmalig: in `relay.properties` `knoten.datei=/var/lib/baumeister-knoten/knoten.properties`, im Plugin
 `fernverbindung.knoten.datei` auf denselben Pfad. Der Ordner gehört dem Minecraft-Benutzer, das Relay liest nur
