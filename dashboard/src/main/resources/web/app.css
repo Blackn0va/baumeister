@@ -183,3 +183,12 @@ dialog h2 { color: var(--text); font-size: 1.05rem; }
 .ki-wer { color: var(--leise); font-size: 0.75rem; margin-bottom: 0.2rem; }
 .ki-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .einstellung { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- Bereiche und Unterleiste (2026-12-06) */
+.gruppen button { font-weight: 600; }
+.kopf-rechts button.aktiv { color: var(--text); background: var(--panel2); border-color: var(--linie); }
+.unterreiter { display: flex; gap: 0.25rem; flex-wrap: wrap; padding: 0.45rem 1.2rem; background: var(--panel);
+               border-bottom: 1px solid var(--linie); }
+.unterreiter button { background: transparent; border-color: transparent; color: var(--leise); font-size: 0.9rem;
+                      padding: 0.3rem 0.75rem; }
+.unterreiter button.aktiv { color: var(--text); border-color: var(--akzent); background: #2a2140; }

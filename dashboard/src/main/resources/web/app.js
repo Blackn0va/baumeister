@@ -152,15 +152,39 @@ $('abmelden').addEventListener('click', async () => {
 
 // ---------------------------------------------------------------- Reiter
 
-for (const b of document.querySelectorAll('.reiter button')) {
-  b.addEventListener('click', () => wechsle(b.dataset.reiter));
+// Drei Bereiche (Wunsch 2026-12-06: „das eine ist System, das andere Minecraft, dann MCP“), je mit eigenen Seiten.
+// Die Seiten behalten ihre alten Namen, damit Lesezeichen wie #konsole weiter funktionieren.
+const BEREICHE = {
+  system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['test', 'Sicherheit']],
+  minecraft: [['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['mods', 'Mods'],
+    ['knoten', 'Knoten']],
+  mcp: [['mcp', 'MCP-Zugänge'], ['ki', 'KI'], ['api', 'API-Tester']],
+  konto: [['konto', 'Konto']],
+};
+const zuletzt = { system: 'übersicht', minecraft: 'minecraft', mcp: 'mcp', konto: 'konto' };
+
+function bereichVon(seite) {
+  return Object.keys(BEREICHE).find((g) => BEREICHE[g].some(([s]) => s === seite)) || 'system';
 }
+
+for (const b of document.querySelectorAll('[data-gruppe]')) {
+  b.addEventListener('click', () => wechsle(zuletzt[b.dataset.gruppe]));
+}
+$('konto-knopf').addEventListener('click', () => wechsle('konto'));
 
 function wechsle(name) {
   if (!document.querySelector('[data-seite="' + CSS.escape(name) + '"]')) name = 'übersicht';
   zustand.reiter = name;
   history.replaceState(null, '', '#' + encodeURIComponent(name));
-  for (const b of document.querySelectorAll('.reiter button')) b.classList.toggle('aktiv', b.dataset.reiter === name);
+  const gruppe = bereichVon(name);
+  zuletzt[gruppe] = name;
+  for (const b of document.querySelectorAll('[data-gruppe]')) b.classList.toggle('aktiv', b.dataset.gruppe === gruppe);
+  $('konto-knopf').classList.toggle('aktiv', gruppe === 'konto');
+  const unter = $('unterreiter');
+  unter.replaceChildren(...BEREICHE[gruppe].map(([seite, text]) => el('button', {
+    role: 'tab', class: seite === name ? 'aktiv' : '', text, onclick: () => wechsle(seite),
+  })));
+  unter.hidden = BEREICHE[gruppe].length < 2;
   for (const s of document.querySelectorAll('[data-seite]')) s.hidden = s.dataset.seite !== name;
   if (name === 'konsole') { starteLog(); $('befehl').focus(); } else { stoppeLog(); }
   if (name === 'minecraft') ladeSicherungen();
@@ -169,7 +193,7 @@ function wechsle(name) {
   if (name === 'mods') ladeMods();
   if (name === 'knoten') ladeKnoten();
   if (name === 'ki') ladeKi();
-  if (name === 'konto') ladeKonto();
+  if (name === 'konto' || name === 'mcp') ladeKonto();
 }
 
 // ---------------------------------------------------------------- Takt

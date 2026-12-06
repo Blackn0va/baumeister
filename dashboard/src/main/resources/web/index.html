@@ -25,22 +25,19 @@
 <div id="app" hidden>
   <header class="kopf">
     <div class="marke"><img src="/favicon.svg" alt=""> <span id="titel">Server-Dashboard</span></div>
-    <nav class="reiter" role="tablist">
-      <button role="tab" data-reiter="übersicht" class="aktiv">Übersicht</button>
-      <button role="tab" data-reiter="minecraft">Minecraft</button>
-      <button role="tab" data-reiter="plugin">Plugin</button>
-      <button role="tab" data-reiter="mods">Mods</button>
-      <button role="tab" data-reiter="knoten">Knoten</button>
-      <button role="tab" data-reiter="ki">KI</button>
-      <button role="tab" data-reiter="konsole">Konsole</button>
-      <button role="tab" data-reiter="server">System</button>
-      <button role="tab" data-reiter="konto">Konto</button>
+    <nav class="reiter gruppen" role="tablist" aria-label="Bereiche">
+      <button role="tab" data-gruppe="system" class="aktiv">System</button>
+      <button role="tab" data-gruppe="minecraft">Minecraft</button>
+      <button role="tab" data-gruppe="mcp">MCP &amp; KI</button>
     </nav>
     <div class="kopf-rechts">
       <span id="verbindung" class="punkt" title="Verbindung zum Dashboard"></span>
+      <button id="konto-knopf" class="leise" data-reiter="konto">Konto</button>
       <button id="abmelden" class="leise">Abmelden</button>
     </div>
   </header>
+
+  <nav id="unterreiter" class="unterreiter" role="tablist" aria-label="Seiten"></nav>
 
   <div id="planleiste" class="planleiste" hidden>
     <span id="plantext"></span>
@@ -62,12 +59,6 @@
         <div class="großwert"><span id="ram">–</span><small> %</small></div>
         <svg id="ram-kurve" class="kurve" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
         <p class="neben" id="ram-text">–</p>
-      </article>
-      <article class="karte">
-        <h2>Minecraft</h2>
-        <div class="großwert"><span id="mc-spieler">–</span><small id="mc-max"></small></div>
-        <p class="neben"><span id="mc-status" class="marke-status">–</span> <span id="mc-tps"></span></p>
-        <ul id="mc-namen" class="namen"></ul>
       </article>
       <article class="karte">
         <h2>Rechner</h2>
@@ -94,6 +85,12 @@
 
     <!-- ======================================================== Minecraft -->
     <section data-seite="minecraft" class="raster" hidden>
+      <article class="karte">
+        <h2>Minecraft</h2>
+        <div class="großwert"><span id="mc-spieler">–</span><small id="mc-max"></small></div>
+        <p class="neben"><span id="mc-status" class="marke-status">–</span> <span id="mc-tps"></span></p>
+        <ul id="mc-namen" class="namen"></ul>
+      </article>
       <article class="karte breit">
         <h2>Server steuern</h2>
         <p class="neben">Stopp und Neustart werden im Spiel angesagt (über RCON), bevor sie ausgeführt werden.</p>
@@ -361,6 +358,56 @@
       </article>
     </section>
 
+    <!-- ======================================================== MCP-Zugänge -->
+    <section data-seite="mcp" class="raster" hidden>
+      <article class="karte breit">
+        <h2>MCP-Zugänge <small class="neben">für Claude Code und andere KI-Anwendungen</small></h2>
+        <form id="mcpformular" class="zeile">
+          <input id="mcp-name" placeholder="Name, z. B. Claude Code PC" maxlength="40" required>
+          <select id="mcp-umfang">
+            <option value="lesen">nur lesen</option>
+            <option value="verwalten">verwalten (Konsole, Nachricht)</option>
+          </select>
+          <button type="submit">Zugang anlegen</button>
+        </form>
+        <pre id="mcp-neu" class="log kurz" hidden></pre>
+        <ul id="mcp-liste" class="dienstliste"></ul>
+      </article>
+      <article class="karte breit">
+        <h2>So verbindest du Claude Code</h2>
+        <p class="neben">Zugang anlegen, dann den angezeigten Befehl <code>claude mcp add …</code> auf dem PC ausführen. Umfang „nur lesen“ gibt Status, Knoten und Log; „verwalten“ zusätzlich Konsole und Nachricht. Neustarts, Pakete und Einstellungen gibt es über MCP bewusst nicht. Das Zertifikat ist selbst signiert: <a href="/zertifikat.pem">zertifikat.pem</a> laden und <code>NODE_EXTRA_CA_CERTS</code> darauf setzen.</p>
+      </article>
+    </section>
+
+    <!-- ======================================================== API-Tester -->
+    <section data-seite="api" class="raster" hidden>
+      <article class="karte breit">
+        <h2>API-Tester <small class="neben">mit deiner Sitzung, CSRF-Zeichen wird automatisch gesetzt</small></h2>
+        <form id="apiformular" class="zeile">
+          <select id="api-methode"><option>GET</option><option>POST</option></select>
+          <input id="api-pfad" class="filter" value="status" placeholder="Pfad nach /api/">
+          <input id="api-felder" placeholder="feld=wert&amp;feld2=wert (nur POST)">
+          <button type="submit">Senden</button>
+        </form>
+        <pre id="api-antwort" class="log kurz"></pre>
+      </article>
+    </section>
+
+    <!-- ======================================================== Sicherheit -->
+    <section data-seite="test" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Test-Center</h2>
+        <div class="zeile">
+          <button id="test-sicherheit" class="primär">Sicherheit prüfen</button>
+          <button id="test-datenbanken">Datenbanken prüfen</button>
+        </div>
+        <table class="tabelle">
+          <thead><tr><th>Prüfung</th><th>Ergebnis</th><th>Einzelheiten</th></tr></thead>
+          <tbody id="testtabelle"></tbody>
+        </table>
+      </article>
+    </section>
+
     <!-- ======================================================== Konto -->
     <section data-seite="konto" class="raster" hidden>
       <article class="karte">
@@ -380,40 +427,6 @@
         <h2>Gemerkte Geräte</h2>
         <ul id="geräte" class="dienstliste"></ul>
         <p class="neben">Ein gemerktes Gerät meldet sich 90 Tage ohne Passwort an. Passwort ändern beendet alle.</p>
-      </article>
-      <article class="karte breit">
-        <h2>MCP-Zugänge <small class="neben">für Claude Code und andere KI-Anwendungen</small></h2>
-        <form id="mcpformular" class="zeile">
-          <input id="mcp-name" placeholder="Name, z. B. Claude Code PC" maxlength="40" required>
-          <select id="mcp-umfang">
-            <option value="lesen">nur lesen</option>
-            <option value="verwalten">verwalten (Konsole, Nachricht)</option>
-          </select>
-          <button type="submit">Zugang anlegen</button>
-        </form>
-        <pre id="mcp-neu" class="log kurz" hidden></pre>
-        <ul id="mcp-liste" class="dienstliste"></ul>
-      </article>
-      <article class="karte breit">
-        <h2>Test-Center</h2>
-        <div class="zeile">
-          <button id="test-sicherheit" class="primär">Sicherheit prüfen</button>
-          <button id="test-datenbanken">Datenbanken prüfen</button>
-        </div>
-        <table class="tabelle">
-          <thead><tr><th>Prüfung</th><th>Ergebnis</th><th>Einzelheiten</th></tr></thead>
-          <tbody id="testtabelle"></tbody>
-        </table>
-      </article>
-      <article class="karte breit">
-        <h2>API-Tester <small class="neben">mit deiner Sitzung, CSRF-Zeichen wird automatisch gesetzt</small></h2>
-        <form id="apiformular" class="zeile">
-          <select id="api-methode"><option>GET</option><option>POST</option></select>
-          <input id="api-pfad" class="filter" value="status" placeholder="Pfad nach /api/">
-          <input id="api-felder" placeholder="feld=wert&amp;feld2=wert (nur POST)">
-          <button type="submit">Senden</button>
-        </form>
-        <pre id="api-antwort" class="log kurz"></pre>
       </article>
       <article class="karte">
         <h2>Sitzung</h2>
