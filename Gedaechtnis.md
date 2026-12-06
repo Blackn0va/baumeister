@@ -447,6 +447,11 @@ Stand: 2026-11-22
   (ISCC bricht ohne ab, Gegenprobe 2026-11-09: ohne exit 2, mit exit 0).
 
 ## Gemessen (nicht geraten)
+- Rechenknoten live, Relay-Seite (2026-12-06 13:08–13:11, dev01, GPU-PC offline): LiveNodeProbe als knoten.laptop-probe
+  angemeldet (Status `klasse=knoten leistung_tps=5.5`). POST chat mit „X-Baumeister-Knoten: offen“ 3/3 beim Knoten (200,
+  9–15 ms, zwei gleichzeitig); ohne Kopf, Kopf=zu, GET /v1/models, POST gehört und die Plugin-eigenen Abfragen (/health,
+  /v1/models, /baumeister/v1/module) über 106 s NICHT beim Knoten (Relay: keine_app_30s bzw. plugin_aufgelegt).
+  gemessen_bps 11 190. Knotendatei geleert → `app_getrennt grund=pin_entzogen` binnen 5 s. Knotendatei danach leer.
 - llama.cpp-Rechenkerne b10900 (2026-12-06, nach Freigabe geladen nach C:/swb/llama-komp-b10900): OpenVINO 80 300 376 B,
   SYCL 119 781 153 B, ROCm 244 151 207 B – SHA-256 je Archiv und aller 46 entpackten Dateien = kraken/deps.lock.json
   (0 Abweichungen). Host-Gegenproben rot/grün: Konfig-Schlüssel, Katalog needs=hip-sdk, HIP-SDK-Sperre in choose.

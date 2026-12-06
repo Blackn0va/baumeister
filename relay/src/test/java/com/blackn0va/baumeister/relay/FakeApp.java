@@ -80,7 +80,13 @@ final class FakeApp implements Closeable {
 
     /** Nur TLS (für Handshake-Tests). protocols/suites null: Vorgabe des JDK. */
     static SSLSocket tls(Identity t, int port, String[] protocols, String[] suites) throws IOException {
-        SSLSocket s = (SSLSocket) t.context.getSocketFactory().createSocket(InetAddress.getLoopbackAddress(), port);
+        return tls(t, InetAddress.getLoopbackAddress(), port, protocols, suites);
+    }
+
+    /** Wie tls, gegen ein entferntes Relay (LiveNodeProbe, 2026-12-06). */
+    static SSLSocket tls(Identity t, InetAddress host, int port, String[] protocols, String[] suites)
+            throws IOException {
+        SSLSocket s = (SSLSocket) t.context.getSocketFactory().createSocket(host, port);
         s.setSoTimeout(10_000);
         SSLParameters p = s.getSSLParameters();
         if (protocols != null) {
@@ -101,7 +107,12 @@ final class FakeApp implements Closeable {
 
     /** Wie connect, mit eigenem hallo (leistung/geraet, v014). umlaut-ok: Protokollfeld */
     static FakeApp connect(Identity t, int port, Message.Hello hello) throws IOException {
-        FakeApp a = upgraded(t, port);
+        return connect(t, InetAddress.getLoopbackAddress(), port, hello);
+    }
+
+    /** Wie connect, gegen ein entferntes Relay (LiveNodeProbe). */
+    static FakeApp connect(Identity t, InetAddress host, int port, Message.Hello hello) throws IOException {
+        FakeApp a = upgraded(t, host, port);
         a.send(hello);
         Message m = a.message();
         if (!(m instanceof Message.Hello h)) {
@@ -113,7 +124,11 @@ final class FakeApp implements Closeable {
 
     /** TLS und Upgrade, noch ohne hallo. */
     static FakeApp upgraded(Identity t, int port) throws IOException {
-        FakeApp a = new FakeApp(tls(t, port, null, null));
+        return upgraded(t, InetAddress.getLoopbackAddress(), port);
+    }
+
+    static FakeApp upgraded(Identity t, InetAddress host, int port) throws IOException {
+        FakeApp a = new FakeApp(tls(t, host, port, null, null));
         String key = Base64.getEncoder().encodeToString(random(16));
         a.out.write(("GET /kanal/v1 HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nUpgrade: websocket\r\n"
                 + "Connection: Upgrade\r\nSec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n"
