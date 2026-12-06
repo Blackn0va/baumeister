@@ -158,10 +158,12 @@ const BEREICHE = {
   system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['test', 'Sicherheit']],
   minecraft: [['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['mods', 'Mods'],
     ['knoten', 'Knoten']],
+  werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
+    ['erreichbarkeit', 'Erreichbarkeit']],
   mcp: [['mcp', 'MCP-Zugänge'], ['ki', 'KI'], ['api', 'API-Tester']],
   konto: [['konto', 'Konto']],
 };
-const zuletzt = { system: 'übersicht', minecraft: 'minecraft', mcp: 'mcp', konto: 'konto' };
+const zuletzt = { system: 'übersicht', minecraft: 'minecraft', werkstatt: 'notizen', mcp: 'mcp', konto: 'konto' };
 
 function bereichVon(seite) {
   return Object.keys(BEREICHE).find((g) => BEREICHE[g].some(([s]) => s === seite)) || 'system';
@@ -194,6 +196,10 @@ function wechsle(name) {
   if (name === 'knoten') ladeKnoten();
   if (name === 'ki') ladeKi();
   if (name === 'konto' || name === 'mcp') ladeKonto();
+  if (name === 'notizen') ladeNotizen();
+  if (name === 'aufgaben') ladeAufgaben();
+  if (name === 'ablage') ladeAblage();
+  if (name === 'erreichbarkeit') ladeErreichbarkeit();
 }
 
 // ---------------------------------------------------------------- Takt
@@ -975,6 +981,236 @@ $('apiformular').addEventListener('submit', async (ev) => {
   } catch (e) {
     $('api-antwort').textContent = 'Fehler: ' + e.message;
   }
+});
+
+// ---------------------------------------------------------------- Werkstatt: Notizen
+
+const notiz = { projekt: '', name: '', original: '' };
+
+async function ladeNotizen() {
+  let d;
+  try { d = await api('werkstatt/notizen'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  zeigeNotizListe(d.notizen.map((n) => ({ projekt: n.projekt, name: n.name, unter: bytes(n.bytes) + ' · ' + zeit(n['geändert_ms']) })));
+}
+
+function zeigeNotizListe(liste) {
+  const ul = $('notiz-liste');
+  ul.replaceChildren(...liste.map((n) => el('li', {
+    class: n.projekt === notiz.projekt && n.name === notiz.name ? 'gewählt' : '',
+    onclick: () => öffneNotiz(n.projekt, n.name),
+  }, el('span', { class: 'projekt-marke', text: n.projekt }), n.name, el('span', { class: 'zustand', text: n.unter || '' }))));
+  if (!liste.length) ul.append(el('li', { class: 'neben', text: 'Noch keine Notizen.' }));
+}
+
+async function öffneNotiz(projekt, name) {
+  if (notiz.name && $('notiz-text').value !== notiz.original
+    && !await frage('Ungespeicherte Änderung verwerfen?', notiz.projekt + '/' + notiz.name, 'Verwerfen')) return;
+  try {
+    const d = await api('werkstatt/notiz?projekt=' + encodeURIComponent(projekt) + '&name=' + encodeURIComponent(name));
+    setzeNotiz(projekt, name, d.text);
+  } catch (e) { melde(e.message, true); }
+}
+
+function setzeNotiz(projekt, name, text) {
+  Object.assign(notiz, { projekt, name, original: text });
+  $('notiz-titel').textContent = projekt + ' / ' + name;
+  $('notiz-text').value = text;
+  $('notiz-text').disabled = false;
+  $('notiz-löschen').disabled = false;
+  $('notiz-speichern').disabled = true;
+  ladeNotizen();
+}
+
+$('notiz-text').addEventListener('input', () => { $('notiz-speichern').disabled = $('notiz-text').value === notiz.original; });
+$('notiz-text').addEventListener('keydown', (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); $('notiz-speichern').click(); }
+});
+$('notiz-speichern').addEventListener('click', (ev) => aktion(ev.target, async () => {
+  await api('werkstatt/notiz', { projekt: notiz.projekt, name: notiz.name, text: $('notiz-text').value });
+  notiz.original = $('notiz-text').value;
+  $('notiz-speichern').disabled = true;
+  ladeNotizen();
+  return 'Gespeichert.';
+}));
+$('notiz-löschen').addEventListener('click', async (ev) => {
+  if (!await frage('Notiz löschen?', notiz.projekt + '/' + notiz.name + '\n\nSie bleibt als Sicherung auf dem Server.')) return;
+  aktion(ev.target, async () => {
+    await api('werkstatt/notiz-löschen', { projekt: notiz.projekt, name: notiz.name });
+    Object.assign(notiz, { projekt: '', name: '', original: '' });
+    $('notiz-text').value = '';
+    $('notiz-text').disabled = true;
+    $('notiz-titel').textContent = 'Keine Notiz gewählt';
+    ladeNotizen();
+    return 'Gelöscht.';
+  });
+});
+$('notiz-neu-formular').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  aktion(ev.submitter, async () => {
+    const projekt = $('notiz-neu-projekt').value.trim();
+    const name = $('notiz-neu-name').value.trim();
+    await api('werkstatt/notiz', { projekt, name, text: '# ' + name + '\n\n' });
+    $('notiz-neu-name').value = '';
+    await öffneNotiz(projekt, name);
+    return null;
+  });
+});
+let suchTimer = null;
+$('notiz-suche').addEventListener('input', () => {
+  clearTimeout(suchTimer);
+  suchTimer = setTimeout(async () => {
+    const q = $('notiz-suche').value.trim();
+    if (q.length < 2) { ladeNotizen(); return; }
+    try {
+      const d = await api('werkstatt/suche?q=' + encodeURIComponent(q));
+      zeigeNotizListe(d.treffer.map((t) => ({ projekt: t.projekt, name: t.name, unter: 'Z. ' + t.zeile + ': ' + t.text })));
+    } catch (e) { melde(e.message, true); }
+  }, 300);
+});
+
+// ---------------------------------------------------------------- Werkstatt: Aufgaben
+
+async function ladeAufgaben() {
+  let d;
+  try { d = await api('werkstatt/aufgaben'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  const filter = $('aufgabe-filter');
+  const gewählt = filter.value;
+  const projekte = [...new Set(d.aufgaben.map((a) => a.projekt))].sort();
+  filter.replaceChildren(el('option', { value: '', text: 'alle Projekte' }), ...projekte.map((p) => el('option', { value: p, text: p })));
+  filter.value = projekte.includes(gewählt) ? gewählt : '';
+  const rang = { hoch: 0, normal: 1, niedrig: 2 };
+  const liste = d.aufgaben.filter((a) => !filter.value || a.projekt === filter.value)
+    .sort((a, b) => rang[a.prio] - rang[b.prio] || b['geändert_ms'] - a['geändert_ms']);
+  for (const st of ['offen', 'läuft', 'erledigt']) {
+    const teil = liste.filter((a) => a.status === st);
+    $('anz-' + st).textContent = teil.length;
+    $('spalte-' + st).replaceChildren(...teil.map(aufgabenKarte));
+  }
+}
+
+function aufgabenKarte(a) {
+  const weiter = { offen: ['läuft', 'Starten'], 'läuft': ['erledigt', 'Erledigt'], erledigt: ['offen', 'Wieder öffnen'] }[a.status];
+  return el('div', { class: 'aufgabe prio-' + a.prio },
+    el('div', { class: 'zeile' }, el('span', { class: 'projekt-marke', text: a.projekt }), el('strong', { text: a.titel })),
+    a.text ? el('p', { class: 'neben', text: a.text }) : null,
+    el('div', { class: 'zeile' },
+      el('small', { class: 'neben', text: '#' + a.id + ' · ' + a.prio + ' · ' + zeit(a['geändert_ms']) }),
+      el('button', { class: 'klein', text: weiter[1], onclick: (e) => aktion(e.target, async () => {
+        await api('werkstatt/aufgabe-ändern', { id: a.id, status: weiter[0] }); ladeAufgaben(); return null;
+      }) }),
+      el('button', { class: 'klein leise', text: '✎', title: 'Beschreibung bearbeiten', onclick: async (e) => {
+        const text = prompt('Beschreibung', a.text || '');
+        if (text === null) return;
+        aktion(e.target, async () => { await api('werkstatt/aufgabe-ändern', { id: a.id, text }); ladeAufgaben(); return null; });
+      } }),
+      el('button', { class: 'klein gefahr', text: '✕', title: 'Löschen', onclick: async (e) => {
+        if (!await frage('Aufgabe löschen?', a.titel)) return;
+        aktion(e.target, async () => { await api('werkstatt/aufgabe-löschen', { id: a.id }); ladeAufgaben(); return null; });
+      } })));
+}
+
+$('aufgabe-filter').addEventListener('change', ladeAufgaben);
+$('aufgabe-formular').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  aktion(ev.submitter, async () => {
+    await api('werkstatt/aufgabe', { projekt: $('aufgabe-projekt').value.trim(), titel: $('aufgabe-titel').value.trim(),
+      prio: $('aufgabe-prio').value });
+    $('aufgabe-titel').value = '';
+    ladeAufgaben();
+    return null;
+  });
+});
+
+// ---------------------------------------------------------------- Werkstatt: Ablage
+
+async function ladeAblage() {
+  let d;
+  try { d = await api('ablage'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  const b = d.belegung;
+  $('ablage-belegung').textContent = b.anzahl + ' Dateien · ' + bytes(b.belegt) + ' von ' + bytes(b.grenze)
+    + ' · je Datei bis ' + bytes(b.je_datei);
+  $('ablage-tabelle').replaceChildren(...d.dateien.map((f) => el('tr', null,
+    el('td', null, el('span', { class: 'projekt-marke', text: f.projekt })), el('td', { text: f.name }),
+    el('td', { text: f.version }), el('td', { text: bytes(f.bytes) }), el('td', { text: zeit(f.zeit_ms) }),
+    el('td', null, el('code', { class: 'hash', text: f.sha256.slice(0, 16) + '…', title: f.sha256 })),
+    el('td', { class: 'rechts' },
+      el('button', { class: 'klein', text: 'Laden', onclick: (e) => aktion(e.target, async () => {
+        const r = await api('ablage/link', { id: f.id }); location.href = r.url; return null;
+      }) }),
+      el('button', { class: 'klein leise', text: 'Link', onclick: (e) => aktion(e.target, async () => {
+        const r = await api('ablage/link', { id: f.id });
+        const url = location.origin + r.url;
+        try { await navigator.clipboard.writeText(url); return 'Link kopiert (1 h gültig).'; } catch (x) { prompt('Link (1 h gültig)', url); return null; }
+      }) }),
+      el('button', { class: 'klein gefahr', text: '✕', onclick: async (e) => {
+        if (!await frage('Datei löschen?', f.projekt + ' / ' + f.name + ' ' + f.version)) return;
+        aktion(e.target, async () => { await api('ablage/löschen', { id: f.id }); ladeAblage(); return 'Gelöscht.'; });
+      } })))));
+  if (!d.dateien.length) $('ablage-tabelle').append(el('tr', null, el('td', { colspan: '7', class: 'neben', text: 'Noch leer.' })));
+}
+
+$('ablage-formular').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const datei = $('ablage-datei').files[0];
+  if (!datei) return;
+  aktion(ev.submitter, async () => {
+    const r = await api('ablage/vorbereiten', { projekt: $('ablage-projekt').value.trim(), name: datei.name,
+      version: $('ablage-version').value.trim(), notiz: $('ablage-notiz').value });
+    await new Promise((fertig, fehler) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', r.url);
+      xhr.upload.onprogress = (p) => { if (p.lengthComputable) $('ablage-fortschritt').textContent = 'Hochladen … ' + Math.round(100 * p.loaded / p.total) + ' %'; };
+      xhr.onload = () => {
+        let a = {};
+        try { a = JSON.parse(xhr.responseText); } catch (x) { a = {}; }
+        if (xhr.status === 200) { $('ablage-fortschritt').textContent = 'Fertig: ' + a.name + ' · SHA-256 ' + a.sha256; fertig(); } else { fehler(new Error(a.fehler || 'Fehler ' + xhr.status)); }
+      };
+      xhr.onerror = () => fehler(new Error('Verbindung abgebrochen.'));
+      xhr.send(datei);
+    });
+    $('ablage-datei').value = '';
+    ladeAblage();
+    return 'Hochgeladen.';
+  });
+});
+
+// ---------------------------------------------------------------- Werkstatt: Erreichbarkeit
+
+async function ladeErreichbarkeit() {
+  let d;
+  try { d = await api('erreichbarkeit'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  $('ziel-tabelle').replaceChildren(...d.ziele.map((z) => {
+    const l = z.letztes;
+    const verlauf = el('span', { class: 'verlauf' }, ...z.verlauf.slice(-24).map((v) => el('i', { class: v.ok ? 'ok' : 'fehler', title: zeit(v.zeit_ms) + ' ' + (v.status || v.fehler || '') })));
+    return el('tr', null,
+      el('td', null, el('strong', { text: z.name }), el('div', { class: 'neben', text: z.url + ' · alle ' + z.minuten + ' min' })),
+      el('td', null, el('span', { class: 'marke-status ' + (!l ? '' : l.ok ? 'ok' : 'fehler'), text: !l ? 'wartet' : l.ok ? 'erreichbar' : 'gestört' })),
+      el('td', { text: !l ? '–' : l.status ? l.status + ' · ' + l.ms + ' ms' : (l.fehler || '') }),
+      el('td', { text: l && l.tls_tage != null ? (l.tls_tage < 0 ? '–' : l.tls_tage + ' Tage') : '–', class: l && l.tls_tage != null && l.tls_tage >= 0 && l.tls_tage < 14 ? 'warn-text' : '' }),
+      el('td', null, verlauf),
+      el('td', { class: 'rechts' },
+        el('button', { class: 'klein', text: 'Jetzt', onclick: (e) => aktion(e.target, async () => { await api('erreichbarkeit/jetzt', { name: z.name }); setTimeout(ladeErreichbarkeit, 4000); return null; }) }),
+        el('button', { class: 'klein gefahr', text: '✕', onclick: async (e) => {
+          if (!await frage('Ziel entfernen?', z.name)) return;
+          aktion(e.target, async () => { await api('erreichbarkeit/löschen', { name: z.name }); ladeErreichbarkeit(); return null; });
+        } })));
+  }));
+  if (!d.ziele.length) $('ziel-tabelle').append(el('tr', null, el('td', { colspan: '6', class: 'neben', text: 'Noch keine Ziele.' })));
+}
+
+$('ziel-formular').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const url = $('ziel-url').value.trim();
+  if (/streamwizard\.de/i.test(url) && !await frage('streamwizard.de prüfen?', 'Ein Abruf je Abstand von dev01 aus. '
+    + 'Steht dev01 nicht in fail2ban-ignoreip, kann eine Störung dort die eigene IP sperren.', 'Trotzdem eintragen')) return;
+  aktion(ev.submitter, async () => {
+    await api('erreichbarkeit', { name: $('ziel-name').value.trim(), url, minuten: $('ziel-minuten').value });
+    $('ziel-name').value = '';
+    $('ziel-url').value = '';
+    setTimeout(ladeErreichbarkeit, 3000);
+    ladeErreichbarkeit();
+    return null;
+  });
 });
 
 // ---------------------------------------------------------------- Start

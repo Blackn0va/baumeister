@@ -52,7 +52,8 @@ import javax.net.ssl.SSLParameters;
 final class WebServer {
 
     static final String COOKIE = "__Host-bmd";
-    static final int MAX_BODY = 16 * 1024;
+    /** Formulare und MCP: 2 MiB, weil Notizen bis 1 MiB groß sein dürfen (Werkstatt). Dateien gehen gestreamt. */
+    static final int MAX_BODY = 2 * 1024 * 1024;
     private static final Logger LOG = Logger.getLogger("dashboard");
     private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
             + "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -69,6 +70,7 @@ final class WebServer {
     private final TokenStore tokens;
     private final TestCenter tests;
     private final McpEndpoint mcp;
+    private final Workshop shop;
     private final Semaphore verifying = new Semaphore(1);
     private final Map<String, byte[]> resources = new HashMap<>();
     private HttpServer server;
@@ -76,13 +78,19 @@ final class WebServer {
 
     WebServer(DashboardConfig cfg, Dashboard dash, Sessions sessions, LoginThrottle throttle, TokenStore tokens)
             throws IOException {
+        this(cfg, dash, sessions, throttle, tokens, null);
+    }
+
+    WebServer(DashboardConfig cfg, Dashboard dash, Sessions sessions, LoginThrottle throttle, TokenStore tokens,
+            Workshop shop) throws IOException {
         this.cfg = cfg;
         this.dash = dash;
         this.sessions = sessions;
         this.throttle = throttle;
         this.tokens = tokens;
         this.tests = new TestCenter(cfg, dash, dash.helper());
-        this.mcp = new McpEndpoint(dash);
+        this.shop = shop;
+        this.mcp = new McpEndpoint(dash, shop);
         for (String[] r : STATIC.values()) {
             try (InputStream in = WebServer.class.getResourceAsStream(r[0])) {
                 if (in == null) {
@@ -157,6 +165,11 @@ final class WebServer {
             if (path.equals("/mcp")) {
                 ex.getResponseHeaders().set("Cache-Control", "no-store");
                 mcp(ex, method);
+                return;
+            }
+            if (path.startsWith("/ablage/")) {
+                ex.getResponseHeaders().set("Cache-Control", "no-store");
+                ablageRaw(ex, path, method);
                 return;
             }
             if (path.equals("/zertifikat.pem") && cfg.tls()) {
@@ -238,6 +251,15 @@ final class WebServer {
                     json(ex, 200, ok(m));
                 }
                 case "test/sicherheit" -> json(ex, 200, ok(Map.of("prüfungen", tests.security())));
+                case "werkstatt/notizen" -> json(ex, 200, ok(Map.of("notizen", shop().werkstatt().noteList())));
+                case "werkstatt/notiz" -> json(ex, 200, ok(Map.of("text",
+                        shop().werkstatt().readNote(q.get("projekt"), q.get("name")))));
+                case "werkstatt/suche" -> json(ex, 200, ok(Map.of("treffer", shop().werkstatt().search(q.get("q")))));
+                case "werkstatt/aufgaben" -> json(ex, 200, ok(Map.of("aufgaben",
+                        shop().werkstatt().tasks(q.get("projekt")))));
+                case "ablage" -> json(ex, 200, ok(Map.of("dateien", shop().ablage().list(), "belegung",
+                        shop().ablage().usage())));
+                case "erreichbarkeit" -> json(ex, 200, ok(Map.of("ziele", shop().erreichbarkeit().status())));
                 case "test/datenbanken" -> json(ex, 200, ok(Map.of("datenbanken", tests.databases())));
                 case "knoten" -> json(ex, 200, ok(dash.plugin().nodes()));
                 case "mods" -> json(ex, 200, ok(dash.plugin().mods()));
@@ -267,6 +289,37 @@ final class WebServer {
                 String plain = tokens.issue("mcp", name, scope, null);
                 LOG.info("dashboard | mcp_zugang_neu | von=" + address + " name=" + name + " umfang=" + scope);
                 json(ex, 200, Map.of("ok", true, "zeichen", plain));
+            }
+            case "werkstatt/notiz" -> json(ex, 200, ok(shop().werkstatt().writeNote(f.get("projekt"), f.get("name"),
+                    f.get("text"), "ja".equals(f.get("anhängen")))));
+            case "werkstatt/notiz-löschen" -> json(ex, 200, Map.of("ok", true, "gelöscht",
+                    shop().werkstatt().deleteNote(f.get("projekt"), f.get("name"))));
+            case "werkstatt/aufgabe" -> json(ex, 200, ok(shop().werkstatt().addTask(f.get("projekt"), f.get("titel"),
+                    f.get("text"), f.get("prio"))));
+            case "werkstatt/aufgabe-ändern" -> json(ex, 200, ok(shop().werkstatt().updateTask(
+                    Werkstatt.id(f.get("id")).orElse(-1L), f.get("status"), f.get("titel"), f.get("text"),
+                    f.get("prio"))));
+            case "werkstatt/aufgabe-löschen" -> json(ex, 200, Map.of("ok", true, "gelöscht",
+                    shop().werkstatt().deleteTask(Werkstatt.id(f.get("id")).orElse(-1L))));
+            case "ablage/vorbereiten" -> {
+                String token = shop().ablage().prepare(f.get("projekt"), f.get("name"), f.get("version"),
+                        f.get("notiz"));
+                json(ex, 200, Map.of("ok", true, "url", "/ablage/hochladen/" + token));
+            }
+            case "ablage/link" -> json(ex, 200, Map.of("ok", true, "url",
+                    "/ablage/datei/" + shop().ablage().downloadToken(f.get("id"))));
+            case "ablage/löschen" -> json(ex, 200, Map.of("ok", true, "gelöscht", shop().ablage().delete(f.get("id"))));
+            case "erreichbarkeit" -> {
+                int minutes = (int) longOf(f.get("minuten"), 15);
+                shop().erreichbarkeit().add(f.get("name"), f.get("url"), minutes);
+                LOG.info("dashboard | erreichbarkeit_ziel | von=" + address + " name=" + f.get("name"));
+                json(ex, 200, Map.of("ok", true));
+            }
+            case "erreichbarkeit/löschen" -> json(ex, 200, Map.of("ok", true, "gelöscht",
+                    shop().erreichbarkeit().remove(f.get("name"))));
+            case "erreichbarkeit/jetzt" -> {
+                shop().erreichbarkeit().checkNow(f.getOrDefault("name", ""));
+                json(ex, 200, Map.of("ok", true));
             }
             case "konto/mcp-entfernen" -> json(ex, 200, Map.of("ok", true, "entfernt",
                     tokens.revoke("mcp", f.get("kennung"))));
@@ -512,7 +565,7 @@ final class WebServer {
                     "Nur einzelne Anfragen (keine Stapel).")));
             return;
         }
-        Map<String, Object> answer = mcp.handle(req, t.get().scope(), t.get().name());
+        Map<String, Object> answer = mcp.handle(req, t.get().scope(), t.get().name(), origin(ex));
         if (answer == null) {
             send(ex, 202, "text/plain; charset=utf-8", new byte[0]);
             return;
@@ -533,6 +586,66 @@ final class WebServer {
                     .getBytes(StandardCharsets.US_ASCII);
         } catch (GeneralSecurityException e) {
             throw new IOException("Zertifikat nicht lesbar", e);
+        }
+    }
+
+    private Workshop shop() throws Dashboard.UserError {
+        if (shop == null) {
+            throw new Dashboard.UserError(503, "Werkstatt nicht geladen.");
+        }
+        return shop;
+    }
+
+    private String origin(HttpExchange ex) {
+        String host = ex.getRequestHeaders().getFirst("Host");
+        return (cfg.tls() ? "https://" : "http://") + (host == null ? "<server>:" + port() : host);
+    }
+
+    /**
+     * Ablage ohne Sitzung, nur mit Zeichen (für curl aus Claude Code und Links zum Weitergeben im Heimnetz):
+     * PUT /ablage/hochladen/&lt;zeichen&gt; (einmalig, 15 min) und GET /ablage/datei/&lt;zeichen&gt; (1 h).
+     * Kein Cookie im Spiel, deshalb kein CSRF; ein mitgeschickter Origin muss trotzdem der eigene sein.
+     */
+    private void ablageRaw(HttpExchange ex, String path, String method) throws IOException {
+        try {
+            requireSameOrigin(ex);
+            if (shop == null) {
+                throw new Dashboard.UserError(503, "Werkstatt nicht geladen.");
+            }
+            String address = ex.getRemoteAddress().getAddress().getHostAddress();
+            if (path.startsWith("/ablage/hochladen/") && (method.equals("PUT") || method.equals("POST"))) {
+                Map<String, Object> item;
+                try (InputStream in = ex.getRequestBody()) {
+                    item = shop.ablage().receive(path.substring("/ablage/hochladen/".length()), in);
+                }
+                LOG.info("dashboard | ablage_hochgeladen | von=" + address + " datei=" + item.get("name") + " bytes="
+                        + item.get("bytes"));
+                json(ex, 200, ok(item));
+                return;
+            }
+            if (path.startsWith("/ablage/datei/") && (method.equals("GET") || method.equals("HEAD"))) {
+                var hit = shop.ablage().byToken(path.substring("/ablage/datei/".length()));
+                if (hit.isEmpty() || !Files.exists(hit.get().getValue())) {
+                    throw new Dashboard.UserError(404, "Link unbekannt oder abgelaufen.");
+                }
+                Ablage.Item it = hit.get().getKey();
+                ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
+                ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + it.name() + "\"");
+                ex.getResponseHeaders().set("X-SHA256", it.sha256());
+                boolean head = method.equals("HEAD");
+                ex.sendResponseHeaders(200, head ? -1 : it.bytes());
+                if (!head) {
+                    try (OutputStream out = ex.getResponseBody()) {
+                        Files.copy(hit.get().getValue(), out);
+                    }
+                }
+                LOG.info("dashboard | ablage_abgerufen | von=" + address + " datei=" + it.name());
+                return;
+            }
+            ex.getResponseHeaders().set("Allow", "PUT, GET");
+            throw new Dashboard.UserError(405, "Nur PUT …/hochladen/<zeichen> oder GET …/datei/<zeichen>.");
+        } catch (Dashboard.UserError e) {
+            json(ex, e.status, Map.of("ok", false, "fehler", e.getMessage()));
         }
     }
 

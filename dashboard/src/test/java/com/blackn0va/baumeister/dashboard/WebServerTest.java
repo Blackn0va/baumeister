@@ -238,6 +238,48 @@ class WebServerTest {
     }
 
     @Test
+    void ablageUploadAndDownloadOnlyWithTokens() throws Exception {
+        web.stop();
+        Clock clock = Clock.systemUTC();
+        Workshop shop = new Workshop(new Werkstatt(dir, clock), new Ablage(dir.resolve("ablage"), clock, 1 << 20,
+                1 << 22), new Erreichbarkeit(dir.resolve("e.json"), clock));
+        DashboardConfig cfg = new DashboardConfig("127.0.0.1", 0, false, null, null, dir.resolve("zugang"), dir, 1, 1,
+                "", dir.resolve("helfer.sock"), dir.resolve("relay-status"), List.of("minecraft.service"),
+                List.of(dir), Duration.ofMinutes(30), Duration.ofHours(12), "http://127.0.0.1:1", "",
+                "http://127.0.0.1:1");
+        Dashboard dash = new Dashboard(cfg, clock, (argv, t) -> new Commands.Result(0, ""), helper,
+                new Rcon("127.0.0.1", 1, "", Duration.ofSeconds(1)), new HostStats(dir, dir, List.of(dir)));
+        web = new WebServer(cfg, dash, new Sessions(clock, cfg.sessionIdle(), cfg.sessionMax(), 20),
+                new LoginThrottle(clock), new TokenStore(dir.resolve("z2"), clock), shop);
+        web.start();
+        base = "http://127.0.0.1:" + web.port();
+        Login l = login();
+        HttpResponse<String> prep = post("/api/ablage/vorbereiten", l.cookie, l.csrf, null, "projekt", "streamwizard",
+                "name", "Node.jar", "version", "2.0");
+        Matcher m = Pattern.compile("\"url\":\"([^\"]+)\"").matcher(prep.body());
+        assertTrue(m.find(), prep.body());
+        assertEquals(404, http.send(HttpRequest.newBuilder(URI.create(base + "/ablage/hochladen/erfunden"))
+                .PUT(HttpRequest.BodyPublishers.ofString("x")).build(), HttpResponse.BodyHandlers.ofString())
+                .statusCode());
+        HttpResponse<String> up = http.send(HttpRequest.newBuilder(URI.create(base + m.group(1)))
+                .PUT(HttpRequest.BodyPublishers.ofString("JAR-INHALT")).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, up.statusCode(), up.body());
+        assertEquals(404, http.send(HttpRequest.newBuilder(URI.create(base + m.group(1)))
+                .PUT(HttpRequest.BodyPublishers.ofString("nochmal")).build(), HttpResponse.BodyHandlers.ofString())
+                .statusCode(), "Upload-Zeichen ist verbraucht");
+        String id = (String) shop.ablage().list().get(0).get("id");
+        HttpResponse<String> link = post("/api/ablage/link", l.cookie, l.csrf, null, "id", id);
+        Matcher lm = Pattern.compile("\"url\":\"([^\"]+)\"").matcher(link.body());
+        assertTrue(lm.find());
+        HttpResponse<String> dl = get(lm.group(1), null);
+        assertEquals(200, dl.statusCode());
+        assertEquals("JAR-INHALT", dl.body());
+        assertTrue(dl.headers().firstValue("Content-Disposition").orElseThrow().contains("Node.jar"));
+        assertEquals(404, get("/ablage/datei/erfunden", null).statusCode());
+        assertEquals(401, post("/api/ablage/vorbereiten", null, null, null, "projekt", "x", "name", "y").statusCode());
+    }
+
+    @Test
     void missingAccessFileLetsNobodyIn() throws Exception {
         Files.delete(dir.resolve("zugang"));
         assertEquals(401, post("/api/anmelden", null, null, null, "passwort", PASSWORD).statusCode());

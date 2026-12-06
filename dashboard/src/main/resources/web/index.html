@@ -28,6 +28,7 @@
     <nav class="reiter gruppen" role="tablist" aria-label="Bereiche">
       <button role="tab" data-gruppe="system" class="aktiv">System</button>
       <button role="tab" data-gruppe="minecraft">Minecraft</button>
+      <button role="tab" data-gruppe="werkstatt">Werkstatt</button>
       <button role="tab" data-gruppe="mcp">MCP &amp; KI</button>
     </nav>
     <div class="kopf-rechts">
@@ -355,6 +356,87 @@
           <input id="ki-frage" autocomplete="off" placeholder="Frage …" maxlength="20000">
           <button type="submit" class="primär">Senden</button>
         </form>
+      </article>
+    </section>
+
+    <!-- ======================================================== Werkstatt: Notizen -->
+    <section data-seite="notizen" class="raster" hidden>
+      <article class="karte">
+        <h2>Projektgedächtnis</h2>
+        <div class="zeile">
+          <input id="notiz-suche" class="filter" placeholder="In allen Notizen suchen …">
+        </div>
+        <ul id="notiz-liste" class="dienstliste notizliste"></ul>
+        <form id="notiz-neu-formular" class="zeile">
+          <input id="notiz-neu-projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
+          <input id="notiz-neu-name" placeholder="Name der Notiz" maxlength="60" required>
+          <button type="submit">Neu</button>
+        </form>
+      </article>
+      <article class="karte breit2">
+        <h2><span id="notiz-titel">Keine Notiz gewählt</span>
+          <button id="notiz-speichern" class="primär klein" disabled>Speichern</button>
+          <button id="notiz-löschen" class="gefahr klein" disabled>Löschen</button></h2>
+        <textarea id="notiz-text" class="notiz-text" spellcheck="false" disabled
+          placeholder="Markdown. Claude liest und schreibt dieselben Notizen über MCP (notiz_lesen, notiz_schreiben)."></textarea>
+        <p class="neben">Beim Speichern bleibt die vorige Fassung als Sicherung auf dem Server (die 10 neuesten).</p>
+      </article>
+    </section>
+
+    <!-- ======================================================== Werkstatt: Aufgaben -->
+    <section data-seite="aufgaben" hidden>
+      <article class="karte">
+        <form id="aufgabe-formular" class="zeile">
+          <select id="aufgabe-filter"><option value="">alle Projekte</option></select>
+          <input id="aufgabe-projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
+          <input id="aufgabe-titel" class="filter" placeholder="Neue Aufgabe …" maxlength="200" required>
+          <select id="aufgabe-prio"><option value="hoch">hoch</option><option value="normal" selected>normal</option><option value="niedrig">niedrig</option></select>
+          <button type="submit" class="primär">Anlegen</button>
+        </form>
+      </article>
+      <div class="board">
+        <div class="spalte"><h2>Offen <small id="anz-offen" class="neben"></small></h2><div id="spalte-offen"></div></div>
+        <div class="spalte"><h2>Läuft <small id="anz-läuft" class="neben"></small></h2><div id="spalte-läuft"></div></div>
+        <div class="spalte"><h2>Erledigt <small id="anz-erledigt" class="neben"></small></h2><div id="spalte-erledigt"></div></div>
+      </div>
+    </section>
+
+    <!-- ======================================================== Werkstatt: Ablage -->
+    <section data-seite="ablage" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Ablage für Builds und Releases <small class="neben" id="ablage-belegung"></small></h2>
+        <form id="ablage-formular" class="zeile">
+          <input id="ablage-projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
+          <input id="ablage-version" placeholder="Version, z. B. 1.4.2" maxlength="40">
+          <input id="ablage-notiz" class="filter" placeholder="Notiz (optional)" maxlength="500">
+          <input id="ablage-datei" type="file" required>
+          <button type="submit" class="primär">Hochladen</button>
+        </form>
+        <p class="neben" id="ablage-fortschritt"></p>
+        <table class="tabelle">
+          <thead><tr><th>Projekt</th><th>Datei</th><th>Version</th><th>Größe</th><th>Zeit</th><th>SHA-256</th><th class="rechts">Aktionen</th></tr></thead>
+          <tbody id="ablage-tabelle"></tbody>
+        </table>
+        <p class="neben">Aus Claude Code: Werkzeug <code>ablage_hochladen</code> liefert einen fertigen curl-Befehl. Links aus „Link“ gelten 1 Stunde im Heimnetz.</p>
+      </article>
+    </section>
+
+    <!-- ======================================================== Werkstatt: Erreichbarkeit -->
+    <section data-seite="erreichbarkeit" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Erreichbarkeit deiner Dienste</h2>
+        <p class="neben">Ein GET je Ziel im gewählten Abstand (mindestens 5 min), ohne Weiterleitungen, mit Kennung
+          „baumeister-dashboard“ im User-Agent. Ab Werk leer – Ziele trägst nur du ein.</p>
+        <form id="ziel-formular" class="zeile">
+          <input id="ziel-name" placeholder="Name" maxlength="40" required>
+          <input id="ziel-url" class="filter" placeholder="https://…" required>
+          <select id="ziel-minuten"><option value="5">alle 5 min</option><option value="15" selected>alle 15 min</option><option value="60">stündlich</option><option value="1440">täglich</option></select>
+          <button type="submit" class="primär">Hinzufügen</button>
+        </form>
+        <table class="tabelle">
+          <thead><tr><th>Ziel</th><th>Zustand</th><th>Antwort</th><th>Zertifikat</th><th>Verlauf</th><th class="rechts">Aktionen</th></tr></thead>
+          <tbody id="ziel-tabelle"></tbody>
+        </table>
       </article>
     </section>
 

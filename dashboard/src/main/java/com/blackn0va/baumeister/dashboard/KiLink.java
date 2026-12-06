@@ -171,8 +171,10 @@ final class KiLink {
         try {
             r = http.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            throw new Dashboard.UserError(502, (claude ? "Claude-Anbindung" : "Relay") + " nicht erreichbar: "
-                    + e.getMessage());
+            // Das Relay trennt sofort (RST), wenn keine eigene App verbunden ist – gemessen 2026-12-06 auf dev01.
+            throw new Dashboard.UserError(502, claude ? "Claude-Anbindung nicht erreichbar: " + e.getMessage()
+                    : "Eigene Rechner nicht erreichbar – ist eine Baumeister-App am Relay verbunden? ("
+                    + e.getMessage() + ")");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Dashboard.UserError(503, "Abgebrochen.");

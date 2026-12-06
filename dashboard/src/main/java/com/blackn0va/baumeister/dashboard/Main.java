@@ -66,7 +66,13 @@ public final class Main {
                 stats);
         Sessions sessions = new Sessions(clock, cfg.sessionIdle(), cfg.sessionMax(), 20);
         TokenStore tokens = new TokenStore(cfg.accessFile().resolveSibling("zeichen.properties"), clock);
-        WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock), tokens);
+        // Werkstatt im Zustandsordner des Dienstes (StateDirectory, /var/lib auf der Systemplatte). Ablage: je Datei
+        // höchstens 512 MiB, zusammen 10 GiB – die Platte hat ~70 GB frei, Minecraft liegt auf der NVMe.
+        Path state = cfg.accessFile().getParent();
+        Workshop shop = new Workshop(new Werkstatt(state, clock),
+                new Ablage(state.resolve("ablage"), clock, 512L << 20, 10L << 30),
+                new Erreichbarkeit(state.resolve("erreichbarkeit.json"), clock));
+        WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock), tokens, shop);
 
         ScheduledExecutorService tick = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "dashboard-takt");
@@ -75,6 +81,7 @@ public final class Main {
         });
         tick.scheduleAtFixedRate(guarded(() -> stats.sample(clock.millis())), 0, 5, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(dash.planner()::tick), 1, 1, TimeUnit.SECONDS);
+        tick.scheduleAtFixedRate(guarded(shop.erreichbarkeit()::tick), 10, 5, TimeUnit.SECONDS);
         web.start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             web.stop();

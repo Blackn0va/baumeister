@@ -26,9 +26,15 @@ final class McpEndpoint {
     private static final Logger LOG = Logger.getLogger("dashboard");
 
     private final Dashboard dash;
+    private final Workshop shop;
 
     McpEndpoint(Dashboard dash) {
+        this(dash, null);
+    }
+
+    McpEndpoint(Dashboard dash, Workshop shop) {
         this.dash = dash;
+        this.shop = shop;
     }
 
     private record Tool(String name, String description, Map<String, Object> schema, boolean admin) {
@@ -38,8 +44,14 @@ final class McpEndpoint {
         Map<String, Object> p = new LinkedHashMap<>();
         List<Object> required = new ArrayList<>();
         for (int i = 0; i < props.length; i += 3) {
-            p.put((String) props[i], Map.of("type", props[i + 1], "description", props[i + 2]));
-            required.add(props[i]);
+            // Name mit „?“ am Ende = optional.
+            String name = (String) props[i];
+            boolean optional = name.endsWith("?");
+            String key = optional ? name.substring(0, name.length() - 1) : name;
+            p.put(key, Map.of("type", props[i + 1], "description", props[i + 2]));
+            if (!optional) {
+                required.add(key);
+            }
         }
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("type", "object");
@@ -47,6 +59,13 @@ final class McpEndpoint {
         s.put("required", required);
         s.put("additionalProperties", false);
         return s;
+    }
+
+    private Workshop shop() throws Dashboard.UserError {
+        if (shop == null) {
+            throw new Dashboard.UserError(503, "Werkstatt nicht geladen.");
+        }
+        return shop;
     }
 
     private static final List<Tool> TOOLS = List.of(
@@ -59,10 +78,51 @@ final class McpEndpoint {
             new Tool("konsole", "Befehl in der Minecraft-Konsole über RCON ausführen (ohne /). Nur Umfang verwalten.",
                     schema("befehl", "string", "Konsolenbefehl, z. B. list oder say Hallo"), true),
             new Tool("nachricht", "Nachricht an alle Spieler im Chat. Nur Umfang verwalten.",
-                    schema("text", "string", "Text, höchstens 200 Zeichen"), true));
+                    schema("text", "string", "Text, höchstens 200 Zeichen"), true),
+            // ------------------------------------------------ Werkstatt (2026-12-06): Projektgedächtnis, Aufgaben,
+            // Ablage für Builds, Erreichbarkeit, KI. Namen nur ASCII, so verlangt es MCP für Werkzeugnamen.
+            new Tool("notizen_liste", "Alle Notizen im Projektgedächtnis auf dev01 (Projekt, Name, Größe, Stand).",
+                    schema(), false),
+            new Tool("notiz_lesen", "Eine Notiz lesen (Markdown).", schema("projekt", "string",
+                    "Projekt, z. B. streamwizard", "name", "string", "Name der Notiz"), false),
+            new Tool("notizen_suchen", "Volltextsuche über alle Notizen.", schema("suche", "string",
+                    "Suchbegriff (mindestens 2 Zeichen)"), false),
+            new Tool("notiz_schreiben", "Notiz anlegen, ersetzen oder ergänzen. Die alte Fassung bleibt als Sicherung."
+                    + " Nur Umfang verwalten.", schema("projekt", "string", "Projekt (a-z, 0-9, -)", "name", "string",
+                    "Name der Notiz", "text", "string", "Inhalt (Markdown)", "anhaengen?", "boolean",
+                    "true = unten anfügen statt ersetzen"), true),
+            new Tool("aufgaben_liste", "Aufgaben (offen, läuft, erledigt), optional nur eines Projekts.",
+                    schema("projekt?", "string", "Projekt"), false),
+            new Tool("aufgabe_anlegen", "Neue Aufgabe. Nur Umfang verwalten.", schema("projekt", "string", "Projekt",
+                    "titel", "string", "Kurzer Titel", "text?", "string", "Beschreibung", "prio?", "string",
+                    "hoch, normal oder niedrig"), true),
+            new Tool("aufgabe_aendern", "Aufgabe ändern, z. B. status erledigt. Nur Umfang verwalten.",
+                    schema("id", "integer", "Kennung der Aufgabe", "status?", "string", "offen, läuft, erledigt",
+                            "titel?", "string", "neuer Titel", "text?", "string", "neue Beschreibung", "prio?",
+                            "string", "hoch, normal, niedrig"), true),
+            new Tool("ablage_liste", "Dateien in der Ablage (Builds, Releases) mit Version und SHA-256.",
+                    schema(), false),
+            new Tool("ablage_hochladen", "Upload in die Ablage vorbereiten: liefert einen curl-Befehl (15 min gültig,"
+                    + " einmal), mit dem die Datei hochgeladen wird. Nur Umfang verwalten.", schema("projekt",
+                    "string", "Projekt", "name", "string", "Dateiname ohne Pfad", "version?", "string", "Version",
+                    "notiz?", "string", "Notiz zur Datei"), true),
+            new Tool("ablage_link", "Download-Link für eine Datei der Ablage (1 h gültig).", schema("id", "string",
+                    "Kennung aus ablage_liste"), false),
+            new Tool("erreichbarkeit", "Erreichbarkeit der vom Admin eingetragenen Dienste (Status, ms, TLS-Tage).",
+                    schema(), false),
+            new Tool("ki_lokal", "Frage an die eigenen Rechner (lokales Modell über das Relay) – kostet nichts, gut"
+                    + " für einfache Zusammenfassungen und Entwürfe.", schema("frage", "string", "Frage"), false),
+            new Tool("ki_claude", "Frage an die Claude API über die Anbindung auf dev01 (Monatsbudget). Nur Umfang"
+                    + " verwalten.", schema("frage", "string", "Frage", "modell?", "string",
+                    "claude-opus-5-5, claude-sonnet-5-5 oder claude-haiku-5-5"), true));
 
     /** Eine JSON-RPC-Nachricht beantworten; null = keine Antwort (Benachrichtigung). */
     Map<String, Object> handle(Json.Obj req, String scope, String who) {
+        return handle(req, scope, who, "https://<server>:8443");
+    }
+
+    /** {@code origin}: eigene Adresse aus Sicht des Aufrufers (für curl-Befehle und Links). */
+    Map<String, Object> handle(Json.Obj req, String scope, String who, String origin) {
         Object id = req.get("id") == null ? null : KiLink.plain(req.get("id"));
         String method = req.get("method") instanceof Json.Str s ? s.value() : "";
         if (req.get("id") == null) {
@@ -91,7 +151,7 @@ final class McpEndpoint {
                     }
                     yield Map.of("tools", list);
                 }
-                case "tools/call" -> call(req, scope, who);
+                case "tools/call" -> call(req, scope, who, origin);
                 default -> throw new RpcError(-32601, "Methode unbekannt: " + method);
             };
             Map<String, Object> out = new LinkedHashMap<>();
@@ -118,7 +178,11 @@ final class McpEndpoint {
         }
     }
 
-    private Object call(Json.Obj req, String scope, String who) throws RpcError {
+    private static String s(Json.Obj o, String k) {
+        return o.get(k) instanceof Json.Str v ? v.value() : null;
+    }
+
+    private Object call(Json.Obj req, String scope, String who, String origin) throws RpcError {
         if (!(req.get("params") instanceof Json.Obj p) || !(p.get("name") instanceof Json.Str n)) {
             throw new RpcError(-32602, "params.name fehlt");
         }
@@ -144,6 +208,33 @@ final class McpEndpoint {
                         "mcp:" + who);
                 case "nachricht" -> dash.broadcast(args.get("text") instanceof Json.Str s ? s.value() : "",
                         "mcp:" + who);
+                case "notizen_liste" -> Json.write(shop().werkstatt().noteList());
+                case "notiz_lesen" -> shop().werkstatt().readNote(s(args, "projekt"), s(args, "name"));
+                case "notizen_suchen" -> Json.write(shop().werkstatt().search(s(args, "suche")));
+                case "notiz_schreiben" -> Json.write(shop().werkstatt().writeNote(s(args, "projekt"), s(args, "name"),
+                        s(args, "text"), args.get("anhaengen") instanceof Json.Bool b && b.value()));
+                case "aufgaben_liste" -> Json.write(shop().werkstatt().tasks(s(args, "projekt")));
+                case "aufgabe_anlegen" -> Json.write(shop().werkstatt().addTask(s(args, "projekt"), s(args, "titel"),
+                        s(args, "text"), s(args, "prio")));
+                case "aufgabe_aendern" -> {
+                    long id = args.get("id") instanceof Json.Num num ? num.exactLong().orElse(-1) : -1;
+                    yield Json.write(shop().werkstatt().updateTask(id, s(args, "status"), s(args, "titel"),
+                            s(args, "text"), s(args, "prio")));
+                }
+                case "ablage_liste" -> Json.write(shop().ablage().list());
+                case "ablage_hochladen" -> {
+                    String token = shop().ablage().prepare(s(args, "projekt"), s(args, "name"), s(args, "version"),
+                            s(args, "notiz"));
+                    yield "Hochladen (15 min, einmal; -k wegen des eigenen Zertifikats):\ncurl -k -T \""
+                            + s(args, "name") + "\" " + origin + "/ablage/hochladen/" + token;
+                }
+                case "ablage_link" -> origin + "/ablage/datei/" + shop().ablage().downloadToken(s(args, "id"));
+                case "erreichbarkeit" -> Json.write(shop().erreichbarkeit().status());
+                case "ki_lokal" -> String.valueOf(dash.ki().askNodes(List.of(new KiLink.Turn("user",
+                        s(args, "frage") == null ? "" : s(args, "frage"))), "mcp:" + who).get("text"));
+                case "ki_claude" -> String.valueOf(dash.ki().askClaude(s(args, "modell"), "medium",
+                        List.of(new KiLink.Turn("user", s(args, "frage") == null ? "" : s(args, "frage"))),
+                        "mcp:" + who).get("text"));
                 default -> throw new RpcError(-32602, "Werkzeug unbekannt");
             };
             return Map.of("content", List.of(Map.of("type", "text", "text", text)), "isError", false);
