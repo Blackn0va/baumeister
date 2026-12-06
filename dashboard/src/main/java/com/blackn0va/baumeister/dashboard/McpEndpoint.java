@@ -39,6 +39,7 @@ final class McpEndpoint {
     private final Netzwerk netz = new Netzwerk(Clock.systemUTC());
     private volatile Leitstand leitstand;
     private volatile TestCenter tests;
+    private volatile Automatik automatik;
 
     McpEndpoint(Dashboard dash) {
         this(dash, null);
@@ -51,6 +52,10 @@ final class McpEndpoint {
 
     void leitstand(Leitstand l) {
         this.leitstand = l;
+    }
+
+    void automatik(Automatik a) {
+        this.automatik = a;
     }
 
     void tests(TestCenter t) {
@@ -174,6 +179,19 @@ final class McpEndpoint {
                 'L', (a, c) -> dash.helper().call("firewall zeigen").output()));
         t.add(new Tool("sicherheit_pruefen", "Sicherheitsprüfung", "Selbstprüfung: TLS, Rechte, Helfer, Firewall, RCON, "
                 + "Sitzungen.", schema(), 0, 'L', (a, c) -> tc().security()));
+        t.add(new Tool("bericht_heute", "Tagesbericht", "Tagesbericht von heute (oder einem Datum) als Markdown: "
+                + "Spieler, Leistung, Ereignisse, Zustand.", schema("datum?", "string", "JJJJ-MM-TT, Vorgabe heute"), 0,
+                'L', (a, c) -> ls().bericht(datum(a.s("datum")))));
+        t.add(new Tool("automatik", "Automatik", "Einstellungen und aktive Alarme der Automatik.", schema(), 0, 'L',
+                (a, c) -> {
+                    Automatik au = automatik;
+                    if (au == null) {
+                        throw new Dashboard.UserError(503, "Automatik nicht geladen.");
+                    }
+                    Map<String, Object> m = new LinkedHashMap<>(au.settings());
+                    m.remove("webhook_url"); // Webhook-Adressen enthalten oft ein Geheimnis (Discord-Token)
+                    return m;
+                }));
         t.add(new Tool("datenbanken_pruefen", "Datenbanken", "Plugin-Datenbanken (SQLite, H2): Kopf, Größe, Alter.",
                 schema(), 0, 'L', (a, c) -> tc().databases()));
         // ------------------------------------------------ Minecraft (lesen)
@@ -281,6 +299,12 @@ final class McpEndpoint {
                 "Knotenname"), 1, 'D', (a, c) -> dash.plugin().nodeAction(a.s("aktion"), a.s("name"), c.by())));
         t.add(new Tool("mods_link", "Mod-Link", "Download-Link fürs Modpaket für einen Spieler (24 h).", schema("name",
                 "string", "Spielername"), 1, 'S', (a, c) -> dash.plugin().modLink(a.s("name"), c.by())));
+        t.add(new Tool("bericht_speichern", "Tagesbericht speichern", "Tagesbericht als Notiz dev01/Bericht JJJJ-MM-TT"
+                + " ins Projektgedächtnis schreiben.", schema("datum?", "string", "JJJJ-MM-TT, Vorgabe heute"), 1, 'S',
+                (a, c) -> {
+                    java.time.LocalDate tag = datum(a.s("datum"));
+                    return shop().werkstatt().writeNote("dev01", "Bericht " + tag, ls().bericht(tag), false);
+                }));
         t.add(new Tool("sicherung_starten", "Sicherung jetzt", "Sicherung der Welt sofort starten.", schema(), 1, 'S',
                 (a, c) -> dash.startBackup(c.by())));
         t.add(new Tool("minecraft_starten", "Minecraft starten", "Den gestoppten Minecraft-Server starten.", schema(), 1,
@@ -347,6 +371,17 @@ final class McpEndpoint {
         return List.copyOf(t);
     }
 
+    static java.time.LocalDate datum(String s) throws Dashboard.UserError {
+        if (s == null || s.isBlank()) {
+            return java.time.LocalDate.now();
+        }
+        try {
+            return java.time.LocalDate.parse(s.strip());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new Dashboard.UserError(400, "Datum als JJJJ-MM-TT.");
+        }
+    }
+
     private static String nz(String s) {
         return s == null ? "" : s;
     }
@@ -376,7 +411,8 @@ final class McpEndpoint {
                             instanceof Json.Str v ? v.value() : PROTOCOL;
                     Map<String, Object> r = new LinkedHashMap<>();
                     r.put("protocolVersion", asked.compareTo("2025-03-26") >= 0 ? asked : PROTOCOL);
-                    r.put("capabilities", Map.of("tools", Map.of("listChanged", false)));
+                    r.put("capabilities", Map.of("tools", Map.of("listChanged", false), "resources",
+                            Map.of("listChanged", false), "prompts", Map.of("listChanged", false)));
                     r.put("serverInfo", Map.of("name", "baumeister-dashboard", "title", "dev01 – Server-Werkzeuge",
                             "version", "0.3.0"));
                     r.put("instructions", "Werkzeuge für den Server dev01 (Debian), den Minecraft-Server mit dem "
@@ -397,6 +433,11 @@ final class McpEndpoint {
                     yield Map.of("tools", list);
                 }
                 case "tools/call" -> call(req, level, new Ctx(who, origin));
+                case "resources/list" -> Map.of("resources", resources());
+                case "resources/read" -> readResource(req);
+                case "prompts/list" -> Map.of("prompts", PROMPTS.stream().map(p -> Map.of("name", p[0], "description",
+                        p[1])).toList());
+                case "prompts/get" -> prompt(req);
                 default -> throw new RpcError(-32601, "Methode unbekannt: " + method);
             };
             Map<String, Object> out = new LinkedHashMap<>();
@@ -411,6 +452,85 @@ final class McpEndpoint {
             out.put("error", Map.of("code", e.code, "message", e.getMessage()));
             return out;
         }
+    }
+
+    // ---------------------------------------------------------------- Ressourcen und Prompts
+
+    /**
+     * Ressourcen (Wunsch 2026-12-06: das Projektgedächtnis direkt als Kontext in Claude): jede Notiz als
+     * notiz://projekt/name, dazu dev01://status, dev01://ereignisse und dev01://bericht (heute). Nur lesen.
+     */
+    private List<Object> resources() throws RpcError {
+        List<Object> out = new ArrayList<>();
+        out.add(Map.of("uri", "dev01://status", "name", "Serverzustand", "mimeType", "application/json"));
+        out.add(Map.of("uri", "dev01://ereignisse", "name", "Letzte Ereignisse", "mimeType", "application/json"));
+        out.add(Map.of("uri", "dev01://bericht", "name", "Tagesbericht heute", "mimeType", "text/markdown"));
+        if (shop != null) {
+            try {
+                for (Map<String, Object> n : shop.werkstatt().noteList()) {
+                    String uri = "notiz://" + n.get("projekt") + "/" + java.net.URLEncoder.encode(
+                            String.valueOf(n.get("name")), java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20");
+                    out.add(Map.of("uri", uri, "name", n.get("projekt") + "/" + n.get("name"), "mimeType",
+                            "text/markdown", "description", "Notiz im Projektgedächtnis"));
+                }
+            } catch (IOException e) {
+                throw new RpcError(-32603, "Notizen nicht lesbar.");
+            }
+        }
+        return out;
+    }
+
+    private Object readResource(Json.Obj req) throws RpcError {
+        String uri = req.get("params") instanceof Json.Obj p && p.get("uri") instanceof Json.Str u ? u.value() : "";
+        try {
+            String text;
+            String mime = "application/json";
+            if (uri.equals("dev01://status")) {
+                text = Json.write(dash.overview());
+            } else if (uri.equals("dev01://ereignisse")) {
+                text = Json.write(ls().ereignisse.since(0, 100));
+            } else if (uri.equals("dev01://bericht")) {
+                text = ls().bericht(java.time.LocalDate.now());
+                mime = "text/markdown";
+            } else if (uri.startsWith("notiz://") && uri.indexOf('/', 8) > 8) {
+                int slash = uri.indexOf('/', 8);
+                String projekt = uri.substring(8, slash);
+                String name = java.net.URLDecoder.decode(uri.substring(slash + 1), java.nio.charset.StandardCharsets.UTF_8);
+                text = shop().werkstatt().readNote(projekt, name);
+                mime = "text/markdown";
+            } else {
+                throw new RpcError(-32002, "Ressource unbekannt: " + uri);
+            }
+            return Map.of("contents", List.of(Map.of("uri", uri, "mimeType", mime, "text", text)));
+        } catch (Dashboard.UserError | IOException e) {
+            throw new RpcError(-32002, e.getMessage());
+        }
+    }
+
+    private static final List<String[]> PROMPTS = List.of(
+            new String[] {"server_ueberblick", "Kurzer Lagebericht zu dev01 und dem Minecraft-Server."},
+            new String[] {"fehler_analysieren", "Fehler und Lags der letzten Tage aus den Logs auswerten."},
+            new String[] {"release_vorbereiten", "Release eines Projekts vorbereiten (Notizen, Aufgaben, Ablage)."});
+
+    private Object prompt(Json.Obj req) throws RpcError {
+        String name = req.get("params") instanceof Json.Obj p && p.get("name") instanceof Json.Str s ? s.value() : "";
+        String projekt = req.get("params") instanceof Json.Obj p && p.get("arguments") instanceof Json.Obj a
+                && a.get("projekt") instanceof Json.Str s ? s.value() : "streamwizard";
+        String text = switch (name) {
+            case "server_ueberblick" -> "Gib mir einen kurzen Lagebericht zu dev01: Nutze server_status, ereignisse und "
+                    + "verlauf (1440 Minuten). Nenne Auffälligkeiten (Lags, Fehler, Platte, RAM, ausgefallene Dienste, "
+                    + "ausstehende Updates) und schlage konkrete nächste Schritte vor. Kurz, auf Deutsch.";
+            case "fehler_analysieren" -> "Suche mit log_suchen nach \"ERROR\" und \"Can't keep up\" (7 Tage) und mit "
+                    + "ereignisse nach Fehlern. Fasse die Ursachen zusammen, gruppiert nach Plugin/Bereich, mit Häufigkeit "
+                    + "und erstem/letztem Auftreten. Schlage Abhilfe vor. Auf Deutsch.";
+            case "release_vorbereiten" -> "Bereite ein Release von „" + projekt + "“ vor: Lies die Notizen des Projekts "
+                    + "(notizen_liste, notiz_lesen), die offenen Aufgaben (aufgaben_liste) und die Ablage (ablage_liste). "
+                    + "Erstelle eine Checkliste (Bau, Tests, Signatur, Changelog, Upload) und markiere, was fehlt. "
+                    + "Schreibe die Checkliste als Notiz „Release-Checkliste“ (notiz_schreiben), wenn ich zustimme.";
+            default -> throw new RpcError(-32602, "Prompt unbekannt: " + name);
+        };
+        return Map.of("description", name, "messages", List.of(Map.of("role", "user", "content",
+                Map.of("type", "text", "text", text))));
     }
 
     static final class RpcError extends Exception {

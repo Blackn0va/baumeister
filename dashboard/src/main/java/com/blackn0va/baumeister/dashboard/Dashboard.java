@@ -87,6 +87,10 @@ final class Dashboard {
         return helper;
     }
 
+    List<Map<String, String>> servicesNow() {
+        return services.get();
+    }
+
     Map<String, Object> minecraftNow() {
         return minecraft.get();
     }

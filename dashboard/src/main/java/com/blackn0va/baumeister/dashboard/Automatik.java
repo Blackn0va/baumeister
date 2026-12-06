@@ -1,0 +1,328 @@
+package com.blackn0va.baumeister.dashboard;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+import java.util.logging.Logger;
+import java.util.regex.Pattern;
+
+/**
+ * Automatik (2026-12-06): Was der Server ohne Zutun tun soll.
+ *
+ * - Täglicher Minecraft-Neustart zur eingestellten Zeit, über den Planer – also mit Ansage im Spiel und abbrechbar.
+ *   Ab Werk AUS: Ein Neustart unter Spielern ist eine Entscheidung des Admins (Gedaechtnis.md).
+ * - Täglicher Bericht als Notiz „dev01 / Bericht JJJJ-MM-TT“ im Projektgedächtnis (Tagesbericht).
+ * - Alarme mit Hysterese: TPS unter Schwelle (über 3 Messungen), Platte über, RAM über, ein angezeigter Dienst
+ *   „failed“, ein Erreichbarkeits-Ziel gestört. Ein Alarm meldet sich beim Eintreten und bei der Erholung – nicht
+ *   jede Minute erneut.
+ * - Benachrichtigung an einen Webhook (Discord, ntfy oder JSON), ab Werk leer. Nur https, keine Zugangsdaten in der
+ *   Adresse, höchstens eine Meldung je Alarm und 60 s; Versand im Hintergrund, Fehler landen im Log.
+ *
+ * Zeiten in der Zeitzone des Servers (dev01: Europe/Berlin). Einstellungen in automatik.json im Zustandsordner.
+ * Threads: tick() aus dem Takt (alle 30 s), Einstellungen von HTTP-Threads; synchronized. Fehler: nie nach außen aus
+ * tick() – Takt läuft weiter.
+ */
+final class Automatik {
+
+    static final Pattern TIME = Pattern.compile("([01]\\d|2[0-3]):[0-5]\\d");
+    private static final Logger LOG = Logger.getLogger("dashboard");
+
+    /** Werte, die der Takt braucht – als Lieferanten, damit der Test sie setzen kann. */
+    record Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
+            Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit) {
+    }
+
+    interface Aktionen {
+        void neustartPlanen(int vorlaufS) throws Dashboard.UserError;
+
+        void berichtSchreiben(LocalDate tag) throws Dashboard.UserError, IOException;
+    }
+
+    private final Path file;
+    private final Clock clock;
+    private final Ereignisse ereignisse;
+    private final Quellen quellen;
+    private final Aktionen aktionen;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8))
+            .followRedirects(HttpClient.Redirect.NEVER).build();
+    private final ExecutorService sender = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "dashboard-webhook");
+        t.setDaemon(true);
+        return t;
+    });
+    private Map<String, Object> cfg = defaults();
+    private final Map<String, Boolean> aktiv = new HashMap<>();
+    private final Map<String, Long> zuletztGesendet = new HashMap<>();
+    private int tpsNiedrig;
+    private final List<String> gesendet = new ArrayList<>();
+
+    Automatik(Path file, Clock clock, Ereignisse ereignisse, Quellen quellen, Aktionen aktionen) throws IOException {
+        this.file = file;
+        this.clock = clock;
+        this.ereignisse = ereignisse;
+        this.quellen = quellen;
+        this.aktionen = aktionen;
+        if (Files.exists(file)) {
+            try {
+                if (KiLink.plain(Json.parse(Files.readString(file, StandardCharsets.UTF_8), 6)) instanceof Map<?, ?> m) {
+                    Map<String, Object> merged = defaults();
+                    m.forEach((k, v) -> {
+                        if (merged.containsKey(k)) {
+                            merged.put((String) k, v);
+                        }
+                    });
+                    cfg = merged;
+                }
+            } catch (Json.JsonException | ClassCastException e) {
+                throw new IOException("automatik.json kaputt – prüfen statt überschreiben: " + file, e);
+            }
+        }
+    }
+
+    static Map<String, Object> defaults() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("neustart_an", false);
+        m.put("neustart_zeit", "05:00");
+        m.put("neustart_vorlauf_s", 300L);
+        m.put("bericht_an", true);
+        m.put("bericht_zeit", "23:55");
+        m.put("alarme_an", true);
+        m.put("tps_unter", 15L);
+        m.put("platte_über", 90L);
+        m.put("ram_über", 95L);
+        m.put("webhook_url", "");
+        m.put("webhook_art", "discord");
+        m.put("letzter_neustart", "");
+        m.put("letzter_bericht", "");
+        return m;
+    }
+
+    synchronized Map<String, Object> settings() {
+        Map<String, Object> m = new LinkedHashMap<>(cfg);
+        m.put("alarme_aktiv", aktiv.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey).toList());
+        return m;
+    }
+
+    synchronized void update(Map<String, String> f) throws Dashboard.UserError, IOException {
+        Map<String, Object> n = new LinkedHashMap<>(cfg);
+        for (String k : List.of("neustart_an", "bericht_an", "alarme_an")) {
+            if (f.containsKey(k)) {
+                n.put(k, "ja".equals(f.get(k)) || "true".equals(f.get(k)));
+            }
+        }
+        for (String k : List.of("neustart_zeit", "bericht_zeit")) {
+            if (f.containsKey(k)) {
+                if (!TIME.matcher(f.get(k)).matches()) {
+                    throw new Dashboard.UserError(400, "Uhrzeit als HH:MM.");
+                }
+                n.put(k, f.get(k));
+            }
+        }
+        num(f, n, "neustart_vorlauf_s", 0, 3600);
+        num(f, n, "tps_unter", 1, 20);
+        num(f, n, "platte_über", 50, 99);
+        num(f, n, "ram_über", 50, 99);
+        if (f.containsKey("webhook_art")) {
+            if (!List.of("discord", "ntfy", "json").contains(f.get("webhook_art"))) {
+                throw new Dashboard.UserError(400, "Webhook-Art: discord, ntfy oder json.");
+            }
+            n.put("webhook_art", f.get("webhook_art"));
+        }
+        if (f.containsKey("webhook_url")) {
+            String u = f.get("webhook_url").strip();
+            if (!u.isEmpty()) {
+                URI uri = Erreichbarkeit.checkUrl(u);
+                if (!"https".equals(uri.getScheme())) {
+                    throw new Dashboard.UserError(400, "Webhook nur über https.");
+                }
+            }
+            n.put("webhook_url", u);
+        }
+        cfg = n;
+        save();
+    }
+
+    private static void num(Map<String, String> f, Map<String, Object> n, String k, long min, long max)
+            throws Dashboard.UserError {
+        if (!f.containsKey(k)) {
+            return;
+        }
+        try {
+            long v = Long.parseLong(f.get(k).strip());
+            if (v < min || v > max) {
+                throw new Dashboard.UserError(400, k + " zwischen " + min + " und " + max + ".");
+            }
+            n.put(k, v);
+        } catch (NumberFormatException e) {
+            throw new Dashboard.UserError(400, k + " ist keine Zahl.");
+        }
+    }
+
+    private void save() throws IOException {
+        Path tmp = file.resolveSibling(file.getFileName() + ".neu");
+        Files.writeString(tmp, Json.write(cfg), StandardCharsets.UTF_8);
+        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    // ---------------------------------------------------------------- Takt
+
+    /** Alle 30 s: Zeitpläne und Alarme. */
+    synchronized void tick() {
+        ZonedDateTime now = ZonedDateTime.now(clock);
+        LocalDate today = now.toLocalDate();
+        try {
+            if (Boolean.TRUE.equals(cfg.get("neustart_an")) && due(now, (String) cfg.get("neustart_zeit"),
+                    (String) cfg.get("letzter_neustart"))) {
+                cfg.put("letzter_neustart", today.toString());
+                save();
+                long vorlauf = ((Number) cfg.get("neustart_vorlauf_s")).longValue();
+                aktionen.neustartPlanen((int) vorlauf);
+                ereignisse.add("automatik", "Geplanter Tagesneustart angestoßen (Vorlauf " + vorlauf + " s).", "aktion");
+            }
+            if (Boolean.TRUE.equals(cfg.get("bericht_an")) && due(now, (String) cfg.get("bericht_zeit"),
+                    (String) cfg.get("letzter_bericht"))) {
+                cfg.put("letzter_bericht", today.toString());
+                save();
+                aktionen.berichtSchreiben(today);
+                ereignisse.add("automatik", "Tagesbericht " + today + " ins Projektgedächtnis geschrieben.", "gut");
+            }
+        } catch (Dashboard.UserError | IOException e) {
+            LOG.warning("dashboard | automatik_fehler | grund=" + e.getMessage());
+            ereignisse.add("alarm", "Automatik: " + e.getMessage(), "fehler");
+        }
+        if (Boolean.TRUE.equals(cfg.get("alarme_an"))) {
+            alarme();
+        }
+    }
+
+    /** Fällig, wenn die Uhrzeit erreicht und heute noch nicht gelaufen ist (höchstens 2 h danach – nach einem langen
+     * Ausfall keine Nachholung mitten am Tag). */
+    static boolean due(ZonedDateTime now, String hhmm, String lastDay) {
+        LocalTime at = LocalTime.parse(hhmm);
+        LocalTime t = now.toLocalTime();
+        // Ohne Umlauf über Mitternacht: Bei 23:55 endet das Fenster um 23:59 (der nächste Tag hat ein neues Datum).
+        return !now.toLocalDate().toString().equals(lastDay) && !t.isBefore(at)
+                && Duration.between(at, t).toMinutes() < 120;
+    }
+
+    private void alarme() {
+        Map<String, Object> host = quellen.rechner().get();
+        Map<String, Object> mc = quellen.minecraft().get();
+        // TPS: nur, wenn Spieler online sind und TPS bekannt (ohne Spieler pausiert Paper teils absichtlich).
+        double tps = mc.get("tps") instanceof List<?> l && !l.isEmpty() && l.get(0) instanceof Number x
+                ? x.doubleValue() : -1;
+        int online = mc.get("online") instanceof Number o ? o.intValue() : 0;
+        long grenze = ((Number) cfg.get("tps_unter")).longValue();
+        tpsNiedrig = tps >= 0 && online > 0 && tps < grenze ? tpsNiedrig + 1 : 0;
+        setze("tps", tpsNiedrig >= 3, "TPS seit 3 Messungen unter " + grenze + " (jetzt " + tps + ", " + online
+                + " Spieler).", "TPS wieder normal.");
+        long platte = ((Number) cfg.get("platte_über")).longValue();
+        if (host.get("platten") instanceof List<?> pl) {
+            for (Object o : pl) {
+                if (o instanceof Map<?, ?> d && d.get("gesamt") instanceof Number g && d.get("frei") instanceof Number fr
+                        && g.longValue() > 0) {
+                    double belegt = 100.0 * (g.longValue() - fr.longValue()) / g.longValue();
+                    setze("platte:" + d.get("pfad"), belegt > platte, "Platte " + d.get("pfad") + " zu "
+                            + Math.round(belegt) + " % voll.", "Platte " + d.get("pfad") + " wieder unter " + platte
+                            + " %.");
+                }
+            }
+        }
+        if (host.get("ram_gesamt") instanceof Number t && host.get("ram_verfügbar") instanceof Number v
+                && t.longValue() > 0 && v.longValue() >= 0) {
+            double ram = 100.0 * (t.longValue() - v.longValue()) / t.longValue();
+            long ramGrenze = ((Number) cfg.get("ram_über")).longValue();
+            setze("ram", ram > ramGrenze, "Arbeitsspeicher zu " + Math.round(ram) + " % belegt.",
+                    "Arbeitsspeicher wieder unter " + ramGrenze + " %.");
+        }
+        for (Map<String, String> d : quellen.dienste().get()) {
+            String id = d.getOrDefault("Id", "?");
+            setze("dienst:" + id, "failed".equals(d.get("ActiveState")), "Dienst " + id + " ist ausgefallen (failed).",
+                    "Dienst " + id + " läuft wieder.");
+        }
+        for (Map<String, Object> z : quellen.erreichbarkeit().get()) {
+            if (z.get("letztes") instanceof Map<?, ?> l) {
+                setze("ziel:" + z.get("name"), Boolean.FALSE.equals(l.get("ok")), "„" + z.get("name")
+                        + "“ nicht erreichbar.", "„" + z.get("name") + "“ wieder erreichbar.");
+            }
+        }
+    }
+
+    private void setze(String key, boolean jetzt, String meldung, String erholt) {
+        boolean vorher = aktiv.getOrDefault(key, false);
+        if (jetzt == vorher) {
+            return;
+        }
+        aktiv.put(key, jetzt);
+        ereignisse.add("alarm", (jetzt ? "Alarm: " : "Erledigt: ") + (jetzt ? meldung : erholt), jetzt ? "fehler" : "gut");
+        LOG.warning("dashboard | alarm | schlüssel=" + key + " aktiv=" + jetzt);
+        // Bremse je Schlüssel UND Richtung: Vorher teilten sich Alarm und Erholung eine Minute – erholte sich etwas
+        // schnell, verschluckte die Bremse das „wieder in Ordnung“ und der Webhook zeigte den Alarm als offen
+        // (gefunden 2026-12-06 im AutomatikTest).
+        melde(key + (jetzt ? ":an" : ":aus"), (jetzt ? "⚠ " : "✓ ") + (jetzt ? meldung : erholt));
+    }
+
+    // ---------------------------------------------------------------- Webhook
+
+    /** An den Webhook schicken (im Hintergrund); höchstens eine Meldung je Schlüssel und Minute. */
+    synchronized void melde(String key, String text) {
+        String url = (String) cfg.get("webhook_url");
+        if (url == null || url.isBlank()) {
+            return;
+        }
+        long now = clock.millis();
+        Long last = zuletztGesendet.get(key);
+        if (last != null && now - last < 60_000) {
+            return;
+        }
+        zuletztGesendet.put(key, now);
+        String art = (String) cfg.get("webhook_art");
+        String body = switch (art) {
+            case "ntfy" -> text;
+            case "json" -> Json.write(Map.of("text", text, "quelle", "dev01"));
+            default -> Json.write(Map.of("content", "**dev01** " + text));
+        };
+        String type = "ntfy".equals(art) ? "text/plain; charset=utf-8" : "application/json";
+        sender.submit(() -> {
+            try {
+                HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
+                        .header("Content-Type", type).header("User-Agent", "baumeister-dashboard")
+                        .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build(),
+                        HttpResponse.BodyHandlers.discarding());
+                synchronized (this) {
+                    gesendet.add(r.statusCode() + " " + text);
+                }
+                if (r.statusCode() >= 300) {
+                    LOG.warning("dashboard | webhook_abgelehnt | status=" + r.statusCode());
+                }
+            } catch (IOException e) {
+                LOG.warning("dashboard | webhook_fehler | grund=" + e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    synchronized List<String> gesendet() {
+        return new ArrayList<>(gesendet);
+    }
+}

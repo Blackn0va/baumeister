@@ -568,6 +568,54 @@
       </article>
     </section>
 
+    <!-- ======================================================== Automatik -->
+    <section data-seite="automatik" class="raster" hidden>
+      <article class="karte">
+        <h2>Täglicher Neustart von Minecraft</h2>
+        <form id="auto-neustart" class="stapel">
+          <label class="schalter"><input type="checkbox" id="auto-neustart-an"> täglich neu starten</label>
+          <div class="zeile"><label for="auto-neustart-zeit">um</label><input id="auto-neustart-zeit" type="time" required>
+            <label for="auto-neustart-vorlauf">Vorlauf</label>
+            <select id="auto-neustart-vorlauf"><option value="60">1 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="900">15 min</option></select></div>
+          <p class="neben">Mit Ansage im Spiel und abbrechbar wie ein Neustart von Hand. Ab Werk aus.</p>
+          <button type="submit">Speichern</button>
+        </form>
+      </article>
+      <article class="karte">
+        <h2>Tagesbericht</h2>
+        <form id="auto-bericht" class="stapel">
+          <label class="schalter"><input type="checkbox" id="auto-bericht-an"> jeden Tag als Notiz „dev01 / Bericht …“</label>
+          <div class="zeile"><label for="auto-bericht-zeit">um</label><input id="auto-bericht-zeit" type="time" required></div>
+          <div class="zeile"><button type="submit">Speichern</button><button type="button" id="bericht-jetzt" class="leise">Jetzt erstellen</button></div>
+        </form>
+      </article>
+      <article class="karte">
+        <h2>Alarme</h2>
+        <form id="auto-alarme" class="stapel">
+          <label class="schalter"><input type="checkbox" id="auto-alarme-an"> Alarme an</label>
+          <div class="zeile"><label for="auto-tps">TPS unter</label><input id="auto-tps" type="number" min="1" max="20" class="zahl">
+            <label for="auto-platte">Platte über %</label><input id="auto-platte" type="number" min="50" max="99" class="zahl">
+            <label for="auto-ram">RAM über %</label><input id="auto-ram" type="number" min="50" max="99" class="zahl"></div>
+          <p class="neben">Dazu immer: ausgefallene Dienste und gestörte Erreichbarkeits-Ziele. Jeder Alarm meldet sich beim Eintreten und bei der Erholung.</p>
+          <p class="neben" id="auto-aktiv"></p>
+          <button type="submit">Speichern</button>
+        </form>
+      </article>
+      <article class="karte">
+        <h2>Benachrichtigung</h2>
+        <form id="auto-webhook" class="stapel">
+          <select id="auto-webhook-art"><option value="discord">Discord-Webhook</option><option value="ntfy">ntfy</option><option value="json">JSON (eigener Dienst)</option></select>
+          <input id="auto-webhook-url" type="password" placeholder="https://… (leer = aus)" autocomplete="off">
+          <p class="neben">Alarme und Automatik-Meldungen gehen zusätzlich dorthin (höchstens eine je Alarm und Minute).</p>
+          <div class="zeile"><button type="submit">Speichern</button><button type="button" id="auto-test" class="leise">Testmeldung</button></div>
+        </form>
+      </article>
+      <article class="karte breit">
+        <h2>Tagesbericht heute <button id="bericht-neu" class="klein leise">Aktualisieren</button></h2>
+        <pre id="bericht-text" class="log kurz bericht"></pre>
+      </article>
+    </section>
+
     <!-- ======================================================== Sicherheit -->
     <section data-seite="test" class="raster" hidden>
       <article class="karte breit">

@@ -1,0 +1,202 @@
+package com.blackn0va.baumeister.dashboard;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Automatik 2026-12-06: Zeitpläne, Alarme, Webhook, Tagesbericht, MCP-Ressourcen. */
+class AutomatikTest {
+
+    @TempDir
+    Path dir;
+
+    /** Verstellbare Uhr mit Zone (TestClock ist UTC). */
+    static final class ZoneClock extends Clock {
+        Instant now;
+        final ZoneId zone;
+
+        ZoneClock(String start, ZoneId zone) {
+            this.now = Instant.parse(start);
+            this.zone = zone;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return zone;
+        }
+
+        @Override
+        public Clock withZone(ZoneId z) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    @Test
+    void dueWindowIncludingLateEvening() {
+        ZoneId z = ZoneOffset.UTC;
+        assertTrue(Automatik.due(ZonedDateTime.of(2026, 12, 6, 5, 0, 30, 0, z), "05:00", ""));
+        assertFalse(Automatik.due(ZonedDateTime.of(2026, 12, 6, 5, 0, 30, 0, z), "05:00", "2026-12-06"),
+                "heute schon gelaufen");
+        assertFalse(Automatik.due(ZonedDateTime.of(2026, 12, 6, 4, 59, 0, 0, z), "05:00", ""));
+        assertFalse(Automatik.due(ZonedDateTime.of(2026, 12, 6, 8, 0, 0, 0, z), "05:00", ""),
+                "nach 2 h keine Nachholung");
+        assertTrue(Automatik.due(ZonedDateTime.of(2026, 12, 6, 23, 57, 0, 0, z), "23:55", ""), "spät am Abend");
+    }
+
+    private final Map<String, Object> host = new HashMap<>();
+    private final Map<String, Object> mc = new HashMap<>();
+    private final List<Map<String, String>> dienste = new ArrayList<>();
+    private final List<String> aufrufe = new ArrayList<>();
+
+    private Automatik automatik(Clock clock, Ereignisse e) throws Exception {
+        return new Automatik(dir.resolve("a.json"), clock, e, new Automatik.Quellen(() -> host, () -> mc,
+                () -> dienste, List::of), new Automatik.Aktionen() {
+                    @Override
+                    public void neustartPlanen(int vorlaufS) {
+                        aufrufe.add("neustart " + vorlaufS);
+                    }
+
+                    @Override
+                    public void berichtSchreiben(LocalDate tag) {
+                        aufrufe.add("bericht " + tag);
+                    }
+                });
+    }
+
+    @Test
+    void schedulesRunOncePerDayAndRestartIsOffByDefault() throws Exception {
+        ZoneClock clock = new ZoneClock("2026-12-06T05:01:00Z", ZoneOffset.UTC);
+        Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
+        Automatik a = automatik(clock, e);
+        a.tick();
+        assertEquals(List.of(), aufrufe, "Neustart ab Werk aus, Bericht erst 23:55");
+        a.update(Map.of("neustart_an", "ja", "neustart_zeit", "05:00", "neustart_vorlauf_s", "300"));
+        a.tick();
+        a.tick();
+        assertEquals(List.of("neustart 300"), aufrufe, "genau einmal am Tag");
+        clock.now = Instant.parse("2026-12-06T23:56:00Z");
+        a.tick();
+        assertEquals("bericht 2026-12-06", aufrufe.get(1));
+        Automatik again = automatik(clock, e);
+        again.tick();
+        assertEquals(2, aufrufe.size(), "Einstellung und „heute gelaufen“ überstehen Neustart");
+        assertThrows(Dashboard.UserError.class, () -> a.update(Map.of("neustart_zeit", "25:00")));
+        assertThrows(Dashboard.UserError.class, () -> a.update(Map.of("webhook_url", "http://unsicher.example/x")));
+        assertThrows(Dashboard.UserError.class, () -> a.update(Map.of("neustart_vorlauf_s", "99999")));
+    }
+
+    @Test
+    void alarmsFireOnEnterAndRecoveryOnlyAndGoToWebhook() throws Exception {
+        List<String> empfangen = new CopyOnWriteArrayList<>();
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 4);
+        s.createContext("/", ex -> {
+            empfangen.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            ex.sendResponseHeaders(204, -1);
+            ex.close();
+        });
+        s.start();
+        try {
+            ZoneClock clock = new ZoneClock("2026-12-06T12:00:00Z", ZoneOffset.UTC);
+            Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
+            Automatik a = automatik(clock, e);
+            // Test-Umweg: https verlangt die Einstellung; der lokale Empfänger spricht http – direkt eintragen.
+            Files.writeString(dir.resolve("a.json"), "{\"webhook_url\":\"http://127.0.0.1:" + s.getAddress().getPort()
+                    + "/hook\",\"webhook_art\":\"discord\"}");
+            a = automatik(clock, e);
+            host.put("platten", List.of(Map.of("pfad", "/", "gesamt", 100L, "frei", 5L)));
+            host.put("ram_gesamt", 100L);
+            host.put("ram_verfügbar", 50L);
+            mc.put("online", 2);
+            mc.put("tps", List.of(12.0));
+            dienste.add(new HashMap<>(Map.of("Id", "minecraft.service", "ActiveState", "failed")));
+            a.tick();
+            a.tick();
+            List<String> texte = e.since(0, 100).stream().map(x -> String.valueOf(x.get("text"))).toList();
+            assertEquals(1, texte.stream().filter(t -> t.contains("Platte / zu 95 %")).count(), "nur beim Eintreten");
+            assertEquals(1, texte.stream().filter(t -> t.contains("minecraft.service ist ausgefallen")).count());
+            assertFalse(texte.stream().anyMatch(t -> t.contains("TPS")), "TPS erst nach 3 Messungen");
+            a.tick();
+            assertTrue(e.since(0, 100).stream().anyMatch(x -> String.valueOf(x.get("text")).contains("TPS seit 3")));
+            host.put("platten", List.of(Map.of("pfad", "/", "gesamt", 100L, "frei", 50L)));
+            a.tick();
+            assertTrue(e.since(0, 100).stream().anyMatch(x -> String.valueOf(x.get("text"))
+                    .startsWith("Erledigt: Platte / wieder")));
+            for (int i = 0; i < 50 && empfangen.size() < 4; i++) {
+                Thread.sleep(100);
+            }
+            assertTrue(empfangen.size() >= 4, "Webhook bekam die Alarme: " + empfangen);
+            assertTrue(empfangen.get(0).startsWith("{\"content\":\"**dev01** "), empfangen.get(0));
+        } finally {
+            s.stop(0);
+        }
+    }
+
+    @Test
+    void reportSummarisesTheDay() {
+        ZoneId z = ZoneOffset.UTC;
+        long t0 = Instant.parse("2026-12-06T10:00:00Z").toEpochMilli();
+        List<Object> punkte = List.of(List.of(t0, 10.0, 60.0, 3.0, 19.5), List.of(t0 + 60_000, 20.0, 70.0, 5.0, 17.0),
+                List.of(Instant.parse("2026-12-05T10:00:00Z").toEpochMilli(), 99.0, 99.0, 50.0, 1.0));
+        List<Map<String, Object>> ev = List.of(Map.of("zeit_ms", t0, "art", "betreten", "text", "Alex kam"),
+                Map.of("zeit_ms", t0 + 1, "art", "fehler", "text", "Ups"),
+                Map.of("zeit_ms", t0 + 2, "art", "alarm", "text", "Alarm: Platte"));
+        List<Map<String, Object>> spieler = List.of(Map.of("name", "Alex", "zuletzt_ms", t0),
+                Map.of("name", "Alt", "zuletzt_ms", t0 - 86_400_000L * 3));
+        String r = Tagesbericht.build(LocalDate.of(2026, 12, 6), z, punkte, ev, spieler,
+                Map.of("dienste", List.of(Map.of("Id", "minecraft.service", "ActiveState", "active", "NRestarts", "0"))));
+        assertTrue(r.contains("Höchstens gleichzeitig: 5"), r);
+        assertTrue(r.contains("TPS: Mittel 18,3, Tief 17,0"), r);
+        assertTrue(r.contains("Zuletzt online an diesem Tag: Alex\n"), "Vortage zählen nicht");
+        assertTrue(r.contains("Beitritte: 1, Fehler: 1"), r);
+        assertTrue(r.contains("Alarm: Platte") && r.contains("minecraft.service: active"), r);
+    }
+
+    @Test
+    void mcpOffersNotesAsResourcesAndPrompts() throws Exception {
+        TestClock clock = new TestClock(Instant.parse("2026-12-06T12:00:00Z"));
+        Workshop shop = new Workshop(new Werkstatt(dir, clock), new Ablage(dir.resolve("ab"), clock, 10, 10),
+                new Erreichbarkeit(dir.resolve("e.json"), clock));
+        shop.werkstatt().writeNote("streamwizard", "Release Plan", "# Plan", false);
+        McpEndpoint m = new McpEndpoint(null, shop);
+        String list = Json.write(m.handle((Json.Obj) Json.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":"
+                + "\"resources/list\"}", 8), "lesen", "t"));
+        assertTrue(list.contains("notiz://streamwizard/Release%20Plan"), list);
+        String read = Json.write(m.handle((Json.Obj) Json.parse("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":"
+                + "\"resources/read\",\"params\":{\"uri\":\"notiz://streamwizard/Release%20Plan\"}}", 8), "lesen", "t"));
+        assertTrue(read.contains("\"text\":\"# Plan\""), read);
+        String bad = Json.write(m.handle((Json.Obj) Json.parse("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":"
+                + "\"resources/read\",\"params\":{\"uri\":\"notiz://../../etc/passwd\"}}", 8), "lesen", "t"));
+        assertTrue(bad.contains("\"error\""), bad);
+        String prompts = Json.write(m.handle((Json.Obj) Json.parse("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":"
+                + "\"prompts/get\",\"params\":{\"name\":\"release_vorbereiten\",\"arguments\":{\"projekt\":\"kraken\"}}}",
+                8), "lesen", "t"));
+        assertTrue(prompts.contains("„kraken“"), prompts);
+        assertEquals(Duration.ofSeconds(0), Duration.ZERO);
+    }
+}

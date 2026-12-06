@@ -70,6 +70,12 @@ final class Leitstand {
         return out;
     }
 
+    /** Tagesbericht als Markdown (siehe Tagesbericht). */
+    String bericht(java.time.LocalDate tag) {
+        return Tagesbericht.build(tag, java.time.ZoneId.systemDefault(), metriken.query(clock.millis(), 2 * 1440),
+                ereignisse.since(0, Ereignisse.KEEP), buch.all(), dash.overview());
+    }
+
     /** Einmal je Minute aus dem Takt: Rechner- und Minecraft-Werte in den Verlauf. */
     void sampleMinute() {
         Map<String, Object> host = dash.stats().snapshot();

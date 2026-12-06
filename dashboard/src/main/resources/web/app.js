@@ -156,7 +156,7 @@ $('abmelden').addEventListener('click', async () => {
 // Drei Bereiche (Wunsch 2026-12-06: „das eine ist System, das andere Minecraft, dann MCP“), je mit eigenen Seiten.
 // Die Seiten behalten ihre alten Namen, damit Lesezeichen wie #konsole weiter funktionieren.
 const BEREICHE = {
-  system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['test', 'Sicherheit']],
+  system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['automatik', 'Automatik'], ['test', 'Sicherheit']],
   minecraft: [['leitstand', 'Leitstand'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['mods', 'Mods'],
     ['knoten', 'Knoten']],
   werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
@@ -200,6 +200,7 @@ function wechsle(name) {
   if (name === 'mcp') ladeMcpHilfe();
   if (name === 'leitstand') starteLeitstand();
   if (name === 'spielerbuch') ladeSpielerbuch();
+  if (name === 'automatik') ladeAutomatik();
   if (name === 'übersicht') ladeVerlauf();
   if (name === 'notizen') ladeNotizen();
   if (name === 'aufgaben') ladeAufgaben();
@@ -1546,6 +1547,7 @@ function paletteEinträge() {
   e.push({ text: 'Neue Aufgabe', unter: 'Werkstatt', tun: () => { wechsle('aufgaben'); $('aufgabe-titel').focus(); } });
   e.push({ text: 'Datei in die Ablage hochladen', unter: 'Werkstatt', tun: () => { wechsle('ablage'); $('ablage-datei').click(); } });
   e.push({ text: 'Claude fragen', unter: 'KI', tun: () => { wechsle('ki'); $('ki-frage').focus(); } });
+  e.push({ text: 'Tagesbericht ansehen', unter: 'System', tun: () => wechsle('automatik') });
   e.push({ text: 'Sicherheit prüfen', unter: 'System', tun: () => { wechsle('test'); $('test-sicherheit').click(); } });
   return e;
 }
@@ -1694,6 +1696,47 @@ async function zeigeProfil(uuid) {
 
 $('profil-zu').addEventListener('click', () => $('profil').close());
 $('profil').addEventListener('click', (ev) => { if (ev.target === $('profil')) $('profil').close(); });
+
+// ---------------------------------------------------------------- Automatik
+
+async function ladeAutomatik() {
+  let d;
+  try { d = await api('automatik'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  $('auto-neustart-an').checked = d.neustart_an;
+  $('auto-neustart-zeit').value = d.neustart_zeit;
+  $('auto-neustart-vorlauf').value = String(d.neustart_vorlauf_s);
+  $('auto-bericht-an').checked = d.bericht_an;
+  $('auto-bericht-zeit').value = d.bericht_zeit;
+  $('auto-alarme-an').checked = d.alarme_an;
+  $('auto-tps').value = d.tps_unter;
+  $('auto-platte').value = d['platte_über'];
+  $('auto-ram').value = d['ram_über'];
+  $('auto-webhook-art').value = d.webhook_art;
+  $('auto-webhook-url').value = d.webhook_url;
+  $('auto-aktiv').textContent = d.alarme_aktiv.length ? 'Aktiv: ' + d.alarme_aktiv.join(', ') : 'Kein Alarm aktiv.';
+  ladeBericht();
+}
+
+async function ladeBericht() {
+  try { $('bericht-text').textContent = (await api('bericht')).text; } catch (e) { /* Leitstand fehlt */ }
+}
+
+function speichereAutomatik(ev, felder) {
+  ev.preventDefault();
+  aktion(ev.submitter, async () => { await api('automatik', felder()); ladeAutomatik(); return 'Gespeichert.'; });
+}
+
+$('auto-neustart').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ neustart_an: $('auto-neustart-an').checked ? 'ja' : 'nein',
+  neustart_zeit: $('auto-neustart-zeit').value, neustart_vorlauf_s: $('auto-neustart-vorlauf').value })));
+$('auto-bericht').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ bericht_an: $('auto-bericht-an').checked ? 'ja' : 'nein',
+  bericht_zeit: $('auto-bericht-zeit').value })));
+$('auto-alarme').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ alarme_an: $('auto-alarme-an').checked ? 'ja' : 'nein',
+  tps_unter: $('auto-tps').value, 'platte_über': $('auto-platte').value, 'ram_über': $('auto-ram').value })));
+$('auto-webhook').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ webhook_art: $('auto-webhook-art').value,
+  webhook_url: $('auto-webhook-url').value })));
+$('auto-test').addEventListener('click', (e) => aktion(e.target, async () => (await api('automatik/test', {})).antwort));
+$('bericht-jetzt').addEventListener('click', (e) => aktion(e.target, async () => { await api('bericht', {}); ladeBericht(); return 'Bericht als Notiz gespeichert.'; }));
+$('bericht-neu').addEventListener('click', ladeBericht);
 
 $('palette-knopf').addEventListener('click', öffnePalette);
 

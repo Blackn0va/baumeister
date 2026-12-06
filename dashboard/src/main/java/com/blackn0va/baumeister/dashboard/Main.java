@@ -77,6 +77,21 @@ public final class Main {
                 new Ereignisse(clock, cfg.minecraftDir().resolve("logs/latest.log")),
                 new Metriken(state.resolve("metriken.txt")), new Spielerbuch(cfg.minecraftDir(), clock));
         web.leitstand(leitstand);
+        Automatik automatik = new Automatik(state.resolve("automatik.json"), Clock.systemDefaultZone(),
+                leitstand.ereignisse, new Automatik.Quellen(() -> stats.snapshot(), dash::minecraftNow,
+                        dash::servicesNow, () -> shop.erreichbarkeit().status()),
+                new Automatik.Aktionen() {
+                    @Override
+                    public void neustartPlanen(int vorlaufS) throws Dashboard.UserError {
+                        dash.plan("minecraft", "neustart", vorlaufS, "automatik");
+                    }
+
+                    @Override
+                    public void berichtSchreiben(java.time.LocalDate tag) throws Dashboard.UserError, IOException {
+                        shop.werkstatt().writeNote("dev01", "Bericht " + tag, leitstand.bericht(tag), false);
+                    }
+                });
+        web.automatik(automatik);
 
         ScheduledExecutorService tick = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "dashboard-takt");
@@ -89,6 +104,7 @@ public final class Main {
         tick.scheduleAtFixedRate(guarded(leitstand.ereignisse::poll), 2, 2, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(leitstand::sampleMinute), 30, 60, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(leitstand::saveMetrics), 10, 10, TimeUnit.MINUTES);
+        tick.scheduleAtFixedRate(guarded(automatik::tick), 45, 30, TimeUnit.SECONDS);
         web.start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             web.stop();

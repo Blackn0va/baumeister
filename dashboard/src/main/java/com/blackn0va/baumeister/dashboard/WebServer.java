@@ -72,6 +72,7 @@ final class WebServer {
     private final McpEndpoint mcp;
     private final Workshop shop;
     private volatile Leitstand leitstand;
+    private volatile Automatik automatik;
     private final Semaphore verifying = new Semaphore(1);
     private final Map<String, byte[]> resources = new HashMap<>();
     private HttpServer server;
@@ -245,6 +246,8 @@ final class WebServer {
                 case "journal" -> json(ex, 200, ok(dash.journal(q.get("dienst"), (int) longOf(q.get("zeilen"), 200))));
                 case "sicherungen" -> json(ex, 200, ok(dash.backups()));
                 case "plugin/einstellungen" -> json(ex, 200, ok(dash.plugin().settings()));
+                case "automatik" -> json(ex, 200, ok(auto().settings()));
+                case "bericht" -> json(ex, 200, ok(Map.of("text", ls().bericht(java.time.LocalDate.now()))));
                 case "mcp/werkzeuge" -> {
                     List<Object> list = new java.util.ArrayList<>();
                     for (McpEndpoint.Tool t : mcp.tools()) {
@@ -357,6 +360,20 @@ final class WebServer {
             case "erreichbarkeit/jetzt" -> {
                 shop().erreichbarkeit().checkNow(f.getOrDefault("name", ""));
                 json(ex, 200, Map.of("ok", true));
+            }
+            case "automatik" -> {
+                auto().update(f);
+                json(ex, 200, ok(auto().settings()));
+            }
+            case "automatik/test" -> {
+                auto().melde("test-" + System.currentTimeMillis(), "Testmeldung vom Server-Dashboard.");
+                json(ex, 200, Map.of("ok", true, "antwort", "Testmeldung unterwegs (im Hintergrund)."));
+            }
+            case "bericht" -> {
+                java.time.LocalDate tag = java.time.LocalDate.now();
+                Map<String, Object> r = shop().werkstatt().writeNote("dev01", "Bericht " + tag, ls().bericht(tag),
+                        false);
+                json(ex, 200, ok(r));
             }
             case "konto/mcp-entfernen" -> json(ex, 200, Map.of("ok", true, "entfernt",
                     tokens.revoke("mcp", f.get("kennung"))));
@@ -624,6 +641,19 @@ final class WebServer {
         } catch (GeneralSecurityException e) {
             throw new IOException("Zertifikat nicht lesbar", e);
         }
+    }
+
+    void automatik(Automatik a) {
+        this.automatik = a;
+        this.mcp.automatik(a);
+    }
+
+    private Automatik auto() throws Dashboard.UserError {
+        Automatik a = automatik;
+        if (a == null) {
+            throw new Dashboard.UserError(503, "Automatik nicht geladen.");
+        }
+        return a;
     }
 
     void leitstand(Leitstand l) {

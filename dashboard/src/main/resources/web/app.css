@@ -288,3 +288,7 @@ dialog h2 { color: var(--text); font-size: 1.05rem; }
 .projekt-marke.ok { color: var(--ok); border-color: #2f6b45; background: #15281d; }
 .projekt-marke.warn { color: var(--warn); border-color: #7a5d17; background: #2a2210; }
 .projekt-marke.fehler { color: #fecaca; border-color: #7d2f2f; background: #2a1719; }
+
+/* ---------------------------------------------------------------- Automatik (2026-12-06) */
+input.zahl { width: 5rem; }
+.bericht { max-height: 32rem; white-space: pre-wrap; }

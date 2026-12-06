@@ -5,6 +5,10 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Dashboard-Automatik:** täglicher Minecraft-Neustart mit Ansage (ab Werk aus), täglicher Tagesbericht ins
+  Projektgedächtnis, Alarme mit Hysterese (TPS, Platte, RAM, Dienste, Erreichbarkeit) und Benachrichtigung per
+  Discord/ntfy/JSON-Webhook. MCP: Ressourcen (Notizen, Status, Ereignisse, Bericht), Prompts und die Werkzeuge
+  bericht_heute, bericht_speichern, automatik.
 - **MCP-Werkzeugkasten:** 57 Werkzeuge in drei Stufen (lesen, verwalten, neu: voll) mit MCP-Hinweisen für
   zerstörerische Aufrufe – Journal, Firewall, Sicherheits- und Datenbankprüfung, Logsuche über gepackte Logs,
   Spielerprofil, Plugin-Einstellungen lesen/setzen, Knoten, Mod-Links, Sicherung, Neustarts mit Ansage, Pakete,
