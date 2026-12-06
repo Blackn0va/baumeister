@@ -43,6 +43,8 @@ final class NodeAdmin {
 
     static final String PERMISSION = "baumeister.knoten";
     static final String SECTION = "fernverbindung.knoten";
+    /** Präfix der eigenen Apps in der relay.properties (RelayConfig: erlaubt.<name>). */
+    static final String OWN_PREFIX = "erlaubt.";
     static final Pattern NAME = Pattern.compile("[a-z0-9-]{1,32}");
     static final Pattern PIN = Pattern.compile("sha256:[0-9a-f]{64}");
     private static final String PREFIX = "knoten.";
@@ -58,14 +60,23 @@ final class NodeAdmin {
         }
     }
 
-    /** fernverbindung.knoten.*: an = Baupläne dürfen an Knoten; datei = Knotendatei (leer = Verwaltung aus). */
-    record Config(boolean enabled, Path nodeFile, Path statusFile, Path requestFile) {
+    /**
+     * fernverbindung.knoten.*: an = Baupläne dürfen an Knoten; datei = Knotendatei (leer = Verwaltung aus);
+     * relay-konfig = relay.properties des Relays, nur gelesen, um eigene Apps (erlaubt.*) zu erkennen.
+     */
+    record Config(boolean enabled, Path nodeFile, Path statusFile, Path requestFile, Path relayConfig) {
+
+        Config(boolean enabled, Path nodeFile, Path statusFile, Path requestFile) {
+            this(enabled, nodeFile, statusFile, requestFile, null);
+        }
 
         static Config from(FileConfiguration c, Path dataFolder) {
             String file = c.getString(SECTION + ".datei", "").strip();
             String status = c.getString(SECTION + ".status-datei", "/run/baumeister-relay/status").strip();
+            String relay = c.getString(SECTION + ".relay-konfig", "/etc/baumeister-relay/relay.properties").strip();
             return new Config(c.getBoolean(SECTION + ".an", true), file.isEmpty() ? null : Path.of(file),
-                    status.isEmpty() ? null : Path.of(status), dataFolder.resolve("knoten-anmeldungen.properties"));
+                    status.isEmpty() ? null : Path.of(status), dataFolder.resolve("knoten-anmeldungen.properties"),
+                    relay.isEmpty() ? null : Path.of(relay));
         }
     }
 
@@ -186,6 +197,45 @@ final class NodeAdmin {
         }
     }
 
+    /**
+     * Name der eigenen App (erlaubt.<name>) mit diesem Pin in der relay.properties, sonst leer. Nur Zeilen
+     * „erlaubt.…=…“ zählen; alles andere (Schlüssel, Ports) wird überlesen.
+     */
+    static Optional<String> ownAppFor(String relayProperties, String pin) {
+        for (String raw : relayProperties.split("\n")) {
+            String line = raw.strip();
+            int eq = line.indexOf('=');
+            if (line.startsWith(OWN_PREFIX) && eq > OWN_PREFIX.length() && line.substring(eq + 1).strip().equals(pin)) {
+                return Optional.of(line.substring(OWN_PREFIX.length(), eq).strip());
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Eigene App zu diesem Pin, gelesen aus relay-konfig. Vorher (2026-12-06) gab /bm knoten freigeben den GPU-PC
+     * selbst frei – gleicher Pin wie erlaubt.gpu-pc –, meldete Erfolg, und das Relay verwarf den Eintrag still
+     * (knoten_verworfen, Hauptdatei gewinnt). Bewusst fail-open: Fehlt oder sperrt die Datei, gibt es nur keine
+     * Warnung – die Sicherheitsgrenze zieht das Relay selbst, hier geht es um eine ehrliche Meldung.
+     */
+    private Optional<String> ownApp(String pin) {
+        Path f = config.relayConfig();
+        if (f == null || !Files.isReadable(f)) {
+            return Optional.empty();
+        }
+        try {
+            return ownAppFor(Files.readString(f, StandardCharsets.UTF_8), pin);
+        } catch (IOException e) {
+            LOG.warning("knoten | relay_konfig_unlesbar | grund=" + e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private static String ownAppText(String app) {
+        return "Dieser PC ist schon als eigene App „" + app + "“ des Servers eingetragen und rechnet ohnehin alles mit "
+                + "– als Knoten zählt er nicht. Knoten sind die PCs von Mitspielern.";
+    }
+
     /** Freigeben: Name und Pin dürfen nicht schon (anders) vergeben sein. Rückgabe: Fehlertext oder null. */
     static String add(Map<String, String> nodes, String name, String pin) {
         if (!NAME.matcher(name).matches()) {
@@ -241,7 +291,10 @@ final class NodeAdmin {
         if (s.hasPermission(PERMISSION)) {
             Map<String, String> nodes = read(c.nodeFile());
             Map<String, String> pending = read(c.requestFile());
-            Texts.info(s, "Freigegeben: " + (nodes.isEmpty() ? "–" : String.join(", ", nodes.keySet()))
+            List<String> shown = new ArrayList<>();
+            nodes.forEach((n, pin) -> shown.add(n + ownApp(pin).map(a -> " (= eigene App " + a + ", zählt nicht)")
+                    .orElse("")));
+            Texts.info(s, "Freigegeben: " + (shown.isEmpty() ? "–" : String.join(", ", shown))
                     + " · Anmeldungen: " + (pending.isEmpty() ? "–" : String.join(", ", pending.keySet()))
                     + (c.enabled() ? "" : " · Baupläne an Knoten: aus (fernverbindung.knoten.an)"));
         }
@@ -260,6 +313,11 @@ final class NodeAdmin {
         Optional<String> pin = normalizePin(args[2]);
         if (pin.isEmpty()) {
             Texts.info(s, "Das ist kein Fingerabdruck (sha256: und 64 Zeichen 0–9/a–f).");
+            return;
+        }
+        Optional<String> own = ownApp(pin.get());
+        if (own.isPresent()) {
+            Texts.info(s, ownAppText(own.get()));
             return;
         }
         String name = nameFor(p.getName());
@@ -306,6 +364,11 @@ final class NodeAdmin {
                 Texts.info(s, "Keine Anmeldung von „" + name + "“ – Fingerabdruck dazuschreiben.");
                 return;
             }
+        }
+        Optional<String> own = ownApp(pin);
+        if (own.isPresent()) {
+            Texts.info(s, ownAppText(own.get()));
+            return;
         }
         Map<String, String> nodes = read(c.nodeFile());
         String problem = add(nodes, name, pin);

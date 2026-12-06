@@ -395,6 +395,9 @@ fernverbindung:
     datei: ""
     # Statusdatei des Relays (für /bm knoten).
     status-datei: /run/baumeister-relay/status
+    # relay.properties des Relays, nur gelesen: Ein PC, der dort schon als eigene App (erlaubt.*) steht, wird nicht
+    # als Knoten freigegeben (das Relay würde ihn ohnehin verwerfen). Leer = keine Prüfung.
+    relay-konfig: /etc/baumeister-relay/relay.properties
 mods:
   # /mods im Spiel: Download-Link für das Modpaket (z. B. ein geteilter Ordner). Leer = „gibt dir der Admin“. Das Paket
   # baut tools/modpaket/Modpaket-Erstellen.ps1 auf dem Spiele-PC; es enthält fremde Mods – nicht öffentlich teilen.

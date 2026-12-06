@@ -159,4 +159,16 @@ class NodeAdminTest {
         m.put("b-2", PIN2);
         assertEquals(m, NodeAdmin.parse(NodeAdmin.render(m)));
     }
+
+    @Test
+    void ownAppIsRecognizedFromRelayProperties() {
+        // Vorfall 2026-12-06: Der GPU-PC (erlaubt.gpu-pc) wurde als Knoten freigegeben, das Relay verwarf ihn still.
+        String props = "# Relay\nlokal.port=18080\nschlüssel.passwort=credential:relay.pass\nerlaubt.gpu-pc=" + PIN
+                + "\nknoten.datei=/var/lib/baumeister-knoten/knoten.properties\n";
+        assertEquals(Optional.of("gpu-pc"), NodeAdmin.ownAppFor(props, PIN));
+        assertEquals(Optional.empty(), NodeAdmin.ownAppFor(props, PIN2), "fremder PC ist keine eigene App");
+        assertEquals(Optional.empty(), NodeAdmin.ownAppFor("knoten.lotte=" + PIN + "\n", PIN),
+                "nur erlaubt.* zählt");
+        assertEquals(Optional.empty(), NodeAdmin.ownAppFor("erlaubt.=" + PIN + "\n", PIN), "ohne Namen nichts");
+    }
 }
