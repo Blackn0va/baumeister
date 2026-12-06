@@ -1615,6 +1615,11 @@ Stand: 2026-11-22
 
 Nur in der lokalen Fassung (Betriebsprotokoll des Servers).
 ## Offen
+- Rechenknoten (v014): auf dev01 eingespielt (2026-12-06 12:27, siehe Deploy), aber live nicht geprüft. AK-51 braucht
+  den Nutzer: neue Host-App (Setup aus cee2c86) auf GPU-PC und Laptop, Laptop mit „grafik_teilen“, im Spiel
+  `/bm knoten anmelden` + `/bm knoten freigeben`, dann zwei parallele Nicht-Admin-Pläne, Vera nur an eigene App. AK-50 erledigt (unit, 2026-12-06): OpenVINO/SYCL/ROCm im Host-Katalog,
+  Rechenweg-Wahl aus kraken; ob die Kerne auf echter NPU/Arc/Radeon laden, ist HIER ungeprüft (Laptop-Sitzung war
+  gesperrt) – beim AK-51-Lauf auf dem Laptop „NPU (Intel OpenVINO)“ bzw. „Intel Arc/Xe (SYCL)“ einmal laden.
 - Stadtleben-Takt auf dev01 (Celeron J4125, 4 Kerne) seit 1e1e93b stündlich im Log (`stadtleben | takt |`). Erste Zeile
   2026-12-05 15:27: bewohner=0 (niemand online – Bewohner erscheinen nur um Spieler), Mittel 0,005 ms, p99 0,024 ms,
   Stundenhöchstwert 4,307 ms ohne Ursache im Stadtleben. Mit Bewohnern erst messbar, wenn jemand spielt – die Zeile
