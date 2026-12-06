@@ -79,6 +79,10 @@ final class Dashboard {
         this.packages = new Cache<>(clock, Duration.ofMinutes(10), this::readPackages);
     }
 
+    java.nio.file.Path minecraftDir() {
+        return cfg.minecraftDir();
+    }
+
     Commands.Privileged helper() {
         return helper;
     }

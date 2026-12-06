@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **MCP-Werkzeugkasten:** 57 Werkzeuge in drei Stufen (lesen, verwalten, neu: voll) mit MCP-Hinweisen für
+  zerstörerische Aufrufe – Journal, Firewall, Sicherheits- und Datenbankprüfung, Logsuche über gepackte Logs,
+  Spielerprofil, Plugin-Einstellungen lesen/setzen, Knoten, Mod-Links, Sicherung, Neustarts mit Ansage, Pakete,
+  DNS/TLS/HTTP/Port-Prüfung (gebremst). Die Seite MCP-Zugänge zeigt fertige Befehle für Claude Code und Claude Desktop
+  und listet alle Werkzeuge.
 - **Dashboard-Spielerbuch:** Profile aller Spieler aus Vanilla-Statistik, Fortschritten, usercache und Essentials
   (Spielzeit, zuletzt online, Tode, Kills, Strecke, Abbau, Geld, Ort beim Abmelden), Ranglisten und Profilansicht mit
   Aktionen; Befehlspalette findet jeden Spieler. MCP: spielerbuch.

@@ -92,6 +92,7 @@ final class WebServer {
         this.tests = new TestCenter(cfg, dash, dash.helper());
         this.shop = shop;
         this.mcp = new McpEndpoint(dash, shop);
+        this.mcp.tests(tests);
         for (String[] r : STATIC.values()) {
             try (InputStream in = WebServer.class.getResourceAsStream(r[0])) {
                 if (in == null) {
@@ -244,6 +245,14 @@ final class WebServer {
                 case "journal" -> json(ex, 200, ok(dash.journal(q.get("dienst"), (int) longOf(q.get("zeilen"), 200))));
                 case "sicherungen" -> json(ex, 200, ok(dash.backups()));
                 case "plugin/einstellungen" -> json(ex, 200, ok(dash.plugin().settings()));
+                case "mcp/werkzeuge" -> {
+                    List<Object> list = new java.util.ArrayList<>();
+                    for (McpEndpoint.Tool t : mcp.tools()) {
+                        list.add(Map.of("name", t.name(), "titel", t.title(), "stufe", McpEndpoint.SCOPES.get(t.level()),
+                                "art", String.valueOf(t.kind())));
+                    }
+                    json(ex, 200, ok(Map.of("werkzeuge", list)));
+                }
                 case "konto" -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("geräte", tokens.list("gerät"));
@@ -311,8 +320,8 @@ final class WebServer {
             case "konto/mcp-neu" -> {
                 String name = f.getOrDefault("name", "").strip();
                 String scope = f.getOrDefault("umfang", "");
-                if (!TokenStore.NAME.matcher(name).matches() || !(scope.equals("lesen") || scope.equals("verwalten"))) {
-                    throw new Dashboard.UserError(400, "Name (1–40 Zeichen) und Umfang lesen/verwalten angeben.");
+                if (!TokenStore.NAME.matcher(name).matches() || !McpEndpoint.SCOPES.contains(scope)) {
+                    throw new Dashboard.UserError(400, "Name (1–40 Zeichen) und Umfang lesen, verwalten oder voll.");
                 }
                 String plain = tokens.issue("mcp", name, scope, null);
                 LOG.info("dashboard | mcp_zugang_neu | von=" + address + " name=" + name + " umfang=" + scope);

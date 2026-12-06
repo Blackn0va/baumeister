@@ -1,33 +1,44 @@
 package com.blackn0va.baumeister.dashboard;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.logging.Logger;
 
 /**
- * MCP-Server des Dashboards (Model Context Protocol, „Streamable HTTP“ ohne Ereignisstrom): Claude Code oder eine
- * andere KI-Anwendung im Heimnetz kann damit den Server abfragen und – mit Umfang „verwalten“ – Befehle geben.
+ * MCP-Server des Dashboards (Model Context Protocol, „Streamable HTTP“ ohne Ereignisstrom): dev01 als Werkzeugkasten
+ * für Claude – Server, Minecraft, Plugin, Werkstatt, Netz und KI.
  *
- * Zugang nur mit einem Zeichen aus „Konto → MCP-Zugänge“ (Authorization: Bearer). Zwei Umfänge:
- * - lesen: Status, Spieler, Knoten, Dienste, Ende des Server-Logs
- * - verwalten: zusätzlich Konsolenbefehl (RCON) und Nachricht an alle
- * Neustarts, Pakete und Einstellungen gibt es über MCP bewusst NICHT: Eine KI, die ein Werkzeug falsch versteht,
- * soll den Server nicht abschalten können. Das bleibt der Seite mit Bestätigung vorbehalten.
+ * Zugang nur mit einem Zeichen aus „MCP &amp; KI → MCP-Zugänge“ (Authorization: Bearer). Drei Stufen, jede schließt die
+ * vorige ein:
+ * - lesen: alles ansehen, Netzprüfungen, lokale KI
+ * - verwalten: Konsole, Spieler, Nachricht, Notizen/Aufgaben/Ablage schreiben, Sicherung, Knoten, Claude API
+ * - voll: Neustart/Stopp von Minecraft (mit Ansage), Relay neu starten, Plugin-Einstellungen, Pakete, Rechner-Neustart
+ * Vorher (bis 2026-12-06) gab es nur lesen/verwalten und keine Neustarts über MCP; der Nutzer will den Server
+ * vollständig aus Claude bedienen. Deshalb die eigene Stufe „voll“ – ein Zeichen nur zum Lesen bleibt harmlos.
  *
- * JSON-RPC 2.0: initialize, notifications/initialized, ping, tools/list, tools/call. Antwort immer als
- * application/json (kein SSE). Threads: zustandslos. Fehler: als JSON-RPC-Fehler oder Werkzeugfehler (isError).
+ * Jedes Werkzeug trägt MCP-Hinweise (readOnlyHint, destructiveHint, idempotentHint, openWorldHint), damit der Client
+ * vor zerstörerischen Aufrufen nachfragt. Namen nur [a-z_] – so verlangt es MCP für Werkzeugnamen (umlaut-ok).
+ *
+ * JSON-RPC 2.0: initialize, notifications/initialized, ping, tools/list, tools/call. Antwort immer application/json.
+ * Threads: zustandslos bis auf die Netzbremse (Netzwerk). Fehler: JSON-RPC-Fehler (Protokoll, Umfang) oder
+ * Werkzeugfehler mit isError=true (fachlich).
  */
 final class McpEndpoint {
 
     static final String PROTOCOL = "2025-06-18";
+    static final List<String> SCOPES = List.of("lesen", "verwalten", "voll");
     private static final Logger LOG = Logger.getLogger("dashboard");
 
     private final Dashboard dash;
     private final Workshop shop;
+    private final Netzwerk netz = new Netzwerk(Clock.systemUTC());
     private volatile Leitstand leitstand;
+    private volatile TestCenter tests;
 
     McpEndpoint(Dashboard dash) {
         this(dash, null);
@@ -38,14 +49,67 @@ final class McpEndpoint {
         this.shop = shop;
     }
 
-    private record Tool(String name, String description, Map<String, Object> schema, boolean admin) {
+    void leitstand(Leitstand l) {
+        this.leitstand = l;
     }
 
-    private static Map<String, Object> schema(Object... props) {
+    void tests(TestCenter t) {
+        this.tests = t;
+    }
+
+    // ---------------------------------------------------------------- Register
+
+    /** Aufrufkontext: wer, von wo, eigene Adresse (für Links). */
+    record Ctx(String who, String origin) {
+        String by() {
+            return "mcp:" + who;
+        }
+    }
+
+    /** Argumente eines Aufrufs. */
+    record Args(Json.Obj o) {
+        String s(String k) {
+            return o.get(k) instanceof Json.Str v ? v.value() : null;
+        }
+
+        long n(String k, long def) {
+            return o.get(k) instanceof Json.Num v ? v.exactLong().orElse(def) : def;
+        }
+
+        boolean b(String k) {
+            return o.get(k) instanceof Json.Bool v && v.value();
+        }
+    }
+
+    interface Handler {
+        Object call(Args a, Ctx c) throws Dashboard.UserError, IOException;
+    }
+
+    /** level: 0 lesen, 1 verwalten, 2 voll. Art: L lesen, S schreiben, D zerstörerisch, N Netz (offene Welt). */
+    record Tool(String name, String title, String description, Map<String, Object> schema, int level, char kind,
+            Handler handler) {
+        Map<String, Object> describe() {
+            Map<String, Object> ann = new LinkedHashMap<>();
+            ann.put("title", title);
+            ann.put("readOnlyHint", kind == 'L' || kind == 'N');
+            ann.put("destructiveHint", kind == 'D');
+            ann.put("idempotentHint", kind == 'L' || kind == 'N');
+            ann.put("openWorldHint", kind == 'N');
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", name);
+            m.put("title", title);
+            m.put("description", description + " [Stufe: " + SCOPES.get(level) + "]");
+            m.put("inputSchema", schema);
+            m.put("annotations", ann);
+            return m;
+        }
+    }
+
+    /** Schema aus Tripeln (name, typ, beschreibung); Name mit „?“ am Ende = optional. */
+    static Map<String, Object> schema(Object... props) {
         Map<String, Object> p = new LinkedHashMap<>();
         List<Object> required = new ArrayList<>();
         for (int i = 0; i < props.length; i += 3) {
-            // Name mit „?“ am Ende = optional.
             String name = (String) props[i];
             boolean optional = name.endsWith("?");
             String key = optional ? name.substring(0, name.length() - 1) : name;
@@ -62,10 +126,6 @@ final class McpEndpoint {
         return s;
     }
 
-    void leitstand(Leitstand l) {
-        this.leitstand = l;
-    }
-
     private Workshop shop() throws Dashboard.UserError {
         if (shop == null) {
             throw new Dashboard.UserError(503, "Werkstatt nicht geladen.");
@@ -73,60 +133,230 @@ final class McpEndpoint {
         return shop;
     }
 
-    private static final List<Tool> TOOLS = List.of(
-            new Tool("server_status", "Zustand des Servers: CPU, RAM, Platten, Minecraft (Spieler, TPS), Dienste.",
-                    schema(), false),
-            new Tool("knoten", "Rechenknoten und eigene Rechner am Relay: verbunden, freigegeben, Statistik, Summe.",
-                    schema(), false),
-            new Tool("server_log", "Die letzten Zeilen aus logs/latest.log des Minecraft-Servers.",
-                    schema("zeilen", "integer", "Anzahl Zeilen (10–400)"), false),
-            new Tool("konsole", "Befehl in der Minecraft-Konsole über RCON ausführen (ohne /). Nur Umfang verwalten.",
-                    schema("befehl", "string", "Konsolenbefehl, z. B. list oder say Hallo"), true),
-            new Tool("nachricht", "Nachricht an alle Spieler im Chat. Nur Umfang verwalten.",
-                    schema("text", "string", "Text, höchstens 200 Zeichen"), true),
-            // ------------------------------------------------ Werkstatt (2026-12-06): Projektgedächtnis, Aufgaben,
-            // Ablage für Builds, Erreichbarkeit, KI. Namen nur ASCII, so verlangt es MCP für Werkzeugnamen.
-            new Tool("notizen_liste", "Alle Notizen im Projektgedächtnis auf dev01 (Projekt, Name, Größe, Stand).",
-                    schema(), false),
-            new Tool("notiz_lesen", "Eine Notiz lesen (Markdown).", schema("projekt", "string",
-                    "Projekt, z. B. streamwizard", "name", "string", "Name der Notiz"), false),
-            new Tool("notizen_suchen", "Volltextsuche über alle Notizen.", schema("suche", "string",
-                    "Suchbegriff (mindestens 2 Zeichen)"), false),
-            new Tool("notiz_schreiben", "Notiz anlegen, ersetzen oder ergänzen. Die alte Fassung bleibt als Sicherung."
-                    + " Nur Umfang verwalten.", schema("projekt", "string", "Projekt (a-z, 0-9, -)", "name", "string",
-                    "Name der Notiz", "text", "string", "Inhalt (Markdown)", "anhaengen?", "boolean",
-                    "true = unten anfügen statt ersetzen"), true),
-            new Tool("aufgaben_liste", "Aufgaben (offen, läuft, erledigt), optional nur eines Projekts.",
-                    schema("projekt?", "string", "Projekt"), false),
-            new Tool("aufgabe_anlegen", "Neue Aufgabe. Nur Umfang verwalten.", schema("projekt", "string", "Projekt",
-                    "titel", "string", "Kurzer Titel", "text?", "string", "Beschreibung", "prio?", "string",
-                    "hoch, normal oder niedrig"), true),
-            new Tool("aufgabe_aendern", "Aufgabe ändern, z. B. status erledigt. Nur Umfang verwalten.",
-                    schema("id", "integer", "Kennung der Aufgabe", "status?", "string", "offen, läuft, erledigt",
-                            "titel?", "string", "neuer Titel", "text?", "string", "neue Beschreibung", "prio?",
-                            "string", "hoch, normal, niedrig"), true),
-            new Tool("ablage_liste", "Dateien in der Ablage (Builds, Releases) mit Version und SHA-256.",
-                    schema(), false),
-            new Tool("ablage_hochladen", "Upload in die Ablage vorbereiten: liefert einen curl-Befehl (15 min gültig,"
-                    + " einmal), mit dem die Datei hochgeladen wird. Nur Umfang verwalten.", schema("projekt",
-                    "string", "Projekt", "name", "string", "Dateiname ohne Pfad", "version?", "string", "Version",
-                    "notiz?", "string", "Notiz zur Datei"), true),
-            new Tool("ablage_link", "Download-Link für eine Datei der Ablage (1 h gültig).", schema("id", "string",
-                    "Kennung aus ablage_liste"), false),
-            new Tool("ereignisse", "Letzte Ereignisse des Servers: Betreten, Verlassen, Chat, Start/Stopp, Fehler,"
-                    + " Aktionen im Dashboard.", schema("anzahl?", "integer", "wie viele (1-200, Vorgabe 50)"), false),
-            new Tool("spielerbuch", "Alle Spieler, die je auf dem Server waren: Spielzeit, zuletzt online, Tode, Kills,"
-                    + " Strecke, Abbau, Fortschritte, OP/Whitelist/Bann. Nach Spielzeit sortiert.", schema(), false),
-            new Tool("spieler_positionen", "Wer ist online und wo (Welt, x, y, z).", schema(), false),
-            new Tool("erreichbarkeit", "Erreichbarkeit der vom Admin eingetragenen Dienste (Status, ms, TLS-Tage).",
-                    schema(), false),
-            new Tool("ki_lokal", "Frage an die eigenen Rechner (lokales Modell über das Relay) – kostet nichts, gut"
-                    + " für einfache Zusammenfassungen und Entwürfe.", schema("frage", "string", "Frage"), false),
-            new Tool("ki_claude", "Frage an die Claude API über die Anbindung auf dev01 (Monatsbudget). Nur Umfang"
-                    + " verwalten.", schema("frage", "string", "Frage", "modell?", "string",
-                    "claude-opus-5-5, claude-sonnet-5-5 oder claude-haiku-5-5"), true));
+    private Leitstand ls() throws Dashboard.UserError {
+        Leitstand l = leitstand;
+        if (l == null) {
+            throw new Dashboard.UserError(503, "Leitstand nicht geladen.");
+        }
+        return l;
+    }
 
-    /** Eine JSON-RPC-Nachricht beantworten; null = keine Antwort (Benachrichtigung). */
+    private TestCenter tc() throws Dashboard.UserError {
+        TestCenter t = tests;
+        if (t == null) {
+            throw new Dashboard.UserError(503, "Test-Center nicht geladen.");
+        }
+        return t;
+    }
+
+    private final List<Tool> tools = build();
+
+    private List<Tool> build() {
+        List<Tool> t = new ArrayList<>();
+        // ------------------------------------------------ System (lesen)
+        t.add(new Tool("server_status", "Serverzustand", "CPU, RAM, Platten, Temperatur, Dienste, Minecraft (Spieler, TPS),"
+                + " Relay und geplante Neustarts auf einen Blick.", schema(), 0, 'L', (a, c) -> dash.overview()));
+        t.add(new Tool("dienste", "Dienste", "systemd-Dienste mit Zustand, Laufzeit, Speicher und Neustarts.", schema(), 0,
+                'L', (a, c) -> dash.overview().get("dienste")));
+        t.add(new Tool("journal", "Protokoll eines Dienstes", "Letzte Zeilen aus journalctl für einen der angezeigten "
+                + "Dienste.", schema("dienst", "string", "z. B. minecraft.service, baumeister-relay.service", "zeilen?",
+                "integer", "10–1000, Vorgabe 200"), 0, 'L',
+                (a, c) -> dash.journal(a.s("dienst"), (int) a.n("zeilen", 200))));
+        t.add(new Tool("verlauf", "Verlauf", "CPU %, RAM %, Spieler, TPS je Minute bis 7 Tage zurück (verdichtet).",
+                schema("minuten?", "integer", "Zeitraum in Minuten, Vorgabe 1440"), 0, 'L',
+                (a, c) -> ls().metriken.query(System.currentTimeMillis(), (int) Math.max(10, Math.min(Metriken.KEEP,
+                        a.n("minuten", 1440))))));
+        t.add(new Tool("pakete_liste", "Updates", "Pakete, für die es Updates gibt (apt).", schema(), 0, 'L',
+                (a, c) -> dash.packages(false)));
+        t.add(new Tool("sicherungen_liste", "Sicherungen", "Nächtliche Sicherungen der Welt mit Größe und Zeit.", schema(),
+                0, 'L', (a, c) -> dash.backups()));
+        t.add(new Tool("firewall_regeln", "Firewall", "Geladene Eingangsregeln der Firewall (nur lesen).", schema(), 0,
+                'L', (a, c) -> dash.helper().call("firewall zeigen").output()));
+        t.add(new Tool("sicherheit_pruefen", "Sicherheitsprüfung", "Selbstprüfung: TLS, Rechte, Helfer, Firewall, RCON, "
+                + "Sitzungen.", schema(), 0, 'L', (a, c) -> tc().security()));
+        t.add(new Tool("datenbanken_pruefen", "Datenbanken", "Plugin-Datenbanken (SQLite, H2): Kopf, Größe, Alter.",
+                schema(), 0, 'L', (a, c) -> tc().databases()));
+        // ------------------------------------------------ Minecraft (lesen)
+        t.add(new Tool("minecraft_status", "Minecraft", "Erreichbar, Fassung, Spieler online, TPS, RCON.", schema(), 0,
+                'L', (a, c) -> dash.minecraftNow()));
+        t.add(new Tool("server_log", "Server-Log", "Die letzten Zeilen aus logs/latest.log.", schema("zeilen?", "integer",
+                "10–400, Vorgabe 100"), 0, 'L', (a, c) -> {
+                    @SuppressWarnings("unchecked")
+                    List<String> all = (List<String>) dash.log(-1).get("zeilen");
+                    int n = (int) Math.max(10, Math.min(400, a.n("zeilen", 100)));
+                    return String.join("\n", all.subList(Math.max(0, all.size() - n), all.size()));
+                }));
+        t.add(new Tool("log_suchen", "Logs durchsuchen", "Text in latest.log und den gepackten Logs der letzten Tage "
+                + "suchen (ohne Groß/Klein, kein Regex).", schema("text", "string", "Suchtext, 3–200 Zeichen", "tage?",
+                "integer", "wie viele Tage zurück (0–90, Vorgabe 7)"), 0, 'L',
+                (a, c) -> LogSuche.search(dash.minecraftDir().resolve("logs"), a.s("text"), (int) a.n("tage", 7))));
+        t.add(new Tool("ereignisse", "Ereignisse", "Letzte Ereignisse: Betreten, Verlassen, Chat, Start/Stopp, Lags, "
+                + "Fehler, Aktionen im Dashboard.", schema("anzahl?", "integer", "1–200, Vorgabe 50"), 0, 'L',
+                (a, c) -> ls().ereignisse.since(0, (int) Math.max(1, Math.min(200, a.n("anzahl", 50))))));
+        t.add(new Tool("spieler_positionen", "Spieler auf der Karte", "Wer ist online und wo (Welt, x, y, z).", schema(),
+                0, 'L', (a, c) -> ls().positions()));
+        t.add(new Tool("spielerbuch", "Spielerbuch", "Alle Spieler, die je da waren: Spielzeit, zuletzt online, Tode, "
+                + "Kills, Strecke, Abbau, Fortschritte, Geld, letzter Ort.", schema(), 0, 'L', (a, c) -> ls().buch.all()));
+        t.add(new Tool("spieler_profil", "Spielerprofil", "Profil eines Spielers mit meistabgebauten Blöcken, Gegnern, "
+                + "Todesursachen.", schema("name", "string", "Spielername"), 0, 'L', (a, c) -> {
+                    String name = a.s("name");
+                    for (Map<String, Object> p : ls().buch.all()) {
+                        if (String.valueOf(p.get("name")).equalsIgnoreCase(name)) {
+                            return ls().buch.detail((String) p.get("uuid"));
+                        }
+                    }
+                    throw new Dashboard.UserError(404, "Spieler „" + name + "“ unbekannt.");
+                }));
+        t.add(new Tool("welten", "Welten", "Welten mit Kartendaten.", schema(), 0, 'L', (a, c) -> ls().karte.worlds()));
+        // ------------------------------------------------ Plugin (lesen)
+        t.add(new Tool("plugin_einstellungen", "Plugin-Einstellungen", "Einfache Werte aus config.yml des Baumeister-"
+                + "Plugins mit Erklärung, optional gefiltert.", schema("filter?", "string",
+                "Teil von Pfad oder Erklärung, z. B. stadtleben"), 0, 'L', (a, c) -> {
+                    String f = a.s("filter") == null ? "" : a.s("filter").toLowerCase(java.util.Locale.ROOT);
+                    List<Object> out = new ArrayList<>();
+                    for (Object o : (List<?>) dash.plugin().settings().get("einträge")) {
+                        Map<?, ?> e = (Map<?, ?>) o;
+                        if (f.isEmpty() || String.valueOf(e.get("pfad")).toLowerCase(java.util.Locale.ROOT).contains(f)
+                                || String.valueOf(e.get("hilfe")).toLowerCase(java.util.Locale.ROOT).contains(f)) {
+                            out.add(e);
+                        }
+                    }
+                    return out.size() > 150 ? out.subList(0, 150) : out;
+                }));
+        t.add(new Tool("knoten", "Rechenknoten", "Eigene Rechner und Mitspieler-Knoten am Relay, Freigaben, Anmeldungen,"
+                + " Statistik, Summe der Leistung.", schema(), 0, 'L', (a, c) -> dash.plugin().nodes()));
+        t.add(new Tool("mods", "Modpaket", "Mods im Modpaket, Dateien, Download-Einstellung.", schema(), 0, 'L',
+                (a, c) -> dash.plugin().mods()));
+        // ------------------------------------------------ Werkstatt (lesen)
+        t.add(new Tool("notizen_liste", "Notizen", "Alle Notizen im Projektgedächtnis (Projekt, Name, Größe, Stand).",
+                schema(), 0, 'L', (a, c) -> shop().werkstatt().noteList()));
+        t.add(new Tool("notiz_lesen", "Notiz lesen", "Eine Notiz lesen (Markdown).", schema("projekt", "string",
+                "z. B. streamwizard", "name", "string", "Name der Notiz"), 0, 'L',
+                (a, c) -> shop().werkstatt().readNote(a.s("projekt"), a.s("name"))));
+        t.add(new Tool("notizen_suchen", "Notizen durchsuchen", "Volltextsuche über alle Notizen.", schema("suche",
+                "string", "mindestens 2 Zeichen"), 0, 'L', (a, c) -> shop().werkstatt().search(a.s("suche"))));
+        t.add(new Tool("aufgaben_liste", "Aufgaben", "Aufgaben (offen, läuft, erledigt), optional eines Projekts.",
+                schema("projekt?", "string", "Projekt"), 0, 'L', (a, c) -> shop().werkstatt().tasks(a.s("projekt"))));
+        t.add(new Tool("ablage_liste", "Ablage", "Dateien in der Ablage (Builds, Releases) mit Version und SHA-256.",
+                schema(), 0, 'L', (a, c) -> shop().ablage().list()));
+        t.add(new Tool("ablage_link", "Download-Link", "Link für eine Datei der Ablage (1 h gültig, nur im Heimnetz).",
+                schema("id", "string", "Kennung aus ablage_liste"), 0, 'L',
+                (a, c) -> c.origin() + "/ablage/datei/" + shop().ablage().downloadToken(a.s("id"))));
+        t.add(new Tool("erreichbarkeit", "Erreichbarkeit", "Eingetragene Dienste: Status, ms, TLS-Resttage, Verlauf.",
+                schema(), 0, 'L', (a, c) -> shop().erreichbarkeit().status()));
+        // ------------------------------------------------ Netz (lesen, offene Welt)
+        t.add(new Tool("dns_aufloesen", "DNS", "Rechnernamen von dev01 aus auflösen (A, AAAA).", schema("name", "string",
+                "z. B. streamwizard.de"), 0, 'N', (a, c) -> netz.dns(a.s("name"))));
+        t.add(new Tool("tls_pruefen", "TLS-Zertifikat", "Zertifikat eines Dienstes: gültig?, Kette, Namen, Resttage, "
+                + "Protokoll. Höchstens alle 5 s je Ziel.", schema("host", "string", "Rechnername", "port?", "integer",
+                "Vorgabe 443"), 0, 'N', (a, c) -> netz.tls(a.s("host"), (int) a.n("port", 443))));
+        t.add(new Tool("http_pruefen", "HTTP-Prüfung", "Eine Adresse abrufen (ohne Weiterleitung): Status, ms, Größe, "
+                + "Sicherheitsköpfe vorhanden/fehlend. Einzelabruf, gebremst (fail2ban).", schema("url", "string",
+                "http(s)://…"), 0, 'N', (a, c) -> netz.http(a.s("url"))));
+        t.add(new Tool("port_pruefen", "Port-Prüfung", "TCP-Verbindung zu host:port von dev01 aus (offen/zu, ms).",
+                schema("host", "string", "Rechnername oder IP", "port", "integer", "1–65535"), 0, 'N',
+                (a, c) -> netz.port(a.s("host"), (int) a.n("port", 0))));
+        // ------------------------------------------------ KI
+        t.add(new Tool("ki_lokal", "Eigene KI", "Frage an die eigenen Rechner (lokales Modell über das Relay), kostet "
+                + "nichts.", schema("frage", "string", "Frage"), 0, 'L', (a, c) -> String.valueOf(dash.ki().askNodes(
+                List.of(new KiLink.Turn("user", nz(a.s("frage")))), c.by()).get("text"))));
+        t.add(new Tool("ki_claude", "Claude API", "Frage an die Claude API über die Anbindung (Monatsbudget).",
+                schema("frage", "string", "Frage", "modell?", "string",
+                        "claude-opus-5-5, claude-sonnet-5-5 oder claude-haiku-5-5"), 1, 'S',
+                (a, c) -> String.valueOf(dash.ki().askClaude(a.s("modell"), "medium", List.of(new KiLink.Turn("user",
+                        nz(a.s("frage")))), c.by()).get("text"))));
+        // ------------------------------------------------ verwalten
+        t.add(new Tool("konsole", "Konsole", "Befehl in der Minecraft-Konsole über RCON (ohne /).", schema("befehl",
+                "string", "z. B. list, time set day, say Hallo"), 1, 'D', (a, c) -> dash.console(a.s("befehl"), c.by())));
+        t.add(new Tool("nachricht", "Nachricht an alle", "Nachricht an alle Spieler im Chat.", schema("text", "string",
+                "höchstens 200 Zeichen"), 1, 'S', (a, c) -> dash.broadcast(a.s("text"), c.by())));
+        t.add(new Tool("spieler_aktion", "Spieler verwalten", "kick, ban, pardon, op, deop, whitelist-add, "
+                + "whitelist-remove für einen Spieler.", schema("aktion", "string", "eine der Aktionen", "name", "string",
+                "Spielername"), 1, 'D', (a, c) -> dash.playerAction(a.s("aktion"), a.s("name"), c.by())));
+        t.add(new Tool("plugin_aktion", "Plugin-Aktion", "status, leistung, knoten, module, neuladen, stadtleben-an, "
+                + "stadtleben-aus.", schema("aktion", "string", "eine der Aktionen"), 1, 'S',
+                (a, c) -> dash.plugin().quick(a.s("aktion"), c.by())));
+        t.add(new Tool("knoten_aktion", "Knoten freigeben/entziehen", "Rechenknoten eines Mitspielers freigeben oder "
+                + "entziehen.", schema("aktion", "string", "freigeben oder entziehen", "name", "string",
+                "Knotenname"), 1, 'D', (a, c) -> dash.plugin().nodeAction(a.s("aktion"), a.s("name"), c.by())));
+        t.add(new Tool("mods_link", "Mod-Link", "Download-Link fürs Modpaket für einen Spieler (24 h).", schema("name",
+                "string", "Spielername"), 1, 'S', (a, c) -> dash.plugin().modLink(a.s("name"), c.by())));
+        t.add(new Tool("sicherung_starten", "Sicherung jetzt", "Sicherung der Welt sofort starten.", schema(), 1, 'S',
+                (a, c) -> dash.startBackup(c.by())));
+        t.add(new Tool("minecraft_starten", "Minecraft starten", "Den gestoppten Minecraft-Server starten.", schema(), 1,
+                'S', (a, c) -> dash.serviceAction("minecraft", "start", c.by())));
+        t.add(new Tool("plan_abbrechen", "Neustart abbrechen", "Einen geplanten Neustart/Stopp abbrechen.", schema(), 1,
+                'S', (a, c) -> dash.planner().cancel(c.by()) ? "abgebrochen" : "nichts geplant"));
+        t.add(new Tool("notiz_schreiben", "Notiz schreiben", "Notiz anlegen, ersetzen oder ergänzen; die alte Fassung "
+                + "bleibt als Sicherung.", schema("projekt", "string", "Projekt (a-z, 0-9, -)", "name", "string",
+                "Name", "text", "string", "Inhalt (Markdown)", "anhaengen?", "boolean", "true = unten anfügen"), 1, 'S',
+                (a, c) -> shop().werkstatt().writeNote(a.s("projekt"), a.s("name"), a.s("text"), a.b("anhaengen"))));
+        t.add(new Tool("notiz_loeschen", "Notiz löschen", "Notiz löschen (bleibt als Sicherung auf dem Server).",
+                schema("projekt", "string", "Projekt", "name", "string", "Name"), 1, 'D',
+                (a, c) -> shop().werkstatt().deleteNote(a.s("projekt"), a.s("name"))));
+        t.add(new Tool("aufgabe_anlegen", "Aufgabe anlegen", "Neue Aufgabe.", schema("projekt", "string", "Projekt",
+                "titel", "string", "kurzer Titel", "text?", "string", "Beschreibung", "prio?", "string",
+                "hoch, normal, niedrig"), 1, 'S', (a, c) -> shop().werkstatt().addTask(a.s("projekt"), a.s("titel"),
+                a.s("text"), a.s("prio"))));
+        t.add(new Tool("aufgabe_aendern", "Aufgabe ändern", "Status (offen, läuft, erledigt), Titel, Text oder Priorität"
+                + " ändern.", schema("id", "integer", "Kennung", "status?", "string", "offen, läuft, erledigt", "titel?",
+                "string", "Titel", "text?", "string", "Beschreibung", "prio?", "string", "hoch, normal, niedrig"), 1, 'S',
+                (a, c) -> shop().werkstatt().updateTask(a.n("id", -1), a.s("status"), a.s("titel"), a.s("text"),
+                        a.s("prio"))));
+        t.add(new Tool("aufgabe_loeschen", "Aufgabe löschen", "Aufgabe löschen.", schema("id", "integer", "Kennung"), 1,
+                'D', (a, c) -> shop().werkstatt().deleteTask(a.n("id", -1))));
+        t.add(new Tool("ablage_hochladen", "In die Ablage hochladen", "Upload vorbereiten: liefert einen curl-Befehl "
+                + "(15 min, einmal).", schema("projekt", "string", "Projekt", "name", "string", "Dateiname ohne Pfad",
+                "version?", "string", "Version", "notiz?", "string", "Notiz"), 1, 'S', (a, c) -> {
+                    String token = shop().ablage().prepare(a.s("projekt"), a.s("name"), a.s("version"), a.s("notiz"));
+                    return "Hochladen (15 min, einmal; -k wegen des eigenen Zertifikats):\ncurl -k -T \"" + a.s("name")
+                            + "\" " + c.origin() + "/ablage/hochladen/" + token;
+                }));
+        t.add(new Tool("ablage_loeschen", "Aus der Ablage löschen", "Datei aus der Ablage löschen (endgültig).",
+                schema("id", "string", "Kennung"), 1, 'D', (a, c) -> shop().ablage().delete(a.s("id"))));
+        t.add(new Tool("erreichbarkeit_ziel", "Erreichbarkeits-Ziel", "Dienst zur Erreichbarkeitsprüfung hinzufügen.",
+                schema("name", "string", "Name", "url", "string", "http(s)://…", "minuten?", "integer",
+                        "Abstand, mindestens 5 (Vorgabe 15)"), 1, 'S', (a, c) -> {
+                    shop().erreichbarkeit().add(a.s("name"), a.s("url"), (int) a.n("minuten", 15));
+                    return "eingetragen";
+                }));
+        t.add(new Tool("erreichbarkeit_entfernen", "Erreichbarkeits-Ziel entfernen", "Ziel entfernen.", schema("name",
+                "string", "Name"), 1, 'D', (a, c) -> shop().erreichbarkeit().remove(a.s("name"))));
+        // ------------------------------------------------ voll
+        t.add(new Tool("minecraft_neustart", "Minecraft neu starten", "Neustart oder Stopp mit Ansage im Spiel "
+                + "(abbrechbar mit plan_abbrechen).", schema("vorlauf_s", "integer", "Vorlauf in Sekunden (0–3600)",
+                "stopp?", "boolean", "true = nur stoppen"), 2, 'D', (a, c) -> dash.plan("minecraft", a.b("stopp")
+                ? "stopp" : "neustart", (int) a.n("vorlauf_s", 60), c.by())));
+        t.add(new Tool("rechner_neustart", "dev01 neu starten", "Den ganzen Server neu starten, mit Ansage.",
+                schema("vorlauf_s", "integer", "Vorlauf in Sekunden (0–3600)"), 2, 'D',
+                (a, c) -> dash.plan("rechner", "neustart", (int) a.n("vorlauf_s", 300), c.by())));
+        t.add(new Tool("relay_neustart", "Relay neu starten", "Baumeister-Relay neu starten (Apps verbinden sich neu).",
+                schema(), 2, 'D', (a, c) -> dash.serviceAction("baumeister-relay", "restart", c.by())));
+        t.add(new Tool("plugin_einstellung_setzen", "Plugin-Einstellung setzen", "Einen Wert in config.yml ändern; "
+                + "Sicherung, Neuladen, Rückrollen bei Ablehnung.", schema("pfad", "string",
+                "z. B. stadtleben.an", "wert", "string", "neuer Wert (Typ wie bisher)"), 2, 'D', (a, c) -> {
+                    String base = (String) dash.plugin().settings().get("stand");
+                    Map<String, String> ch = new TreeMap<>();
+                    ch.put(nz(a.s("pfad")), nz(a.s("wert")));
+                    return dash.plugin().saveSettings(base, ch, c.by());
+                }));
+        t.add(new Tool("pakete_aktualisieren", "Paketlisten holen", "apt-get update im Hintergrund.", schema(), 2, 'S',
+                (a, c) -> dash.packageAction("aktualisieren", c.by())));
+        t.add(new Tool("pakete_einspielen", "Updates einspielen", "apt-get upgrade im Hintergrund (ohne Entfernen).",
+                schema(), 2, 'D', (a, c) -> dash.packageAction("einspielen", c.by())));
+        return List.copyOf(t);
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
+    }
+
+    List<Tool> tools() {
+        return tools;
+    }
+
+    // ---------------------------------------------------------------- Protokoll
+
     Map<String, Object> handle(Json.Obj req, String scope, String who) {
         return handle(req, scope, who, "https://<server>:8443");
     }
@@ -138,6 +368,7 @@ final class McpEndpoint {
         if (req.get("id") == null) {
             return null; // Benachrichtigung (notifications/initialized u. a.)
         }
+        int level = Math.max(0, SCOPES.indexOf(scope));
         try {
             Object result = switch (method) {
                 case "initialize" -> {
@@ -146,22 +377,26 @@ final class McpEndpoint {
                     Map<String, Object> r = new LinkedHashMap<>();
                     r.put("protocolVersion", asked.compareTo("2025-03-26") >= 0 ? asked : PROTOCOL);
                     r.put("capabilities", Map.of("tools", Map.of("listChanged", false)));
-                    r.put("serverInfo", Map.of("name", "baumeister-dashboard", "version", "0.2.0"));
-                    r.put("instructions", "Server-Dashboard eines Minecraft-Servers. Umfang dieses Zugangs: " + scope
-                            + ".");
+                    r.put("serverInfo", Map.of("name", "baumeister-dashboard", "title", "dev01 – Server-Werkzeuge",
+                            "version", "0.3.0"));
+                    r.put("instructions", "Werkzeuge für den Server dev01 (Debian), den Minecraft-Server mit dem "
+                            + "Baumeister-Plugin, das Projektgedächtnis (Notizen, Aufgaben, Ablage) für StreamWizard und "
+                            + "andere Projekte, Netzprüfungen und KI. Stufe dieses Zugangs: " + SCOPES.get(level)
+                            + ". Vor zerstörerischen Werkzeugen (destructiveHint) den Nutzer fragen. Gegen streamwizard.de"
+                            + " sparsam prüfen (fail2ban).");
                     yield r;
                 }
                 case "ping" -> Map.of();
                 case "tools/list" -> {
                     List<Object> list = new ArrayList<>();
-                    for (Tool t : TOOLS) {
-                        if (!t.admin || scope.equals("verwalten")) {
-                            list.add(Map.of("name", t.name, "description", t.description, "inputSchema", t.schema));
+                    for (Tool t : tools) {
+                        if (t.level <= level) {
+                            list.add(t.describe());
                         }
                     }
                     yield Map.of("tools", list);
                 }
-                case "tools/call" -> call(req, scope, who, origin);
+                case "tools/call" -> call(req, level, new Ctx(who, origin));
                 default -> throw new RpcError(-32601, "Methode unbekannt: " + method);
             };
             Map<String, Object> out = new LinkedHashMap<>();
@@ -188,92 +423,34 @@ final class McpEndpoint {
         }
     }
 
-    private static String s(Json.Obj o, String k) {
-        return o.get(k) instanceof Json.Str v ? v.value() : null;
-    }
-
-    private Object call(Json.Obj req, String scope, String who, String origin) throws RpcError {
+    private Object call(Json.Obj req, int level, Ctx ctx) throws RpcError {
         if (!(req.get("params") instanceof Json.Obj p) || !(p.get("name") instanceof Json.Str n)) {
             throw new RpcError(-32602, "params.name fehlt");
         }
         Json.Obj args = p.get("arguments") instanceof Json.Obj a ? a : new Json.Obj(Map.of());
-        Tool tool = TOOLS.stream().filter(t -> t.name.equals(n.value())).findFirst()
+        Tool tool = tools.stream().filter(t -> t.name.equals(n.value())).findFirst()
                 .orElseThrow(() -> new RpcError(-32602, "Werkzeug unbekannt: " + n.value()));
-        if (tool.admin && !scope.equals("verwalten")) {
-            throw new RpcError(-32602, "Werkzeug " + tool.name + " braucht den Umfang verwalten.");
+        if (tool.level > level) {
+            throw new RpcError(-32602, "Werkzeug " + tool.name + " braucht den Umfang " + SCOPES.get(tool.level) + ".");
         }
-        LOG.info("dashboard | mcp_werkzeug | zugang=" + who + " werkzeug=" + tool.name);
+        LOG.info("dashboard | mcp_werkzeug | zugang=" + ctx.who() + " werkzeug=" + tool.name);
+        Leitstand l = leitstand;
+        if (l != null && tool.level > 0) {
+            l.ereignisse.add("aktion", "MCP " + ctx.who() + ": " + tool.name, "aktion");
+        }
         try {
-            String text = switch (tool.name) {
-                case "server_status" -> Json.write(dash.overview());
-                case "knoten" -> Json.write(dash.plugin().nodes());
-                case "server_log" -> {
-                    int lines = args.get("zeilen") instanceof Json.Num num ? (int) Math.max(10, Math.min(400,
-                            num.exactLong().orElse(100))) : 100;
-                    @SuppressWarnings("unchecked")
-                    List<String> all = (List<String>) dash.log(-1).get("zeilen");
-                    yield String.join("\n", all.subList(Math.max(0, all.size() - lines), all.size()));
-                }
-                case "konsole" -> dash.console(args.get("befehl") instanceof Json.Str s ? s.value() : "",
-                        "mcp:" + who);
-                case "nachricht" -> dash.broadcast(args.get("text") instanceof Json.Str s ? s.value() : "",
-                        "mcp:" + who);
-                case "notizen_liste" -> Json.write(shop().werkstatt().noteList());
-                case "notiz_lesen" -> shop().werkstatt().readNote(s(args, "projekt"), s(args, "name"));
-                case "notizen_suchen" -> Json.write(shop().werkstatt().search(s(args, "suche")));
-                case "notiz_schreiben" -> Json.write(shop().werkstatt().writeNote(s(args, "projekt"), s(args, "name"),
-                        s(args, "text"), args.get("anhaengen") instanceof Json.Bool b && b.value()));
-                case "aufgaben_liste" -> Json.write(shop().werkstatt().tasks(s(args, "projekt")));
-                case "aufgabe_anlegen" -> Json.write(shop().werkstatt().addTask(s(args, "projekt"), s(args, "titel"),
-                        s(args, "text"), s(args, "prio")));
-                case "aufgabe_aendern" -> {
-                    long id = args.get("id") instanceof Json.Num num ? num.exactLong().orElse(-1) : -1;
-                    yield Json.write(shop().werkstatt().updateTask(id, s(args, "status"), s(args, "titel"),
-                            s(args, "text"), s(args, "prio")));
-                }
-                case "ablage_liste" -> Json.write(shop().ablage().list());
-                case "ablage_hochladen" -> {
-                    String token = shop().ablage().prepare(s(args, "projekt"), s(args, "name"), s(args, "version"),
-                            s(args, "notiz"));
-                    yield "Hochladen (15 min, einmal; -k wegen des eigenen Zertifikats):\ncurl -k -T \""
-                            + s(args, "name") + "\" " + origin + "/ablage/hochladen/" + token;
-                }
-                case "ablage_link" -> origin + "/ablage/datei/" + shop().ablage().downloadToken(s(args, "id"));
-                case "erreichbarkeit" -> Json.write(shop().erreichbarkeit().status());
-                case "ereignisse" -> {
-                    Leitstand l = leitstand;
-                    if (l == null) {
-                        throw new Dashboard.UserError(503, "Leitstand nicht geladen.");
-                    }
-                    int anzahl = args.get("anzahl") instanceof Json.Num num ? (int) Math.max(1, Math.min(200,
-                            num.exactLong().orElse(50))) : 50;
-                    yield Json.write(l.ereignisse.since(0, anzahl));
-                }
-                case "spielerbuch" -> {
-                    Leitstand l = leitstand;
-                    if (l == null) {
-                        throw new Dashboard.UserError(503, "Leitstand nicht geladen.");
-                    }
-                    yield Json.write(l.buch.all());
-                }
-                case "spieler_positionen" -> {
-                    Leitstand l = leitstand;
-                    if (l == null) {
-                        throw new Dashboard.UserError(503, "Leitstand nicht geladen.");
-                    }
-                    yield Json.write(l.positions());
-                }
-                case "ki_lokal" -> String.valueOf(dash.ki().askNodes(List.of(new KiLink.Turn("user",
-                        s(args, "frage") == null ? "" : s(args, "frage"))), "mcp:" + who).get("text"));
-                case "ki_claude" -> String.valueOf(dash.ki().askClaude(s(args, "modell"), "medium",
-                        List.of(new KiLink.Turn("user", s(args, "frage") == null ? "" : s(args, "frage"))),
-                        "mcp:" + who).get("text"));
-                default -> throw new RpcError(-32602, "Werkzeug unbekannt");
-            };
+            Object r = tool.handler.call(new Args(args), ctx);
+            String text = r instanceof String s ? s : Json.write(r instanceof Boolean || r instanceof Number
+                    ? Map.of("ergebnis", r) : r);
             return Map.of("content", List.of(Map.of("type", "text", "text", text)), "isError", false);
         } catch (Dashboard.UserError | IOException e) {
             return Map.of("content", List.of(Map.of("type", "text", "text", e.getMessage() == null ? "Fehler"
                     : e.getMessage())), "isError", true);
+        } catch (RuntimeException e) {
+            // Werkzeuggrenze: ein Fehler in einem Werkzeug darf den MCP-Zugang nicht abreißen.
+            LOG.warning("dashboard | mcp_werkzeug_fehler | werkzeug=" + tool.name + " grund=" + e);
+            return Map.of("content", List.of(Map.of("type", "text", "text", "Interner Fehler: "
+                    + e.getClass().getSimpleName())), "isError", true);
         }
     }
 }

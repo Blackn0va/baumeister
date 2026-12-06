@@ -28,10 +28,24 @@ jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das
 
 **Navigation:** System · Minecraft · Werkstatt · MCP & KI, Konto rechts oben.
 
-**MCP-Werkzeuge (21):** zusätzlich ereignisse, spieler_positionen und spielerbuch (lesen). lesen – server_status, knoten, server_log, notizen_liste, notiz_lesen, notizen_suchen,
-aufgaben_liste, ablage_liste, ablage_link, erreichbarkeit, ki_lokal; verwalten – zusätzlich konsole, nachricht,
-notiz_schreiben, aufgabe_anlegen, aufgabe_aendern, ablage_hochladen (liefert einen fertigen `curl -k -T`-Befehl),
-ki_claude.
+**MCP-Werkzeuge (57) in drei Stufen** – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
+(nur lesend / zerstörerisch), damit Claude vor heiklen Aufrufen nachfragt:
+- **lesen:** server_status, dienste, journal, verlauf, pakete_liste, sicherungen_liste, firewall_regeln,
+  sicherheit_pruefen, datenbanken_pruefen, minecraft_status, server_log, log_suchen (auch gepackte Logs),
+  ereignisse, spieler_positionen, spielerbuch, spieler_profil, welten, plugin_einstellungen, knoten, mods,
+  notizen_liste, notiz_lesen, notizen_suchen, aufgaben_liste, ablage_liste, ablage_link, erreichbarkeit,
+  dns_aufloesen, tls_pruefen, http_pruefen (Sicherheitsköpfe), port_pruefen, ki_lokal
+- **verwalten:** konsole, nachricht, spieler_aktion, plugin_aktion, knoten_aktion, mods_link, sicherung_starten,
+  minecraft_starten, plan_abbrechen, notiz_schreiben/_loeschen, aufgabe_anlegen/_aendern/_loeschen,
+  ablage_hochladen/_loeschen, erreichbarkeit_ziel/_entfernen, ki_claude
+- **voll:** minecraft_neustart (mit Ansage), rechner_neustart, relay_neustart, plugin_einstellung_setzen,
+  pakete_aktualisieren, pakete_einspielen
+
+Netzprüfungen sind gebremst (20 je Minute, dasselbe Ziel höchstens alle 5 s – fail2ban auf streamwizard.de).
+
+**Einhängen:** Claude Code im Heimnetz direkt (`claude mcp add --transport http …`), Claude Desktop über die lokale
+Brücke `mcp-remote` – beide Befehle zeigt die Seite MCP & KI → MCP-Zugänge fertig an. claude.ai und die „Connectors“
+von Claude Desktop laufen über die Server von Anthropic und erreichen eine LAN-Adresse nicht.
 
 **MCP:** Unter MCP & KI einen Zugang anlegen (nur lesen, oder verwalten = zusätzlich Konsole und Nachricht). Dann z. B.
 `claude mcp add --transport http baumeister https://<server>:8443/mcp --header "Authorization: Bearer <zeichen>"`.

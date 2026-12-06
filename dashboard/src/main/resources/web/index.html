@@ -528,7 +528,8 @@
           <input id="mcp-name" placeholder="Name, z. B. Claude Code PC" maxlength="40" required>
           <select id="mcp-umfang">
             <option value="lesen">nur lesen</option>
-            <option value="verwalten">verwalten (Konsole, Nachricht)</option>
+            <option value="verwalten">verwalten (Konsole, Spieler, Notizen, Ablage, Sicherung, Claude)</option>
+            <option value="voll">voll (zusätzlich Neustarts, Einstellungen, Pakete)</option>
           </select>
           <button type="submit">Zugang anlegen</button>
         </form>
@@ -536,7 +537,19 @@
         <ul id="mcp-liste" class="dienstliste"></ul>
       </article>
       <article class="karte breit">
-        <h2>So verbindest du Claude Code</h2>
+        <h2>So verbindest du Claude</h2>
+        <div class="stapel">
+          <div><strong>Claude Code</strong> (auf deinem PC im Heimnetz):</div>
+          <pre class="log kurz" id="mcp-hilfe-code"></pre>
+          <div><strong>Claude Desktop</strong> (über eine lokale Brücke, braucht Node.js; Eintrag in claude_desktop_config.json):</div>
+          <pre class="log kurz" id="mcp-hilfe-desktop"></pre>
+          <p class="neben">claude.ai und die „Connectors“ in Claude Desktop verbinden sich über die Server von Anthropic – eine
+            Adresse im Heimnetz mit eigenem Zertifikat ist von dort nicht erreichbar. Dafür müsste dev01 öffentlich mit
+            OAuth erreichbar sein; das ist bewusst nicht eingerichtet.</p>
+        </div>
+        <h2>Werkzeuge <small class="neben" id="mcp-anzahl"></small></h2>
+        <table class="tabelle"><thead><tr><th>Werkzeug</th><th>Name</th><th>Stufe</th><th>Art</th></tr></thead><tbody id="mcp-werkzeuge"></tbody></table>
+        <h2>Hinweise</h2>
         <p class="neben">Zugang anlegen, dann den angezeigten Befehl <code>claude mcp add …</code> auf dem PC ausführen. Umfang „nur lesen“ gibt Status, Knoten und Log; „verwalten“ zusätzlich Konsole und Nachricht. Neustarts, Pakete und Einstellungen gibt es über MCP bewusst nicht. Das Zertifikat ist selbst signiert: <a href="/zertifikat.pem">zertifikat.pem</a> laden und <code>NODE_EXTRA_CA_CERTS</code> darauf setzen.</p>
       </article>
     </section>

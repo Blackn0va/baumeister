@@ -197,6 +197,7 @@ function wechsle(name) {
   if (name === 'knoten') ladeKnoten();
   if (name === 'ki') ladeKi();
   if (name === 'konto' || name === 'mcp') ladeKonto();
+  if (name === 'mcp') ladeMcpHilfe();
   if (name === 'leitstand') starteLeitstand();
   if (name === 'spielerbuch') ladeSpielerbuch();
   if (name === 'übersicht') ladeVerlauf();
@@ -920,16 +921,41 @@ async function ladeKonto() {
   $('mcp-liste').replaceChildren(...(d.mcp || []).map((t) => eintrag(t, 'mcp')));
 }
 
+function mcpBefehle(zeichen) {
+  const z = zeichen || '<zeichen>';
+  const url = location.origin + '/mcp';
+  return {
+    code: 'claude mcp add --transport http dev01 ' + url + ' --header "Authorization: Bearer ' + z + '"\n\n'
+      + '# Eigenes Zertifikat: einmal laden und Node vertrauen lassen (PowerShell):\n'
+      + 'curl.exe -k -o $env:USERPROFILE\\dev01.pem ' + location.origin + '/zertifikat.pem\n'
+      + '[Environment]::SetEnvironmentVariable("NODE_EXTRA_CA_CERTS", "$env:USERPROFILE\\dev01.pem", "User")',
+    desktop: JSON.stringify({ mcpServers: { dev01: { command: 'npx', args: ['-y', 'mcp-remote', url, '--header',
+      'Authorization: Bearer ' + z], env: { NODE_EXTRA_CA_CERTS: 'C:\\Users\\<du>\\dev01.pem' } } } }, null, 2),
+  };
+}
+
+async function ladeMcpHilfe() {
+  const b = mcpBefehle(null);
+  $('mcp-hilfe-code').textContent = b.code;
+  $('mcp-hilfe-desktop').textContent = b.desktop;
+  let d;
+  try { d = await api('mcp/werkzeuge'); } catch (e) { return; }
+  const art = { L: 'liest', N: 'Netz', S: 'schreibt', D: 'ändert/zerstört' };
+  $('mcp-anzahl').textContent = d.werkzeuge.length + ' Stück';
+  $('mcp-werkzeuge').replaceChildren(...d.werkzeuge.map((t) => el('tr', null, el('td', { text: t.titel }),
+    el('td', null, el('code', { text: t.name })), el('td', { text: t.stufe }),
+    el('td', null, el('span', { class: 'projekt-marke ' + (t.art === 'D' ? 'fehler' : t.art === 'S' ? 'warn' : ''), text: art[t.art] })))));
+}
+
 $('mcpformular').addEventListener('submit', (ev) => {
   ev.preventDefault();
   aktion(ev.submitter, async () => {
     const r = await api('konto/mcp-neu', { name: $('mcp-name').value.trim(), umfang: $('mcp-umfang').value });
     const pre = $('mcp-neu');
     pre.hidden = false;
-    pre.textContent = 'Zeichen (wird nur jetzt angezeigt):\n' + r.zeichen + '\n\nClaude Code:\n'
-      + 'claude mcp add --transport http baumeister ' + location.origin + '/mcp --header "Authorization: Bearer '
-      + r.zeichen + '"\n\nDas Zertifikat ist selbst signiert: ' + location.origin + '/zertifikat.pem herunterladen und '
-      + 'NODE_EXTRA_CA_CERTS=<pfad> setzen.';
+    const b = mcpBefehle(r.zeichen);
+    pre.textContent = 'Zeichen (wird nur jetzt angezeigt):\n' + r.zeichen + '\n\nClaude Code:\n' + b.code
+      + '\n\nClaude Desktop (claude_desktop_config.json):\n' + b.desktop;
     $('mcp-name').value = '';
     ladeKonto();
     return null;
