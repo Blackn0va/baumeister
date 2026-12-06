@@ -125,6 +125,7 @@ async function zeigeApp() {
   $('app').hidden = false;
   wechsle(location.hash.slice(1) ? decodeURIComponent(location.hash.slice(1)) : 'übersicht');
   starteTakt();
+  starteLive();
 }
 
 $('anmeldeformular').addEventListener('submit', async (ev) => {
@@ -156,14 +157,14 @@ $('abmelden').addEventListener('click', async () => {
 // Die Seiten behalten ihre alten Namen, damit Lesezeichen wie #konsole weiter funktionieren.
 const BEREICHE = {
   system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['test', 'Sicherheit']],
-  minecraft: [['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['mods', 'Mods'],
+  minecraft: [['leitstand', 'Leitstand'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['mods', 'Mods'],
     ['knoten', 'Knoten']],
   werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
     ['erreichbarkeit', 'Erreichbarkeit']],
   mcp: [['mcp', 'MCP-Zugänge'], ['ki', 'KI'], ['api', 'API-Tester']],
   konto: [['konto', 'Konto']],
 };
-const zuletzt = { system: 'übersicht', minecraft: 'minecraft', werkstatt: 'notizen', mcp: 'mcp', konto: 'konto' };
+const zuletzt = { system: 'übersicht', minecraft: 'leitstand', werkstatt: 'notizen', mcp: 'mcp', konto: 'konto' };
 
 function bereichVon(seite) {
   return Object.keys(BEREICHE).find((g) => BEREICHE[g].some(([s]) => s === seite)) || 'system';
@@ -196,6 +197,8 @@ function wechsle(name) {
   if (name === 'knoten') ladeKnoten();
   if (name === 'ki') ladeKi();
   if (name === 'konto' || name === 'mcp') ladeKonto();
+  if (name === 'leitstand') starteLeitstand();
+  if (name === 'übersicht') ladeVerlauf();
   if (name === 'notizen') ladeNotizen();
   if (name === 'aufgaben') ladeAufgaben();
   if (name === 'ablage') ladeAblage();
@@ -223,6 +226,7 @@ async function ladeÜbersicht() {
   zustand.letzteÜbersicht = d;
   zeigeRechner(d.rechner, d.neustart_nötig);
   zeigeMinecraft(d.minecraft, d.dienste);
+  zeigeOnline(d.minecraft);
   zeigeDienste(d.dienste, d.relay);
   zeigePlan(d.plan);
 }
@@ -1212,6 +1216,349 @@ $('ziel-formular').addEventListener('submit', async (ev) => {
     return null;
   });
 });
+
+// ---------------------------------------------------------------- Leitstand: Weltkarte
+
+// Vanilla-Kartenfarben (Grundfarbe 1–61, RGB) und Helligkeitsstufen wie im Spiel (180/220/255/135 von 255).
+const KARTENFARBEN = [null, [127, 178, 56], [247, 233, 163], [199, 199, 199], [255, 0, 0], [160, 160, 255], [167, 167, 167],
+  [0, 124, 0], [255, 255, 255], [164, 168, 184], [151, 109, 77], [112, 112, 112], [64, 64, 255], [143, 119, 72],
+  [255, 252, 245], [216, 127, 51], [178, 76, 216], [102, 153, 216], [229, 229, 51], [127, 204, 25], [242, 127, 165],
+  [76, 76, 76], [153, 153, 153], [76, 127, 153], [127, 63, 178], [51, 76, 178], [102, 76, 51], [102, 127, 51],
+  [153, 51, 51], [25, 25, 25], [250, 238, 77], [92, 219, 213], [74, 128, 255], [0, 217, 58], [129, 86, 49],
+  [112, 2, 0], [209, 177, 161], [159, 82, 36], [149, 87, 108], [112, 108, 138], [186, 133, 36], [103, 117, 53],
+  [160, 77, 78], [57, 41, 35], [135, 107, 98], [87, 92, 92], [122, 73, 88], [76, 62, 92], [76, 50, 35], [76, 82, 42],
+  [142, 60, 46], [37, 22, 16], [189, 48, 49], [148, 63, 97], [92, 25, 29], [22, 126, 134], [58, 142, 140],
+  [86, 44, 62], [20, 180, 133], [100, 100, 100], [216, 175, 147], [127, 167, 150]];
+const HELLIGKEIT = [180, 220, 255, 135];
+
+const karte = { welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5,
+  spieler: [], ziehen: null, timer: null };
+
+function regionBild(bytes) {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(128, 128);
+  for (let i = 0; i < bytes.length; i++) {
+    const v = bytes[i];
+    const f = KARTENFARBEN[v >> 2];
+    if (!f) continue;
+    const h = HELLIGKEIT[v & 3];
+    img.data[i * 4] = f[0] * h / 255;
+    img.data[i * 4 + 1] = f[1] * h / 255;
+    img.data[i * 4 + 2] = f[2] * h / 255;
+    img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+async function ladeKarteWelten() {
+  let d;
+  try { d = await api('karte/welten'); } catch (e) { return; }
+  const sel = $('karte-welt');
+  if (!sel.options.length) {
+    sel.replaceChildren(...d.welten.map((w) => el('option', { value: w, text: w })));
+    if (d.welten.includes('world')) sel.value = 'world';
+  }
+  await wähleWelt(sel.value);
+}
+
+async function wähleWelt(welt) {
+  karte.welt = welt;
+  karte.bilder.clear();
+  karte.regionen.clear();
+  try {
+    const d = await api('karte/regionen?welt=' + encodeURIComponent(welt));
+    for (const [x, z] of d.regionen) karte.regionen.add(x + ',' + z);
+    $('karte-info').textContent = d.regionen.length + ' Regionen gescannt';
+  } catch (e) { melde(e.message, true); }
+  zeichneKarte();
+}
+
+function karteGröße() {
+  const c = $('karte');
+  const r = c.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) {
+    c.width = Math.round(r.width * dpr);
+    c.height = Math.round(r.height * dpr);
+  }
+  return { c, dpr, w: c.width, h: c.height };
+}
+
+function zeichneKarte() {
+  const { c, dpr, w, h } = karteGröße();
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#0d0c12';
+  ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = false;
+  const s = karte.zoom * dpr; // Bildpunkte je Block
+  const links = karte.x - w / 2 / s;
+  const oben = karte.z - h / 2 / s;
+  const rx0 = Math.floor(links / 512);
+  const rx1 = Math.floor((links + w / s) / 512);
+  const rz0 = Math.floor(oben / 512);
+  const rz1 = Math.floor((oben + h / s) / 512);
+  for (let rx = rx0; rx <= rx1; rx++) {
+    for (let rz = rz0; rz <= rz1; rz++) {
+      const k = rx + ',' + rz;
+      if (!karte.regionen.has(k)) continue;
+      const bild = karte.bilder.get(k);
+      const px = (rx * 512 - links) * s;
+      const pz = (rz * 512 - oben) * s;
+      if (bild) ctx.drawImage(bild, px, pz, 512 * s, 512 * s);
+      else ladeRegion(rx, rz);
+    }
+  }
+  // Spieler
+  ctx.font = (12 * dpr) + 'px system-ui, sans-serif';
+  for (const p of karte.spieler) {
+    if (p.welt !== karte.welt) continue;
+    const px = (p.x - links) * s;
+    const pz = (p.z - oben) * s;
+    ctx.fillStyle = '#8b5cf6';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2 * dpr;
+    ctx.beginPath();
+    ctx.arc(px, pz, 6 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(p.name, px + 9 * dpr, pz + 4 * dpr);
+  }
+  // Maßstab und Mitte
+  ctx.fillStyle = 'rgba(231,229,240,0.75)';
+  ctx.fillText('x ' + Math.round(karte.x) + '  z ' + Math.round(karte.z) + '  · 1 Kästchen = ' + Math.round(64 / karte.zoom) + ' Blöcke', 10 * dpr, h - 10 * dpr);
+}
+
+async function ladeRegion(rx, rz) {
+  const k = rx + ',' + rz;
+  if (karte.laden.has(k) || karte.laden.size >= 6) return;
+  karte.laden.add(k);
+  try {
+    const r = await fetch('/api/karte/region?welt=' + encodeURIComponent(karte.welt) + '&x=' + rx + '&z=' + rz, { credentials: 'same-origin' });
+    if (r.ok) karte.bilder.set(k, regionBild(new Uint8Array(await r.arrayBuffer())));
+    else karte.regionen.delete(k);
+  } catch (e) {
+    karte.regionen.delete(k);
+  } finally {
+    karte.laden.delete(k);
+    requestAnimationFrame(zeichneKarte);
+  }
+}
+
+async function ladeSpielerPositionen() {
+  try {
+    const d = await api('karte/spieler');
+    karte.spieler = d.spieler;
+    zeichneKarte();
+  } catch (e) { /* kein RCON oder niemand online */ }
+}
+
+(() => {
+  const c = $('karte');
+  c.addEventListener('pointerdown', (e) => { karte.ziehen = { x: e.clientX, y: e.clientY, kx: karte.x, kz: karte.z }; c.setPointerCapture(e.pointerId); });
+  c.addEventListener('pointermove', (e) => {
+    if (!karte.ziehen) return;
+    karte.x = karte.ziehen.kx - (e.clientX - karte.ziehen.x) / karte.zoom;
+    karte.z = karte.ziehen.kz - (e.clientY - karte.ziehen.y) / karte.zoom;
+    zeichneKarte();
+  });
+  c.addEventListener('pointerup', () => { karte.ziehen = null; });
+  c.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = c.getBoundingClientRect();
+    const mx = e.clientX - r.left - r.width / 2;
+    const mz = e.clientY - r.top - r.height / 2;
+    const vorher = karte.zoom;
+    karte.zoom = Math.max(1 / 32, Math.min(4, karte.zoom * (e.deltaY < 0 ? 1.25 : 0.8)));
+    karte.x += mx / vorher - mx / karte.zoom;
+    karte.z += mz / vorher - mz / karte.zoom;
+    zeichneKarte();
+  }, { passive: false });
+  window.addEventListener('resize', () => { if (zustand.reiter === 'leitstand') zeichneKarte(); });
+  $('karte-welt').addEventListener('change', () => wähleWelt($('karte-welt').value));
+  $('karte-mitte').addEventListener('click', () => { karte.x = 0; karte.z = 0; zeichneKarte(); });
+})();
+
+function starteLeitstand() {
+  ladeKarteWelten();
+  ladeSpielerPositionen();
+  zeichneFeed();
+  clearInterval(karte.timer);
+  karte.timer = setInterval(() => { if (!document.hidden && zustand.reiter === 'leitstand') ladeSpielerPositionen(); }, 3000);
+}
+
+function zeigeOnline(mc) {
+  if (!$('ls-spieler')) return;
+  const namen = (mc && mc.spieler) || [];
+  $('ls-online').textContent = mc && mc.erreichbar ? mc.online + ' / ' + mc.max : 'Server aus';
+  $('ls-spieler').replaceChildren(...namen.map((n) => {
+    const p = karte.spieler.find((x) => x.name === n);
+    return el('li', { onclick: () => { if (p) { if (p.welt !== karte.welt) { $('karte-welt').value = p.welt; wähleWelt(p.welt); } karte.x = p.x; karte.z = p.z; karte.zoom = 1; zeichneKarte(); } } },
+      el('span', { class: 'punkt ok' }), n, el('span', { class: 'zustand', text: p ? p.welt + ' · ' + p.x + ' ' + p.y + ' ' + p.z : '' }));
+  }));
+  if (!namen.length) $('ls-spieler').append(el('li', { class: 'neben', text: 'Niemand online.' }));
+}
+
+$('ls-chat').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const text = $('ls-chat-text').value.trim();
+  if (!text) return;
+  aktion(ev.submitter, async () => { await api('nachricht', { text }); $('ls-chat-text').value = ''; return null; });
+});
+
+// ---------------------------------------------------------------- Live-Ereignisse und Hinweise
+
+const live = { ab: -1, liste: [], timer: null };
+const SYMBOL = { betreten: '→', verlassen: '←', chat: '💬', start: '▶', stopp: '■', fehler: '⚠', last: '⏱', aktion: '⚙' };
+
+async function holeEreignisse() {
+  let d;
+  try { d = await api('ereignisse?ab=' + Math.max(0, live.ab)); } catch (e) { return; }
+  const neu = d.ereignisse;
+  const erstes = live.ab < 0;
+  live.ab = d.letzte;
+  if (!neu.length) return;
+  live.liste.push(...neu);
+  if (live.liste.length > 300) live.liste.splice(0, live.liste.length - 300);
+  if (!erstes) for (const e of neu) if (e.art !== 'aktion') hinweis(e);
+  zeichneFeed();
+}
+
+function zeichneFeed() {
+  const box = $('ls-feed');
+  if (!box) return;
+  box.replaceChildren(...live.liste.slice(-150).map((e) => el('div', { class: 'feed-zeile ' + e.stufe },
+    el('span', { class: 'feed-zeit', text: new Date(e.zeit_ms).toLocaleTimeString('de-DE') }),
+    el('span', { class: 'feed-symbol', text: SYMBOL[e.art] || '·' }), el('span', { text: e.text }))));
+  box.scrollTop = box.scrollHeight;
+}
+
+function hinweis(e) {
+  let stapel = $('hinweise');
+  if (!stapel) { stapel = el('div', { id: 'hinweise', class: 'hinweise' }); document.body.append(stapel); }
+  const t = el('div', { class: 'hinweis-karte ' + e.stufe }, el('span', { class: 'feed-symbol', text: SYMBOL[e.art] || '·' }), el('span', { text: e.text }));
+  stapel.append(t);
+  setTimeout(() => t.classList.add('weg'), 6000);
+  setTimeout(() => t.remove(), 6600);
+  while (stapel.children.length > 4) stapel.firstChild.remove();
+}
+
+function starteLive() {
+  clearInterval(live.timer);
+  holeEreignisse();
+  live.timer = setInterval(() => { if (!document.hidden && !$('app').hidden) holeEreignisse(); }, 2500);
+}
+
+// ---------------------------------------------------------------- Verlauf (Übersicht)
+
+let verlaufMinuten = 1440;
+
+function linie(svg, punkte, idx, max, farbe) {
+  svg.replaceChildren();
+  const pkt = punkte.filter((p) => p[idx] >= 0);
+  if (pkt.length < 2) return;
+  const t0 = punkte[0][0];
+  const t1 = punkte[punkte.length - 1][0];
+  const oben = max || Math.max(1, ...pkt.map((p) => p[idx]));
+  let d = '';
+  pkt.forEach((p, i) => {
+    const x = ((p[0] - t0) / Math.max(1, t1 - t0)) * 600;
+    const y = 78 - (Math.min(oben, p[idx]) / oben) * 74;
+    d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1) + ' ';
+  });
+  const ns = 'http://www.w3.org/2000/svg';
+  const f = document.createElementNS(ns, 'path');
+  f.setAttribute('d', d + 'L600 80 L0 80 Z');
+  f.setAttribute('class', 'fläche');
+  const l = document.createElementNS(ns, 'path');
+  l.setAttribute('d', d);
+  l.setAttribute('class', 'linie');
+  if (farbe) l.style.stroke = farbe;
+  svg.append(f, l);
+}
+
+async function ladeVerlauf() {
+  let d;
+  try { d = await api('metriken?minuten=' + verlaufMinuten); } catch (e) { return; }
+  const p = d.punkte;
+  linie($('vl-cpu'), p, 1, 100);
+  linie($('vl-ram'), p, 2, 100);
+  linie($('vl-spieler'), p, 3, 0, '#4ade80');
+  linie($('vl-tps'), p, 4, 20, '#fbbf24');
+  const spitze = Math.max(0, ...p.map((x) => x[3]));
+  $('vl-info').textContent = p.length ? p.length + ' Punkte seit ' + zeit(p[0][0]) + ' · höchstens ' + spitze + ' Spieler gleichzeitig'
+    : 'Noch keine Werte – der Verlauf sammelt jede Minute einen Punkt.';
+}
+
+for (const b of document.querySelectorAll('[data-minuten]')) {
+  b.addEventListener('click', () => {
+    verlaufMinuten = Number(b.dataset.minuten);
+    for (const x of document.querySelectorAll('[data-minuten]')) x.classList.toggle('aktiv', x === b);
+    ladeVerlauf();
+  });
+}
+
+// ---------------------------------------------------------------- Befehlspalette (Strg+K)
+
+function paletteEinträge() {
+  const e = [];
+  for (const [g, seiten] of Object.entries(BEREICHE)) {
+    for (const [seite, text] of seiten) e.push({ text: text, unter: g, tun: () => wechsle(seite) });
+  }
+  const mc = (zustand.letzteÜbersicht && zustand.letzteÜbersicht.minecraft) || {};
+  for (const n of mc.spieler || []) {
+    e.push({ text: n + ' auf der Karte zeigen', unter: 'Spieler', tun: () => { wechsle('leitstand'); setTimeout(() => { const p = karte.spieler.find((x) => x.name === n); if (p) { karte.x = p.x; karte.z = p.z; karte.zoom = 1; zeichneKarte(); } }, 600); } });
+  }
+  e.push({ text: 'Konsole öffnen und Befehl eingeben', unter: 'Minecraft', tun: () => wechsle('konsole') });
+  e.push({ text: 'Neue Notiz', unter: 'Werkstatt', tun: () => { wechsle('notizen'); $('notiz-neu-name').focus(); } });
+  e.push({ text: 'Neue Aufgabe', unter: 'Werkstatt', tun: () => { wechsle('aufgaben'); $('aufgabe-titel').focus(); } });
+  e.push({ text: 'Datei in die Ablage hochladen', unter: 'Werkstatt', tun: () => { wechsle('ablage'); $('ablage-datei').click(); } });
+  e.push({ text: 'Claude fragen', unter: 'KI', tun: () => { wechsle('ki'); $('ki-frage').focus(); } });
+  e.push({ text: 'Sicherheit prüfen', unter: 'System', tun: () => { wechsle('test'); $('test-sicherheit').click(); } });
+  return e;
+}
+
+function öffnePalette() {
+  let d = $('palette');
+  if (!d) {
+    d = el('dialog', { id: 'palette', class: 'palette' });
+    const eingabe = el('input', { id: 'palette-eingabe', placeholder: 'Wohin oder was tun? …', autocomplete: 'off' });
+    const liste = el('ul', { id: 'palette-liste' });
+    d.append(eingabe, liste);
+    document.body.append(d);
+    let auswahl = 0;
+    const zeige = () => {
+      const q = eingabe.value.toLowerCase().trim();
+      const treffer = paletteEinträge().filter((x) => !q || (x.text + ' ' + x.unter).toLowerCase().includes(q)).slice(0, 12);
+      auswahl = Math.min(auswahl, Math.max(0, treffer.length - 1));
+      liste.replaceChildren(...treffer.map((x, i) => el('li', { class: i === auswahl ? 'aktiv' : '', onclick: () => { d.close(); x.tun(); } },
+        el('span', { text: x.text }), el('small', { class: 'neben', text: x.unter }))));
+      return treffer;
+    };
+    eingabe.addEventListener('input', () => { auswahl = 0; zeige(); });
+    eingabe.addEventListener('keydown', (ev) => {
+      const t = zeige();
+      if (ev.key === 'ArrowDown') { auswahl = Math.min(t.length - 1, auswahl + 1); zeige(); ev.preventDefault(); }
+      if (ev.key === 'ArrowUp') { auswahl = Math.max(0, auswahl - 1); zeige(); ev.preventDefault(); }
+      if (ev.key === 'Enter' && t[auswahl]) { d.close(); t[auswahl].tun(); }
+    });
+    d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); });
+  }
+  $('palette-eingabe').value = '';
+  d.showModal();
+  $('palette-eingabe').dispatchEvent(new Event('input'));
+  $('palette-eingabe').focus();
+}
+
+document.addEventListener('keydown', (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && !$('app').hidden) { ev.preventDefault(); öffnePalette(); }
+});
+
+$('palette-knopf').addEventListener('click', öffnePalette);
 
 // ---------------------------------------------------------------- Start
 

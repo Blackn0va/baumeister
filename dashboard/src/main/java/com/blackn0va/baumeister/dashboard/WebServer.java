@@ -71,6 +71,7 @@ final class WebServer {
     private final TestCenter tests;
     private final McpEndpoint mcp;
     private final Workshop shop;
+    private volatile Leitstand leitstand;
     private final Semaphore verifying = new Semaphore(1);
     private final Map<String, byte[]> resources = new HashMap<>();
     private HttpServer server;
@@ -260,6 +261,25 @@ final class WebServer {
                 case "ablage" -> json(ex, 200, ok(Map.of("dateien", shop().ablage().list(), "belegung",
                         shop().ablage().usage())));
                 case "erreichbarkeit" -> json(ex, 200, ok(Map.of("ziele", shop().erreichbarkeit().status())));
+                case "karte/welten" -> json(ex, 200, ok(Map.of("welten", ls().karte.worlds())));
+                case "karte/regionen" -> {
+                    List<Object> r = new java.util.ArrayList<>();
+                    for (int[] xz : ls().karte.regions(q.get("welt"))) {
+                        r.add(List.of(xz[0], xz[1]));
+                    }
+                    json(ex, 200, ok(Map.of("regionen", r)));
+                }
+                case "karte/region" -> {
+                    byte[] img = ls().karte.regionImage(q.get("welt"), (int) longOf(q.get("x"), 0),
+                            (int) longOf(q.get("z"), 0));
+                    ex.getResponseHeaders().set("Cache-Control", "private, max-age=60");
+                    send(ex, 200, "application/octet-stream", img);
+                }
+                case "karte/spieler" -> json(ex, 200, ok(Map.of("spieler", ls().positions())));
+                case "ereignisse" -> json(ex, 200, ok(Map.of("ereignisse", ls().ereignisse.since(longOf(q.get("ab"),
+                        0), 200), "letzte", ls().ereignisse.lastId())));
+                case "metriken" -> json(ex, 200, ok(Map.of("punkte", ls().metriken.query(System.currentTimeMillis(),
+                        (int) Math.max(10, Math.min(Metriken.KEEP, longOf(q.get("minuten"), 60)))))));
                 case "test/datenbanken" -> json(ex, 200, ok(Map.of("datenbanken", tests.databases())));
                 case "knoten" -> json(ex, 200, ok(dash.plugin().nodes()));
                 case "mods" -> json(ex, 200, ok(dash.plugin().mods()));
@@ -277,6 +297,11 @@ final class WebServer {
         requirePost(ex, method);
         requireCsrf(ex, session);
         Map<String, String> f = form(ex);
+        Leitstand l = leitstand;
+        if (l != null && !route.equals("abmelden") && !route.equals("ki/schlüssel")) {
+            // Aktionen im Dashboard als Ereignis (ohne Feldinhalte: dort können Passwörter, Notizen, Schlüssel stehen).
+            l.ereignisse.add("aktion", "Dashboard: " + route + " (" + address + ")", "aktion");
+        }
         switch (route) {
             case "konto/gerät-entfernen" -> json(ex, 200, Map.of("ok", true, "entfernt",
                     tokens.revoke("gerät", f.get("kennung"))));
@@ -587,6 +612,19 @@ final class WebServer {
         } catch (GeneralSecurityException e) {
             throw new IOException("Zertifikat nicht lesbar", e);
         }
+    }
+
+    void leitstand(Leitstand l) {
+        this.leitstand = l;
+        this.mcp.leitstand(l);
+    }
+
+    private Leitstand ls() throws Dashboard.UserError {
+        Leitstand l = leitstand;
+        if (l == null) {
+            throw new Dashboard.UserError(503, "Leitstand nicht geladen.");
+        }
+        return l;
     }
 
     private Workshop shop() throws Dashboard.UserError {

@@ -33,6 +33,7 @@
     </nav>
     <div class="kopf-rechts">
       <span id="verbindung" class="punkt" title="Verbindung zum Dashboard"></span>
+      <button id="palette-knopf" class="leise" title="Befehlspalette (Strg+K)">Strg+K</button>
       <button id="konto-knopf" class="leise" data-reiter="konto">Konto</button>
       <button id="abmelden" class="leise">Abmelden</button>
     </div>
@@ -82,6 +83,51 @@
         <ul id="dienste-kurz" class="dienstliste"></ul>
         <p class="neben" id="relay"></p>
       </article>
+      <article class="karte breit">
+        <h2>Verlauf
+          <span class="zeile bereich-wahl">
+            <button data-minuten="60" class="klein">1 h</button>
+            <button data-minuten="1440" class="klein aktiv">24 h</button>
+            <button data-minuten="10080" class="klein">7 Tage</button>
+          </span></h2>
+        <div class="verlauf-raster">
+          <div><small class="neben">Prozessor %</small><svg id="vl-cpu" class="kurve gross" viewBox="0 0 600 80" preserveAspectRatio="none"></svg></div>
+          <div><small class="neben">Arbeitsspeicher %</small><svg id="vl-ram" class="kurve gross" viewBox="0 0 600 80" preserveAspectRatio="none"></svg></div>
+          <div><small class="neben">Spieler</small><svg id="vl-spieler" class="kurve gross" viewBox="0 0 600 80" preserveAspectRatio="none"></svg></div>
+          <div><small class="neben">TPS</small><svg id="vl-tps" class="kurve gross" viewBox="0 0 600 80" preserveAspectRatio="none"></svg></div>
+        </div>
+        <p class="neben" id="vl-info"></p>
+      </article>
+    </section>
+
+    <!-- ======================================================== Leitstand -->
+    <section data-seite="leitstand" hidden>
+      <div class="leitstand">
+        <article class="karte karte-welt">
+          <div class="zeile">
+            <h2>Weltkarte</h2>
+            <select id="karte-welt"></select>
+            <span id="karte-info" class="neben"></span>
+            <button id="karte-mitte" class="klein leise">Zum Spawn</button>
+          </div>
+          <canvas id="karte" class="weltkarte"></canvas>
+          <p class="neben">Ziehen zum Verschieben, Mausrad zum Zoomen. Daten aus der Minikarte des Plugins – was nie geladen war, bleibt dunkel.</p>
+        </article>
+        <div class="leitstand-rechts">
+          <article class="karte">
+            <h2>Online <small id="ls-online" class="neben"></small></h2>
+            <ul id="ls-spieler" class="dienstliste"></ul>
+          </article>
+          <article class="karte ls-feed-karte">
+            <h2>Live</h2>
+            <div id="ls-feed" class="ls-feed"></div>
+            <form id="ls-chat" class="konsole-eingabe">
+              <input id="ls-chat-text" autocomplete="off" placeholder="Nachricht an alle …" maxlength="200">
+              <button type="submit">Senden</button>
+            </form>
+          </article>
+        </div>
+      </div>
     </section>
 
     <!-- ======================================================== Minecraft -->

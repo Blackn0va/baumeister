@@ -16,6 +16,9 @@ Ein kleiner Java-Dienst (nur JDK, keine Bibliothek) mit Weboberfläche auf `http
 | Mods | Modliste und Dateien des Modpakets, Download freigeben/sperren, Link für einen Spieler (24 h, `/mods link`) |
 | Knoten | eigene Apps und Mitspieler-Knoten am Relay mit Gerät, Plätzen und Leistung, gesammelte Token/s, freigeben/entziehen, Statistik |
 | KI | Fragen an die Claude API (Opus/Sonnet/Haiku 5.5, Monatsbudget mit Anzeige) oder an die eigenen Rechner über das Relay; API-Schlüssel hinterlegen |
+| Leitstand | **Weltkarte** aus den Minikarten-Daten des Plugins (alle Welten, Ziehen/Zoomen, Spieler live über RCON `data get entity`), **Live-Feed** aus dem Server-Log (Betreten, Verlassen, Chat, Start/Stopp, Lags, Fehler, Dashboard-Aktionen) mit Hinweisen auf jeder Seite, Chat an alle |
+| Verlauf | 7 Tage je Minute: CPU, RAM, Spieler (Spitze), TPS – Kurven 1 h / 24 h / 7 Tage in der Übersicht |
+| Strg+K | Befehlspalette: jede Seite, Spieler auf der Karte, neue Notiz/Aufgabe, Upload, Claude fragen, Sicherheit prüfen |
 | Werkstatt | **Notizen** je Projekt (Projektgedächtnis, Markdown, Suche, alte Fassungen bleiben), **Aufgaben** als Board (offen/läuft/erledigt, Priorität), **Ablage** für Builds und Releases (Upload, SHA-256, Links 1 h, bis 512 MiB je Datei, 10 GiB gesamt), **Erreichbarkeit** eigener Dienste (Status, ms, TLS-Tage; ab Werk leer) |
 | Konto | Passwort ändern (beendet alle anderen Anmeldungen und gemerkten Geräte), gemerkte Geräte, MCP-Zugänge, Test-Center (Sicherheit, Datenbanken, API-Tester) |
 
@@ -24,7 +27,7 @@ jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das
 
 **Navigation:** System · Minecraft · Werkstatt · MCP & KI, Konto rechts oben.
 
-**MCP-Werkzeuge (18):** lesen – server_status, knoten, server_log, notizen_liste, notiz_lesen, notizen_suchen,
+**MCP-Werkzeuge (20):** zusätzlich ereignisse und spieler_positionen (lesen). lesen – server_status, knoten, server_log, notizen_liste, notiz_lesen, notizen_suchen,
 aufgaben_liste, ablage_liste, ablage_link, erreichbarkeit, ki_lokal; verwalten – zusätzlich konsole, nachricht,
 notiz_schreiben, aufgabe_anlegen, aufgabe_aendern, ablage_hochladen (liefert einen fertigen `curl -k -T`-Befehl),
 ki_claude.

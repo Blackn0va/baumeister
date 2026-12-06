@@ -5,6 +5,10 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Dashboard-Leitstand:** Weltkarte aller Welten aus den Minikarten-Daten des Plugins (ohne einen Chunk zu laden),
+  Spieler live auf der Karte, Live-Feed aus dem Server-Log mit Hinweisen (Betreten, Chat, Start/Stopp, Lags, Fehler),
+  Chat an alle, 7-Tage-Verlauf (CPU, RAM, Spieler, TPS) und eine Befehlspalette (Strg+K). MCP: ereignisse,
+  spieler_positionen.
 - **Dashboard-Werkstatt:** neuer Bereich mit Projektgedächtnis (Notizen je Projekt, Suche, alte Fassungen bleiben),
   Aufgaben-Board, Ablage für Builds und Releases (Upload per Seite oder `curl -T` aus Claude Code, SHA-256,
   Download-Links 1 h) und Erreichbarkeit eigener Dienste. Alles auch als MCP-Werkzeuge (jetzt 18), damit Claude auf

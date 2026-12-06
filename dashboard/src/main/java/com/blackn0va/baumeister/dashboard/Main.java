@@ -73,6 +73,10 @@ public final class Main {
                 new Ablage(state.resolve("ablage"), clock, 512L << 20, 10L << 30),
                 new Erreichbarkeit(state.resolve("erreichbarkeit.json"), clock));
         WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock), tokens, shop);
+        Leitstand leitstand = new Leitstand(dash, clock, new Weltkarte(cfg.minecraftDir()),
+                new Ereignisse(clock, cfg.minecraftDir().resolve("logs/latest.log")),
+                new Metriken(state.resolve("metriken.txt")));
+        web.leitstand(leitstand);
 
         ScheduledExecutorService tick = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "dashboard-takt");
@@ -82,11 +86,15 @@ public final class Main {
         tick.scheduleAtFixedRate(guarded(() -> stats.sample(clock.millis())), 0, 5, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(dash.planner()::tick), 1, 1, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(shop.erreichbarkeit()::tick), 10, 5, TimeUnit.SECONDS);
+        tick.scheduleAtFixedRate(guarded(leitstand.ereignisse::poll), 2, 2, TimeUnit.SECONDS);
+        tick.scheduleAtFixedRate(guarded(leitstand::sampleMinute), 30, 60, TimeUnit.SECONDS);
+        tick.scheduleAtFixedRate(guarded(leitstand::saveMetrics), 10, 10, TimeUnit.MINUTES);
         web.start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             web.stop();
             tick.shutdownNow();
             rcon.close();
+            leitstand.saveMetrics();
             LOG.info("dashboard | beendet");
         }, "dashboard-ende"));
     }

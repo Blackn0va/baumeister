@@ -27,6 +27,7 @@ final class McpEndpoint {
 
     private final Dashboard dash;
     private final Workshop shop;
+    private volatile Leitstand leitstand;
 
     McpEndpoint(Dashboard dash) {
         this(dash, null);
@@ -59,6 +60,10 @@ final class McpEndpoint {
         s.put("required", required);
         s.put("additionalProperties", false);
         return s;
+    }
+
+    void leitstand(Leitstand l) {
+        this.leitstand = l;
     }
 
     private Workshop shop() throws Dashboard.UserError {
@@ -108,6 +113,9 @@ final class McpEndpoint {
                     "notiz?", "string", "Notiz zur Datei"), true),
             new Tool("ablage_link", "Download-Link für eine Datei der Ablage (1 h gültig).", schema("id", "string",
                     "Kennung aus ablage_liste"), false),
+            new Tool("ereignisse", "Letzte Ereignisse des Servers: Betreten, Verlassen, Chat, Start/Stopp, Fehler,"
+                    + " Aktionen im Dashboard.", schema("anzahl?", "integer", "wie viele (1-200, Vorgabe 50)"), false),
+            new Tool("spieler_positionen", "Wer ist online und wo (Welt, x, y, z).", schema(), false),
             new Tool("erreichbarkeit", "Erreichbarkeit der vom Admin eingetragenen Dienste (Status, ms, TLS-Tage).",
                     schema(), false),
             new Tool("ki_lokal", "Frage an die eigenen Rechner (lokales Modell über das Relay) – kostet nichts, gut"
@@ -230,6 +238,22 @@ final class McpEndpoint {
                 }
                 case "ablage_link" -> origin + "/ablage/datei/" + shop().ablage().downloadToken(s(args, "id"));
                 case "erreichbarkeit" -> Json.write(shop().erreichbarkeit().status());
+                case "ereignisse" -> {
+                    Leitstand l = leitstand;
+                    if (l == null) {
+                        throw new Dashboard.UserError(503, "Leitstand nicht geladen.");
+                    }
+                    int anzahl = args.get("anzahl") instanceof Json.Num num ? (int) Math.max(1, Math.min(200,
+                            num.exactLong().orElse(50))) : 50;
+                    yield Json.write(l.ereignisse.since(0, anzahl));
+                }
+                case "spieler_positionen" -> {
+                    Leitstand l = leitstand;
+                    if (l == null) {
+                        throw new Dashboard.UserError(503, "Leitstand nicht geladen.");
+                    }
+                    yield Json.write(l.positions());
+                }
                 case "ki_lokal" -> String.valueOf(dash.ki().askNodes(List.of(new KiLink.Turn("user",
                         s(args, "frage") == null ? "" : s(args, "frage"))), "mcp:" + who).get("text"));
                 case "ki_claude" -> String.valueOf(dash.ki().askClaude(s(args, "modell"), "medium",

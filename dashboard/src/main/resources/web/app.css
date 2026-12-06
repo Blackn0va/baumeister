@@ -222,3 +222,45 @@ dialog h2 { color: var(--text); font-size: 1.05rem; }
 .verlauf i.ok { background: var(--ok); }
 .verlauf i.fehler { background: var(--fehler); }
 .warn-text { color: var(--warn); }
+
+/* ---------------------------------------------------------------- Leitstand (2026-12-06) */
+.leitstand { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1rem; }
+@media (max-width: 1000px) { .leitstand { grid-template-columns: 1fr; } }
+.karte-welt { display: flex; flex-direction: column; gap: 0.5rem; }
+.karte-welt h2 { margin: 0; }
+.weltkarte { width: 100%; height: calc(100vh - 14rem); min-height: 22rem; border-radius: 0.45rem; cursor: grab;
+             border: 1px solid var(--linie); touch-action: none; background: #0d0c12; }
+.weltkarte:active { cursor: grabbing; }
+.leitstand-rechts { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.leitstand-rechts li { cursor: pointer; }
+.ls-feed-karte { display: flex; flex-direction: column; gap: 0.5rem; flex: 1; }
+.ls-feed { flex: 1; min-height: 16rem; max-height: calc(100vh - 26rem); overflow: auto; font-size: 0.85rem;
+           display: flex; flex-direction: column; gap: 0.15rem; }
+.feed-zeile { display: grid; grid-template-columns: auto 1.4rem 1fr; gap: 0.4rem; padding: 0.15rem 0.2rem;
+              border-radius: 0.3rem; overflow-wrap: anywhere; }
+.feed-zeile.fehler { color: #fecaca; background: #2a1719; }
+.feed-zeile.warnung { color: var(--warn); }
+.feed-zeile.gut { color: var(--ok); }
+.feed-zeile.aktion { color: var(--leise); }
+.feed-zeit { color: var(--leise); font-variant-numeric: tabular-nums; }
+.feed-symbol { text-align: center; }
+.hinweise { position: fixed; right: 1rem; bottom: 1rem; z-index: 50; display: flex; flex-direction: column; gap: 0.5rem;
+            max-width: min(26rem, 92vw); }
+.hinweis-karte { display: flex; gap: 0.5rem; align-items: flex-start; background: var(--panel2); color: var(--text);
+                 border: 1px solid var(--akzent); border-radius: 0.6rem; padding: 0.6rem 0.8rem;
+                 box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.45); animation: hinein 0.25s ease-out;
+                 transition: opacity 0.5s, transform 0.5s; }
+.hinweis-karte.fehler { border-color: var(--fehler); }
+.hinweis-karte.gut { border-color: var(--ok); }
+.hinweis-karte.weg { opacity: 0; transform: translateX(1rem); }
+@keyframes hinein { from { opacity: 0; transform: translateY(0.6rem); } to { opacity: 1; transform: none; } }
+.verlauf-raster { display: grid; gap: 0.8rem 1.2rem; grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr)); }
+.kurve.gross { height: 5rem; }
+.bereich-wahl { margin-left: auto; gap: 0.25rem; }
+.bereich-wahl button.aktiv { border-color: var(--akzent); color: var(--text); }
+.palette { width: min(34rem, 94vw); padding: 0.6rem; top: 12vh; margin-top: 0; }
+.palette input { width: 100%; font-size: 1.05rem; padding: 0.6rem 0.8rem; }
+.palette ul { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 50vh; overflow: auto; }
+.palette li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0.7rem; border-radius: 0.4rem;
+              cursor: pointer; }
+.palette li.aktiv, .palette li:hover { background: #2a2140; }
