@@ -166,18 +166,51 @@ final class Weltkarte {
                 Double.parseDouble(m.group(3))};
     }
 
-    /** „… entity data: "minecraft:overworld"“ → Weltordner (overworld = world, sonst der Name nach dem Doppelpunkt). */
+    /** Wie {@link #parseDimension(String, String)} mit Hauptwelt „world“. */
     static String parseDimension(String answer) {
+        return parseDimension(answer, "world");
+    }
+
+    /**
+     * „… entity data: "baumeister:erde"“ → Bukkit-Weltname, so wie die Minikarte ihre Ordner nennt.
+     *
+     * Vorher (bis 2026-12-07) zählte nur der Teil nach dem Doppelpunkt: Aus „baumeister:erde“ wurde „erde“, die Karte
+     * kennt die Welt aber als „world_baumeister_erde“. Der Spieler am Grand Canyon (Erdwelt) erschien deshalb nie auf
+     * der Karte, und der Klick auf seinen Namen sprang in eine Welt, die es nicht gibt (Meldung des Nutzers).
+     * Regel wie in Bukkit/Spigot (EarthService.WORLD_SUFFIX im Plugin, dort an der Geländewelt gemessen):
+     * minecraft:overworld → Hauptwelt, minecraft:the_nether/the_end → Hauptwelt_nether/_the_end, minecraft:&lt;name&gt;
+     * → &lt;name&gt; (per WorldCreator angelegt, z. B. stadtwelt), &lt;ns&gt;:&lt;pfad&gt; → Hauptwelt_&lt;ns&gt;_&lt;pfad&gt;
+     * (Datapack-Dimensionen wie baumeister:erde). Wer wieder nur den Pfad nimmt, verliert Erd- und Geländewelt.
+     */
+    static String parseDimension(String answer, String mainWorld) {
         Matcher m = Pattern.compile("\"([a-z0-9_.-]+):([a-z0-9_./-]+)\"").matcher(answer);
         if (!m.find()) {
             return "";
         }
-        return switch (m.group(2)) {
-            case "overworld" -> "world";
-            case "the_nether" -> "world_nether";
-            case "the_end" -> "world_the_end";
-            default -> m.group(2);
+        String ns = m.group(1);
+        String path = m.group(2).replace('/', '_');
+        if (!ns.equals("minecraft")) {
+            return mainWorld + "_" + ns + "_" + path;
+        }
+        return switch (path) {
+            case "overworld" -> mainWorld;
+            case "the_nether" -> mainWorld + "_nether";
+            case "the_end" -> mainWorld + "_the_end";
+            default -> path;
         };
+    }
+
+    /** level-name aus server.properties (Vorgabe „world“) – der Name der Hauptwelt. */
+    static String mainWorld(Path minecraftDir) {
+        java.util.Properties p = new java.util.Properties();
+        try (var r = Files.newBufferedReader(minecraftDir.resolve("server.properties"),
+                java.nio.charset.StandardCharsets.UTF_8)) {
+            p.load(r);
+        } catch (IOException e) {
+            return "world"; // keine server.properties lesbar: Minecraft-Vorgabe
+        }
+        String v = p.getProperty("level-name", "world").strip();
+        return WORLD.matcher(v).matches() ? v : "world";
     }
 
     static Map<String, Object> player(String name, double[] pos, String world) {

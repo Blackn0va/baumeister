@@ -292,3 +292,4 @@ dialog h2 { color: var(--text); font-size: 1.05rem; }
 /* ---------------------------------------------------------------- Automatik (2026-12-06) */
 input.zahl { width: 5rem; }
 .bericht { max-height: 32rem; white-space: pre-wrap; }
+.leitstand-rechts li.gewählt { background: #2a2140; border-radius: 0.35rem; }

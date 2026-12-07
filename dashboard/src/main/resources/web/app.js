@@ -1261,7 +1261,7 @@ const KARTENFARBEN = [null, [127, 178, 56], [247, 233, 163], [199, 199, 199], [2
 const HELLIGKEIT = [180, 220, 255, 135];
 
 const karte = { welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5,
-  spieler: [], ziehen: null, timer: null };
+  spieler: [], ziehen: null, timer: null, folgen: '' };
 
 function regionBild(bytes) {
   const c = document.createElement('canvas');
@@ -1382,13 +1382,37 @@ async function ladeSpielerPositionen() {
   try {
     const d = await api('karte/spieler');
     karte.spieler = d.spieler;
+    if (karte.folgen) {
+      const p = karte.spieler.find((x) => x.name === karte.folgen);
+      if (p) zeigeSpieler(p, false); else $('karte-info').textContent = karte.folgen + ' ist nicht online.';
+    }
     zeichneKarte();
+    zeigeOnline(zustand.letzteÜbersicht && zustand.letzteÜbersicht.minecraft);
   } catch (e) { /* kein RCON oder niemand online */ }
+}
+
+/** Karte auf einen Spieler stellen; wechselt die Welt, wenn nötig. Ohne Kartendaten für seine Welt: klarer Hinweis. */
+function zeigeSpieler(p, zoomen) {
+  const opt = $('karte-welt').querySelector('option[value="' + CSS.escape(p.welt) + '"]');
+  if (!opt) {
+    $('karte-info').textContent = p.name + ' ist in „' + p.welt + '“ – für diese Welt gibt es keine Kartendaten.';
+    return;
+  }
+  if (p.welt !== karte.welt) { $('karte-welt').value = p.welt; wähleWelt(p.welt); }
+  karte.x = p.x;
+  karte.z = p.z;
+  if (zoomen) karte.zoom = Math.max(karte.zoom, 1);
+  $('karte-info').textContent = (karte.folgen ? 'Verfolge ' + karte.folgen + ' · ' : '') + p.welt + ' · ' + p.x + ' / ' + p.y + ' / ' + p.z;
+  zeichneKarte();
 }
 
 (() => {
   const c = $('karte');
-  c.addEventListener('pointerdown', (e) => { karte.ziehen = { x: e.clientX, y: e.clientY, kx: karte.x, kz: karte.z }; c.setPointerCapture(e.pointerId); });
+  c.addEventListener('pointerdown', (e) => {
+    karte.ziehen = { x: e.clientX, y: e.clientY, kx: karte.x, kz: karte.z };
+    c.setPointerCapture(e.pointerId);
+    karte.folgen = ''; // Wer selbst schiebt, will nicht mehr verfolgen.
+  });
   c.addEventListener('pointermove', (e) => {
     if (!karte.ziehen) return;
     karte.x = karte.ziehen.kx - (e.clientX - karte.ziehen.x) / karte.zoom;
@@ -1426,7 +1450,11 @@ function zeigeOnline(mc) {
   $('ls-online').textContent = mc && mc.erreichbar ? mc.online + ' / ' + mc.max : 'Server aus';
   $('ls-spieler').replaceChildren(...namen.map((n) => {
     const p = karte.spieler.find((x) => x.name === n);
-    return el('li', { onclick: () => { if (p) { if (p.welt !== karte.welt) { $('karte-welt').value = p.welt; wähleWelt(p.welt); } karte.x = p.x; karte.z = p.z; karte.zoom = 1; zeichneKarte(); } } },
+    return el('li', { class: karte.folgen === n ? 'gewählt' : '', title: 'Klick: verfolgen', onclick: () => {
+      karte.folgen = karte.folgen === n ? '' : n;
+      if (karte.folgen && p) zeigeSpieler(p, true);
+      zeigeOnline(mc);
+    } },
       el('span', { class: 'punkt ok' }), n, el('span', { class: 'zustand', text: p ? p.welt + ' · ' + p.x + ' ' + p.y + ' ' + p.z : '' }));
   }));
   if (!namen.length) $('ls-spieler').append(el('li', { class: 'neben', text: 'Niemand online.' }));
@@ -1679,10 +1707,9 @@ async function zeigeProfil(uuid) {
       wechsle('leitstand');
       setTimeout(() => {
         const live = karte.spieler.find((x) => x.name === p.name);
-        const o = live || p.ort;
-        if (!o) { melde('Kein bekannter Ort.', true); return; }
-        if (o.welt !== karte.welt && $('karte-welt').querySelector('option[value="' + CSS.escape(o.welt) + '"]')) { $('karte-welt').value = o.welt; wähleWelt(o.welt); }
-        karte.x = o.x; karte.z = o.z; karte.zoom = 1; zeichneKarte();
+        if (live) { karte.folgen = p.name; zeigeSpieler(live, true); return; }
+        if (!p.ort) { melde('Kein bekannter Ort.', true); return; }
+        zeigeSpieler({ name: p.name, welt: p.ort.welt, x: p.ort.x, y: p.ort.y, z: p.ort.z }, true);
       }, 700);
     } }),
     on ? akt('Kicken', 'kick') : null, p.op ? akt('OP entziehen', 'deop') : akt('OP geben', 'op'),

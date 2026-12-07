@@ -59,7 +59,7 @@ final class Leitstand {
                         continue;
                     }
                     String world = Weltkarte.parseDimension(dash.rconCommand("data get entity " + name
-                            + " Dimension"));
+                            + " Dimension"), Weltkarte.mainWorld(dash.minecraftDir()));
                     out.add(Weltkarte.player(name, pos, world));
                 } catch (Dashboard.UserError e) {
                     LOG.fine("dashboard | position_nicht_lesbar | spieler=" + name);

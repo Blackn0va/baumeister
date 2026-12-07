@@ -85,6 +85,23 @@ class LeitstandTest {
         assertEquals("world", Weltkarte.parseDimension("Alex has the following entity data: \"minecraft:overworld\""));
         assertEquals("stadtwelt", Weltkarte.parseDimension("x: \"minecraft:stadtwelt\""));
         assertEquals("world_nether", Weltkarte.parseDimension("x: \"minecraft:the_nether\""));
+        // Datapack-Dimensionen des Plugins (Meldung 2026-12-07: am Grand Canyon nicht auf der Karte): Bukkit nennt
+        // sie <Hauptwelt>_<namensraum>_<pfad> – so heißen auch die Minikarten-Ordner.
+        assertEquals("world_baumeister_erde",
+                Weltkarte.parseDimension("Blackkn0va has the following entity data: \"baumeister:erde\""));
+        assertEquals("world_baumeister_gelaende", Weltkarte.parseDimension("x: \"baumeister:gelaende\""));
+        assertEquals("welt_baumeister_erde", Weltkarte.parseDimension("x: \"baumeister:erde\"", "welt"));
+        assertEquals("welt", Weltkarte.parseDimension("x: \"minecraft:overworld\"", "welt"));
+        assertEquals("welt_the_end", Weltkarte.parseDimension("x: \"minecraft:the_end\"", "welt"));
+    }
+
+    @Test
+    void mainWorldComesFromServerProperties() throws Exception {
+        assertEquals("world", Weltkarte.mainWorld(dir), "ohne Datei: Vorgabe");
+        Files.writeString(dir.resolve("server.properties"), "motd=x\nlevel-name=welt\n");
+        assertEquals("welt", Weltkarte.mainWorld(dir));
+        Files.writeString(dir.resolve("server.properties"), "level-name=../../etc\n");
+        assertEquals("world", Weltkarte.mainWorld(dir), "ungültiger Name: Vorgabe");
     }
 
     @Test
