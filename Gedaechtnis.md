@@ -1620,6 +1620,9 @@ Stand: 2026-11-22
 
 Nur in der lokalen Fassung (Betriebsprotokoll des Servers).
 ## Offen
+- Auf dev01 steht noch knoten.<Spieler> mit dem Pin von erlaubt.gpu-pc (vom Nutzer freigegeben, vom Relay verworfen)
+  – harmlos, /bm knoten zeigt ihn seit e18d13f als „= eigene App gpu-pc, zählt nicht“. Knoten-Statistik, Dank und
+  automatischer Entzug (e18d13f) sind nur unit-getestet; live erst mit einem echten zweiten PC als Knoten.
 - Rechenknoten (v014): auf dev01 eingespielt (2026-12-06 12:27, siehe Deploy), aber live nicht geprüft. AK-51 braucht
   den Nutzer: neue Host-App (Setup aus cee2c86) auf GPU-PC und Laptop, Laptop mit „grafik_teilen“, im Spiel
   `/bm knoten anmelden` + `/bm knoten freigeben`, dann zwei parallele Nicht-Admin-Pläne, Vera nur an eigene App. AK-50 erledigt (unit, 2026-12-06): OpenVINO/SYCL/ROCm im Host-Katalog,
