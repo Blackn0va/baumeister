@@ -138,6 +138,14 @@ final class McpEndpoint {
         return shop;
     }
 
+    private Automatik auto() throws Dashboard.UserError {
+        Automatik a = automatik;
+        if (a == null) {
+            throw new Dashboard.UserError(503, "Automatik nicht geladen.");
+        }
+        return a;
+    }
+
     private Leitstand ls() throws Dashboard.UserError {
         Leitstand l = leitstand;
         if (l == null) {
@@ -213,6 +221,11 @@ final class McpEndpoint {
                 (a, c) -> ls().ereignisse.since(0, (int) Math.max(1, Math.min(200, a.n("anzahl", 50))))));
         t.add(new Tool("spieler_positionen", "Spieler auf der Karte", "Wer ist online und wo (Welt, x, y, z).", schema(),
                 0, 'L', (a, c) -> ls().positions()));
+        t.add(new Tool("spieler_spur", "Bewegungsspur", "Wo war ein Spieler in den letzten Stunden: Punkte [zeit, welt, "
+                + "x, y, z] (alle 15 s, nur bei Bewegung) und Strecke in Blöcken.", schema("name", "string",
+                "Spielername", "stunden?", "integer", "1–24, Vorgabe 2"), 0, 'L',
+                (a, c) -> ls().spuren.query(a.s("name"), System.currentTimeMillis(),
+                        Math.max(1, Math.min(24, a.n("stunden", 2))) * 3_600_000L)));
         t.add(new Tool("spielerbuch", "Spielerbuch", "Alle Spieler, die je da waren: Spielzeit, zuletzt online, Tode, "
                 + "Kills, Strecke, Abbau, Fortschritte, Geld, letzter Ort.", schema(), 0, 'L', (a, c) -> ls().buch.all()));
         t.add(new Tool("spieler_profil", "Spielerprofil", "Profil eines Spielers mit meistabgebauten Blöcken, Gegnern, "
@@ -286,6 +299,27 @@ final class McpEndpoint {
                 (a, c) -> String.valueOf(dash.ki().askClaude(a.s("modell"), "medium", List.of(new KiLink.Turn("user",
                         nz(a.s("frage")))), c.by()).get("text"))));
         // ------------------------------------------------ verwalten
+        t.add(new Tool("zeitplan_setzen", "Zeitplan-Eintrag", "Ansage oder Konsolenbefehl täglich zu einer Uhrzeit oder "
+                + "alle N Minuten. Ohne nr neu anlegen, mit nr ändern. stop/restart/reload sind gesperrt.",
+                schema("nr?", "string", "Nummer eines bestehenden Eintrags", "art?", "string", "ansage oder befehl",
+                        "text?", "string", "Ansagetext oder Befehl ohne /", "modus?", "string", "täglich oder alle",
+                        "zeit?", "string", "HH:MM bei täglich", "alle_min?", "integer", "5–1440 bei alle", "an?", "string",
+                        "ja oder nein", "nur_mit_spielern?", "string", "ja oder nein"), 1, 'D', (a, c) -> {
+                    Map<String, String> f = new LinkedHashMap<>();
+                    for (String k : List.of("nr", "art", "text", "modus", "zeit", "an", "nur_mit_spielern")) {
+                        if (a.s(k) != null) {
+                            f.put(k, a.s(k));
+                        }
+                    }
+                    long every = a.n("alle_min", -1);
+                    if (every >= 0) {
+                        f.put("alle_min", String.valueOf(every));
+                    }
+                    return auto().zeitplanSetzen(f);
+                }));
+        t.add(new Tool("zeitplan_entfernen", "Zeitplan-Eintrag löschen", "Eintrag des Zeitplans entfernen.",
+                schema("nr", "string", "Nummer des Eintrags"), 1, 'D',
+                (a, c) -> Map.of("entfernt", auto().zeitplanEntfernen(nz(a.s("nr"))))));
         t.add(new Tool("konsole", "Konsole", "Befehl in der Minecraft-Konsole über RCON (ohne /).", schema("befehl",
                 "string", "z. B. list, time set day, say Hallo"), 1, 'D', (a, c) -> dash.console(a.s("befehl"), c.by())));
         t.add(new Tool("nachricht", "Nachricht an alle", "Nachricht an alle Spieler im Chat.", schema("text", "string",

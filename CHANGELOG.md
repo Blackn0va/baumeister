@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Bewegungsspuren im Leitstand:** Wer verfolgt wird, zieht eine Linie über die Karte (letzte 2 h, ältere Punkte
+  blasser) und zeigt die gelaufene Strecke. Spuren 24 h, alle 15 s, nur bei Bewegung; MCP `spieler_spur`.
+- **Zeitplan in der Automatik:** eigene Ansagen und Konsolenbefehle täglich zu einer Uhrzeit oder alle N Minuten,
+  an/aus, „Jetzt“ zum Testen. Ansagen ab Werk nur, wenn jemand online ist; stop/restart/reload gesperrt (dafür gibt
+  es den Neustart mit Vorlauf). MCP `zeitplan_setzen`, `zeitplan_entfernen`.
 - **Plugin-Deploy über das Dashboard:** neue Seite Minecraft → Plugins (Liste mit Version, SHA-256, geladen) und
   Einspielen eines Plugin-JARs aus der Ablage mit Prüfung, Sicherung der alten Fassung und Neustart mit Ansage;
   vorige Fassung per Klick. MCP: plugins_liste, plugin_einspielen, plugin_vorige_fassung – Deploy aus Claude Code in
@@ -90,6 +95,8 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   in die Kiste an der Feldmitte. Behälter und Redstone fassen sie nie an.
 
 ### Geändert
+- Das Dashboard lädt schneller: app.js kommt gzip-komprimiert (89 KB → 25 KB), feste Dateien werden per ETag nur
+  neu geladen, wenn sie sich geändert haben. Antworten mit Geheimnissen bleiben unkomprimiert (BREACH).
 - **Bewohner reden mit Zusammenhang:** Sie beziehen Tageszeit, Wetter, einen Bau in der Nähe, wer dabei ist und die
   letzten vier Sätze des Gesprächs ein; bei einer Begegnung antwortet der zweite auf den ersten. Ohne KI sagen sie
   361 feste Sätze statt 28, je nach Beruf, Charakter, Tageszeit, Wetter und Anlass, ohne kurze Wiederholungen.

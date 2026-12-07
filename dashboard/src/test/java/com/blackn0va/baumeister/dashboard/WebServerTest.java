@@ -1,5 +1,6 @@
 package com.blackn0va.baumeister.dashboard;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -284,5 +285,61 @@ class WebServerTest {
         Files.delete(dir.resolve("zugang"));
         assertEquals(401, post("/api/anmelden", null, null, null, "passwort", PASSWORD).statusCode());
         assertEquals(401, post("/api/anmelden", null, null, null, "passwort", "").statusCode());
+    }
+
+    private HttpResponse<byte[]> getBytes(String path, String cookie, String... headers) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).GET();
+        if (cookie != null) {
+            b.header("Cookie", cookie);
+        }
+        for (int i = 0; i < headers.length; i += 2) {
+            b.header(headers[i], headers[i + 1]);
+        }
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    private static byte[] gunzip(byte[] b) throws Exception {
+        try (java.util.zip.GZIPInputStream in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(b))) {
+            return in.readAllBytes();
+        }
+    }
+
+    /** 2026-12-07: feste Dateien gzip + ETag/304; API-GET komprimiert, Konto nie (BREACH, siehe WebServer). */
+    @Test
+    void staticFilesAreCompressedAndRevalidatedApiOnlyWhereNoSecretsAre() throws Exception {
+        HttpResponse<byte[]> plain = getBytes("/app.js", null);
+        assertEquals(200, plain.statusCode());
+        assertTrue(plain.headers().firstValue("Content-Encoding").isEmpty(), "ohne Accept-Encoding unkomprimiert");
+        String etag = plain.headers().firstValue("ETag").orElseThrow();
+        HttpResponse<byte[]> gz = getBytes("/app.js", null, "Accept-Encoding", "gzip, deflate, br");
+        assertEquals("gzip", gz.headers().firstValue("Content-Encoding").orElse(""));
+        assertTrue(gz.body().length * 3 < plain.body().length, "app.js wird mindestens dreimal kleiner: "
+                + plain.body().length + " -> " + gz.body().length);
+        assertArrayEquals(plain.body(), gunzip(gz.body()));
+        HttpResponse<byte[]> again = getBytes("/app.js", null, "If-None-Match", etag);
+        assertEquals(304, again.statusCode());
+        assertEquals(0, again.body().length);
+        assertEquals(200, getBytes("/app.js", null, "If-None-Match", "\"anders\"").statusCode());
+        assertTrue(getBytes("/app.js", null, "Accept-Encoding", "gzip;q=0").headers().firstValue("Content-Encoding")
+                .isEmpty(), "q=0 heißt: nicht gzip");
+
+        Login l = login();
+        HttpResponse<byte[]> status = getBytes("/api/status", l.cookie(), "Accept-Encoding", "gzip");
+        assertEquals(200, status.statusCode());
+        byte[] json = "gzip".equals(status.headers().firstValue("Content-Encoding").orElse("")) ? gunzip(status.body())
+                : status.body();
+        assertTrue(new String(json, StandardCharsets.UTF_8).startsWith("{\"ok\":true"));
+        if (json.length >= WebServer.GZIP_MIN) {
+            assertEquals("gzip", status.headers().firstValue("Content-Encoding").orElse(""), "große GET-Antwort");
+        }
+        assertTrue(WebServer.compressible("GET", "status"));
+        for (String secret : List.of("sitzung", "konto", "anmelden", "gerät")) {
+            assertFalse(WebServer.compressible("GET", secret), secret);
+        }
+        assertFalse(WebServer.compressible("POST", "status"), "POST nie (neue Zugänge, CSRF)");
+        HttpResponse<byte[]> konto = getBytes("/api/konto", l.cookie(), "Accept-Encoding", "gzip");
+        assertTrue(konto.headers().firstValue("Content-Encoding").isEmpty(), "Konto nie komprimiert");
+        HttpResponse<byte[]> sitzung = getBytes("/api/sitzung", l.cookie(), "Accept-Encoding", "gzip");
+        assertTrue(sitzung.headers().firstValue("Content-Encoding").isEmpty(), "Sitzung (CSRF-Zeichen) nie komprimiert");
     }
 }

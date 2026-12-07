@@ -17,9 +17,9 @@ Ein kleiner Java-Dienst (nur JDK, keine Bibliothek) mit Weboberfläche auf `http
 | Mods | Modliste und Dateien des Modpakets, Download freigeben/sperren, Link für einen Spieler (24 h, `/mods link`) |
 | Knoten | eigene Apps und Mitspieler-Knoten am Relay mit Gerät, Plätzen und Leistung, gesammelte Token/s, freigeben/entziehen, Statistik |
 | KI | Fragen an die Claude API (Opus/Sonnet/Haiku 5.5, Monatsbudget mit Anzeige) oder an die eigenen Rechner über das Relay; API-Schlüssel hinterlegen |
-| Leitstand | **Weltkarte** aus den Minikarten-Daten des Plugins (alle Welten, Ziehen/Zoomen, Spieler live über RCON `data get entity`), **Live-Feed** aus dem Server-Log (Betreten, Verlassen, Chat, Start/Stopp, Lags, Fehler, Dashboard-Aktionen) mit Hinweisen auf jeder Seite, Chat an alle |
+| Leitstand | **Weltkarte** aus den Minikarten-Daten des Plugins (alle Welten, Ziehen/Zoomen, Spieler live über RCON `data get entity`, Klick auf einen Namen = verfolgen samt **Bewegungsspur** der letzten 2 h und Strecke; Spuren 24 h, alle 15 s, nur bei Bewegung), **Live-Feed** aus dem Server-Log (Betreten, Verlassen, Chat, Start/Stopp, Lags, Fehler, Dashboard-Aktionen) mit Hinweisen auf jeder Seite, Chat an alle |
 | Spielerbuch | alle Spieler, die je da waren: Spielzeit, zuletzt online, Tode, Kills, Strecke, Abbau, Fortschritte, Geld, Ort beim Abmelden; Ranglisten nach 7 Kriterien, Profil mit meistabgebauten Blöcken, Gegnern, Todesursachen; Karte, Kick, Bann, OP, Whitelist direkt aus dem Profil (IP aus Essentials wird nie gelesen) |
-| Automatik | täglicher Minecraft-Neustart zur Wunschzeit mit Ansage (ab Werk aus), täglicher Tagesbericht als Notiz „dev01 / Bericht …“, Alarme mit Hysterese (TPS, Platte, RAM, ausgefallene Dienste, gestörte Ziele), Benachrichtigung per Discord/ntfy/JSON-Webhook (ab Werk leer) |
+| Automatik | täglicher Minecraft-Neustart zur Wunschzeit mit Ansage (ab Werk aus), täglicher Tagesbericht als Notiz „dev01 / Bericht …“, Alarme mit Hysterese (TPS, Platte, RAM, ausgefallene Dienste, gestörte Ziele), Benachrichtigung per Discord/ntfy/JSON-Webhook (ab Werk leer); **Zeitplan** für eigene Ansagen und Konsolenbefehle (täglich um … oder alle N Minuten, Ansagen nur mit Spielern, „Jetzt“ zum Testen; stop/restart/reload gesperrt) |
 | Verlauf | 7 Tage je Minute: CPU, RAM, Spieler (Spitze), TPS – Kurven 1 h / 24 h / 7 Tage in der Übersicht |
 | Strg+K | Befehlspalette: jede Seite, Spieler auf der Karte, neue Notiz/Aufgabe, Upload, Claude fragen, Sicherheit prüfen |
 | Werkstatt | **Notizen** je Projekt (Projektgedächtnis, Markdown, Suche, alte Fassungen bleiben), **Aufgaben** als Board (offen/läuft/erledigt, Priorität), **Ablage** für Builds und Releases (Upload, SHA-256, Links 1 h, bis 512 MiB je Datei, 10 GiB gesamt), **Erreichbarkeit** eigener Dienste (Status, ms, TLS-Tage; ab Werk leer) |
@@ -30,16 +30,16 @@ jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das
 
 **Navigation:** System · Minecraft · Werkstatt · MCP & KI, Konto rechts oben.
 
-**MCP-Werkzeuge (63) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
+**MCP-Werkzeuge (66) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
 (nur lesend / zerstörerisch), damit Claude vor heiklen Aufrufen nachfragt:
 - **lesen:** server_status, dienste, journal, verlauf, pakete_liste, sicherungen_liste, firewall_regeln,
   sicherheit_pruefen, datenbanken_pruefen, plugins_liste, bericht_heute, automatik, minecraft_status, server_log, log_suchen (auch gepackte Logs),
-  ereignisse, spieler_positionen, spielerbuch, spieler_profil, welten, plugin_einstellungen, knoten, mods,
+  ereignisse, spieler_positionen, spieler_spur, spielerbuch, spieler_profil, welten, plugin_einstellungen, knoten, mods,
   notizen_liste, notiz_lesen, notizen_suchen, aufgaben_liste, ablage_liste, ablage_link, erreichbarkeit,
   dns_aufloesen, tls_pruefen, http_pruefen (Sicherheitsköpfe), port_pruefen, ki_lokal
 - **verwalten:** bericht_speichern, konsole, nachricht, spieler_aktion, plugin_aktion, knoten_aktion, mods_link, sicherung_starten,
   minecraft_starten, plan_abbrechen, notiz_schreiben/_loeschen, aufgabe_anlegen/_aendern/_loeschen,
-  ablage_hochladen/_loeschen, erreichbarkeit_ziel/_entfernen, ki_claude
+  ablage_hochladen/_loeschen, erreichbarkeit_ziel/_entfernen, ki_claude, zeitplan_setzen/_entfernen
 - **voll:** plugin_einspielen, plugin_vorige_fassung, minecraft_neustart (mit Ansage), rechner_neustart, relay_neustart, plugin_einstellung_setzen,
   pakete_aktualisieren, pakete_einspielen
 
@@ -70,6 +70,7 @@ Browser ──TLS──▶ baumeister-dashboard (Benutzer ohne Rechte, systemd-g
   (30 s … 1 h), nach 50 Fehlversuchen aus allen Adressen in 10 min eine Gesamtsperre von 10 min.
 - **Sitzung** als Cookie `__Host-bmd` (Secure, HttpOnly, SameSite=Strict), 30 min Leerlauf, höchstens 12 h.
 - **Jede Änderung** braucht POST als Formular, das CSRF-Zeichen der Sitzung und dieselbe Herkunft (Origin).
+- **gzip nur ohne Geheimnisse:** feste Dateien (app.js 89 KB → 25 KB, gemessen) und GET-Antworten der API; nie POST, Anmeldung, Sitzung, Konto (BREACH). Feste Dateien mit ETag → 304 ohne Inhalt, nach einem Deploy sofort neu.
 - **CSP ohne Inline-Skript**; alle Serverdaten gehen per `textContent` in die Seite.
 - **root nur über den Helfer:** Er kennt genau diese Zeilen und lehnt alles andere ab (Exit 2):
   `dienst start|stop|restart minecraft`, `dienst restart baumeister-relay`, `dienst start minecraft-backup`,

@@ -26,12 +26,14 @@ final class Leitstand {
     final Ereignisse ereignisse;
     final Metriken metriken;
     final Spielerbuch buch;
+    final Spuren spuren;
     private List<Object> positions = List.of();
     private long positionsUntil;
 
     Leitstand(Dashboard dash, Clock clock, Weltkarte karte, Ereignisse ereignisse, Metriken metriken,
-            Spielerbuch buch) {
+            Spielerbuch buch, Spuren spuren) {
         this.dash = dash;
+        this.spuren = spuren;
         this.clock = clock;
         this.karte = karte;
         this.ereignisse = ereignisse;
@@ -90,11 +92,28 @@ final class Leitstand {
         metriken.record(new Metriken.Point(clock.millis(), cpu, ram, players, tps));
     }
 
+    /**
+     * Alle 15 s aus dem Takt: Positionen in die Spur. Ohne Spieler online kein einziger RCON-Befehl (positions()
+     * fragt nur Namen ab, die der Statusping liefert), mit Spielern zwei Befehle je Spieler – derselbe Zwischenspeicher
+     * wie die Karte, eine offene Karte kostet also nichts extra.
+     */
+    void sampleTrail() {
+        Object online = dash.minecraftNow().get("online");
+        if (online instanceof Number n && n.intValue() > 0) {
+            spuren.record(clock.millis(), positions());
+        }
+    }
+
     void saveMetrics() {
         try {
             metriken.save();
         } catch (IOException e) {
             LOG.warning("dashboard | metriken_speichern_fehler | grund=" + e.getMessage());
+        }
+        try {
+            spuren.save();
+        } catch (IOException e) {
+            LOG.warning("dashboard | spuren_speichern_fehler | grund=" + e.getMessage());
         }
     }
 }

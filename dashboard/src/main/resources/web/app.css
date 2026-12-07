@@ -293,3 +293,6 @@ dialog h2 { color: var(--text); font-size: 1.05rem; }
 input.zahl { width: 5rem; }
 .bericht { max-height: 32rem; white-space: pre-wrap; }
 .leitstand-rechts li.gewählt { background: #2a2140; border-radius: 0.35rem; }
+#zp-liste tr.aus { opacity: 0.55; }
+#zp-form .wachsen { flex: 1 1 16em; }
+.zp-art { font-size: 0.78rem; padding: 0.05rem 0.4rem; border-radius: 0.3rem; background: #2a2140; color: #c4b5fd; }

@@ -34,6 +34,9 @@ import java.util.regex.Pattern;
  * - Alarme mit Hysterese: TPS unter Schwelle (über 3 Messungen), Platte über, RAM über, ein angezeigter Dienst
  *   „failed“, ein Erreichbarkeits-Ziel gestört. Ein Alarm meldet sich beim Eintreten und bei der Erholung – nicht
  *   jede Minute erneut.
+ * - Zeitplan (2026-12-07): eigene Ansagen und Konsolenbefehle, täglich zu einer Uhrzeit oder alle N Minuten.
+ *   Ansagen ab Werk nur, wenn jemand online ist. stop/restart/reload sind gesperrt – dafür gibt es den Planer mit
+ *   Vorlauf und Ansage; ein „stop“ im Zeitplan würde Spieler ohne Warnung rauswerfen.
  * - Benachrichtigung an einen Webhook (Discord, ntfy oder JSON), ab Werk leer. Nur https, keine Zugangsdaten in der
  *   Adresse, höchstens eine Meldung je Alarm und 60 s; Versand im Hintergrund, Fehler landen im Log.
  *
@@ -55,7 +58,21 @@ final class Automatik {
         void neustartPlanen(int vorlaufS) throws Dashboard.UserError;
 
         void berichtSchreiben(LocalDate tag) throws Dashboard.UserError, IOException;
+
+        /** Nachricht an alle im Spiel (say). */
+        default String ansage(String text) throws Dashboard.UserError {
+            throw new Dashboard.UserError(503, "Ansagen sind hier nicht verfügbar.");
+        }
+
+        /** Konsolenbefehl über RCON. */
+        default String befehl(String command) throws Dashboard.UserError {
+            throw new Dashboard.UserError(503, "Befehle sind hier nicht verfügbar.");
+        }
     }
+
+    static final int ZEITPLAN_MAX = 20;
+    /** Erstes Wort, das der Zeitplan nie schickt (siehe Kopf). */
+    static final List<String> GESPERRT = List.of("stop", "restart", "reload", "minecraft:stop", "minecraft:reload");
 
     private final Path file;
     private final Clock clock;
@@ -113,6 +130,7 @@ final class Automatik {
         m.put("webhook_art", "discord");
         m.put("letzter_neustart", "");
         m.put("letzter_bericht", "");
+        m.put("zeitplan", List.of());
         return m;
     }
 
@@ -161,7 +179,7 @@ final class Automatik {
         save();
     }
 
-    private static void num(Map<String, String> f, Map<String, Object> n, String k, long min, long max)
+    static void num(Map<String, String> f, Map<String, Object> n, String k, long min, long max)
             throws Dashboard.UserError {
         if (!f.containsKey(k)) {
             return;
@@ -181,6 +199,207 @@ final class Automatik {
         Path tmp = file.resolveSibling(file.getFileName() + ".neu");
         Files.writeString(tmp, Json.write(cfg), StandardCharsets.UTF_8);
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    // ---------------------------------------------------------------- Zeitplan
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> plan() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (cfg.get("zeitplan") instanceof List<?> l) {
+            for (Object o : l) {
+                if (o instanceof Map<?, ?> m) {
+                    out.add(new LinkedHashMap<>((Map<String, Object>) m));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Eintrag anlegen (ohne „nr“) oder ändern. Felder: art (ansage|befehl), text, modus (täglich|alle), zeit (HH:MM),
+     * alle_min (5–1440), an (ja/nein), nur_mit_spielern (ja/nein).
+     */
+    synchronized Map<String, Object> zeitplanSetzen(Map<String, String> f) throws Dashboard.UserError, IOException {
+        List<Map<String, Object>> list = plan();
+        Map<String, Object> e = null;
+        String nr = f.getOrDefault("nr", "").strip();
+        if (!nr.isEmpty()) {
+            for (Map<String, Object> x : list) {
+                if (String.valueOf(x.get("nr")).equals(nr)) {
+                    e = x;
+                }
+            }
+            if (e == null) {
+                throw new Dashboard.UserError(404, "Eintrag " + nr + " gibt es nicht.");
+            }
+        } else {
+            if (list.size() >= ZEITPLAN_MAX) {
+                throw new Dashboard.UserError(400, "Höchstens " + ZEITPLAN_MAX + " Einträge im Zeitplan.");
+            }
+            long next = 1;
+            for (Map<String, Object> x : list) {
+                if (x.get("nr") instanceof Number n) {
+                    next = Math.max(next, n.longValue() + 1);
+                }
+            }
+            e = new LinkedHashMap<>();
+            e.put("nr", next);
+            e.put("art", "ansage");
+            e.put("text", "");
+            e.put("modus", "alle");
+            e.put("zeit", "12:00");
+            e.put("alle_min", 60L);
+            e.put("an", true);
+            e.put("nur_mit_spielern", true);
+            e.put("letzter_tag", "");
+            // Intervall zählt ab dem Anlegen – sonst feuerte ein neuer Eintrag sofort beim nächsten Takt.
+            e.put("zuletzt", clock.millis());
+            e.put("läufe", 0L);
+            list.add(e);
+        }
+        if (f.containsKey("art")) {
+            if (!List.of("ansage", "befehl").contains(f.get("art"))) {
+                throw new Dashboard.UserError(400, "Art: ansage oder befehl.");
+            }
+            e.put("art", f.get("art"));
+        }
+        if (f.containsKey("text")) {
+            e.put("text", f.get("text"));
+        }
+        e.put("text", checkText((String) e.get("art"), (String) e.get("text")));
+        if (f.containsKey("modus")) {
+            if (!List.of("täglich", "alle").contains(f.get("modus"))) {
+                throw new Dashboard.UserError(400, "Modus: täglich oder alle.");
+            }
+            e.put("modus", f.get("modus"));
+        }
+        if (f.containsKey("zeit")) {
+            if (!TIME.matcher(f.get("zeit")).matches()) {
+                throw new Dashboard.UserError(400, "Uhrzeit als HH:MM.");
+            }
+            e.put("zeit", f.get("zeit"));
+        }
+        num(f, e, "alle_min", 5, 1440);
+        for (String k : List.of("an", "nur_mit_spielern")) {
+            if (f.containsKey(k)) {
+                e.put(k, "ja".equals(f.get(k)) || "true".equals(f.get(k)));
+            }
+        }
+        cfg.put("zeitplan", list);
+        save();
+        return e;
+    }
+
+    /** Text prüfen: Ansage wie der Chat (Dashboard.cleanChat), Befehl eine Zeile ohne gesperrtes erstes Wort. */
+    static String checkText(String art, String text) throws Dashboard.UserError {
+        String t = text == null ? "" : text.strip();
+        if ("befehl".equals(art)) {
+            if (t.startsWith("/")) {
+                t = t.substring(1).strip();
+            }
+            if (t.isEmpty() || t.length() > 200 || t.chars().anyMatch(c -> c < 0x20 || c == 0x7f)) {
+                throw new Dashboard.UserError(400, "Befehl: eine Zeile, 1–200 Zeichen.");
+            }
+            String first = t.split(" ", 2)[0].toLowerCase(java.util.Locale.ROOT);
+            if (GESPERRT.contains(first)) {
+                throw new Dashboard.UserError(400, "„" + first + "“ nicht im Zeitplan – Neustart und Stopp über die "
+                        + "Automatik oder den Planer, mit Vorlauf und Ansage.");
+            }
+            return t;
+        }
+        String c = Dashboard.cleanChat(t);
+        if (c.isEmpty()) {
+            throw new Dashboard.UserError(400, "Die Ansage ist leer.");
+        }
+        return c;
+    }
+
+    synchronized boolean zeitplanEntfernen(String nr) throws IOException {
+        List<Map<String, Object>> list = plan();
+        boolean removed = list.removeIf(x -> String.valueOf(x.get("nr")).equals(nr));
+        if (removed) {
+            cfg.put("zeitplan", list);
+            save();
+        }
+        return removed;
+    }
+
+    /** Eintrag sofort ausführen (Test aus der Seite), unabhängig von Zeit und Spielern. */
+    synchronized String zeitplanJetzt(String nr) throws Dashboard.UserError, IOException {
+        List<Map<String, Object>> list = plan();
+        for (Map<String, Object> e : list) {
+            if (String.valueOf(e.get("nr")).equals(nr)) {
+                String r = run(e);
+                cfg.put("zeitplan", list);
+                save();
+                return r;
+            }
+        }
+        throw new Dashboard.UserError(404, "Eintrag " + nr + " gibt es nicht.");
+    }
+
+    private String run(Map<String, Object> e) throws Dashboard.UserError {
+        String text = (String) e.get("text");
+        String r = "befehl".equals(e.get("art")) ? aktionen.befehl(text) : aktionen.ansage(text);
+        e.put("zuletzt", clock.millis());
+        e.put("läufe", (e.get("läufe") instanceof Number n ? n.longValue() : 0) + 1);
+        ereignisse.add("automatik", "Zeitplan " + e.get("nr") + ": " + ("befehl".equals(e.get("art")) ? "/" : "")
+                + text, "aktion");
+        return r == null ? "" : r;
+    }
+
+    /** Fällige Einträge des Zeitplans; ein Fehler in einem Eintrag hält die übrigen nicht auf. */
+    private void zeitplanTick(ZonedDateTime now) {
+        List<Map<String, Object>> list = plan();
+        if (list.isEmpty()) {
+            return;
+        }
+        Object on = quellen.minecraft().get().get("online");
+        int online = on instanceof Number n ? n.intValue() : 0;
+        boolean changed = false;
+        for (Map<String, Object> e : list) {
+            if (!Boolean.TRUE.equals(e.get("an"))) {
+                continue;
+            }
+            boolean fällig;
+            if ("täglich".equals(e.get("modus"))) {
+                fällig = due(now, String.valueOf(e.get("zeit")), String.valueOf(e.get("letzter_tag")));
+            } else {
+                long every = (e.get("alle_min") instanceof Number n ? n.longValue() : 60) * 60_000L;
+                long last = e.get("zuletzt") instanceof Number n ? n.longValue() : 0;
+                fällig = clock.millis() - last >= every;
+            }
+            if (!fällig) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(e.get("nur_mit_spielern")) && online <= 0) {
+                // Niemand da: täglich gilt als erledigt (sonst käme die Ansage Stunden später), Intervall wartet.
+                if ("täglich".equals(e.get("modus"))) {
+                    e.put("letzter_tag", now.toLocalDate().toString());
+                    changed = true;
+                }
+                continue;
+            }
+            e.put("letzter_tag", now.toLocalDate().toString());
+            changed = true;
+            try {
+                run(e);
+            } catch (Dashboard.UserError ex) {
+                // Zeitstempel trotzdem setzen: ein kaputter Befehl soll nicht alle 30 s erneut scheitern.
+                e.put("zuletzt", clock.millis());
+                LOG.warning("dashboard | zeitplan_fehler | nr=" + e.get("nr") + " grund=" + ex.getMessage());
+                ereignisse.add("alarm", "Zeitplan " + e.get("nr") + ": " + ex.getMessage(), "fehler");
+            }
+        }
+        if (changed) {
+            cfg.put("zeitplan", list);
+            try {
+                save();
+            } catch (IOException ex) {
+                LOG.warning("dashboard | zeitplan_speichern_fehler | grund=" + ex.getMessage());
+            }
+        }
     }
 
     // ---------------------------------------------------------------- Takt
@@ -209,6 +428,7 @@ final class Automatik {
             LOG.warning("dashboard | automatik_fehler | grund=" + e.getMessage());
             ereignisse.add("alarm", "Automatik: " + e.getMessage(), "fehler");
         }
+        zeitplanTick(now);
         if (Boolean.TRUE.equals(cfg.get("alarme_an"))) {
             alarme();
         }

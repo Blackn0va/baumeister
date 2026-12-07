@@ -43,6 +43,9 @@ import javax.net.ssl.SSLParameters;
  *   Zeichen der Sitzung, und – falls der Browser ihn schickt – Origin gleich der eigenen Adresse (V4.2.2, OWASP A01).
  * - CSP ohne 'unsafe-inline': Seite, Skript und Stil sind eigene Dateien (V14.4.3). Keine fremden Quellen.
  * - Antworten der API mit Cache-Control: no-store (V8.2.1).
+ * - gzip (2026-12-07) nur für die festen Dateien und für GET-Antworten der API, nie für POST, Anmeldung, Sitzung und
+ *   Konto: Dort stehen Geheimnisse (CSRF-Zeichen, neue MCP-Zugänge), und Kompression neben Geheimnissen öffnet
+ *   BREACH (CVE-2013-3587, OWASP A02). Wer gzip auf alle Antworten ausdehnt, macht das CSRF-Zeichen erratbar.
  * - Höchstens eine Passwortprüfung zur Zeit: PBKDF2 mit 600 000 Runden kostet auf dem Celeron spürbar CPU; parallele
  *   Rateversuche sollen den Minecraft-Server nicht ausbremsen.
  *
@@ -75,6 +78,12 @@ final class WebServer {
     private volatile Automatik automatik;
     private final Semaphore verifying = new Semaphore(1);
     private final Map<String, byte[]> resources = new HashMap<>();
+    private final Map<String, byte[]> gzipped = new HashMap<>();
+    private final Map<String, String> etags = new HashMap<>();
+    /** Attribut der Anfrage: diese Antwort darf komprimiert werden (siehe Kopf, BREACH). */
+    private static final String GZIP_OK = "dashboard.gzip";
+    /** Darunter lohnt gzip nicht (Kopf ~20 Byte, kleine JSON-Antworten werden kaum kleiner). */
+    static final int GZIP_MIN = 1024;
     private HttpServer server;
     private ExecutorService pool;
 
@@ -99,7 +108,10 @@ final class WebServer {
                 if (in == null) {
                     throw new IOException("Ressource fehlt im JAR: " + r[0]);
                 }
-                resources.put(r[0], in.readAllBytes());
+                byte[] b = in.readAllBytes();
+                resources.put(r[0], b);
+                gzipped.put(r[0], gzip(b));
+                etags.put(r[0], "\"" + sha256Hex(b).substring(0, 16) + "\"");
             }
         }
     }
@@ -208,8 +220,23 @@ final class WebServer {
             send(ex, 404, "text/plain; charset=utf-8", "Nicht gefunden".getBytes(StandardCharsets.UTF_8));
             return;
         }
+        // no-cache + ETag: Der Browser fragt jedes Mal nach, bekommt aber 304 ohne Inhalt, solange das JAR dasselbe ist
+        // – nach einem Deploy sofort die neue Fassung, ohne „Strg+F5“.
+        String etag = etags.get(r[0]);
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
-        send(ex, 200, r[1], resources.get(r[0]));
+        ex.getResponseHeaders().set("ETag", etag);
+        ex.getResponseHeaders().set("Vary", "Accept-Encoding");
+        String inm = ex.getRequestHeaders().getFirst("If-None-Match");
+        if (inm != null && List.of(inm.split(",")).stream().map(String::strip).anyMatch(etag::equals)) {
+            ex.sendResponseHeaders(304, -1);
+            return;
+        }
+        if (acceptsGzip(ex)) {
+            ex.getResponseHeaders().set("Content-Encoding", "gzip");
+            sendRaw(ex, 200, r[1], gzipped.get(r[0]));
+            return;
+        }
+        sendRaw(ex, 200, r[1], resources.get(r[0]));
     }
 
     private void route(HttpExchange ex, String route, String method) throws IOException, Dashboard.UserError {
@@ -240,6 +267,9 @@ final class WebServer {
         String by = address;
         Map<String, String> q = query(ex.getRequestURI().getRawQuery());
         if (method.equals("GET")) {
+            if (compressible(method, route)) {
+                ex.setAttribute(GZIP_OK, Boolean.TRUE);
+            }
             switch (route) {
                 case "status" -> json(ex, 200, ok(dash.overview()));
                 case "log" -> json(ex, 200, ok(dash.log(longOf(q.get("ab"), -1))));
@@ -289,6 +319,8 @@ final class WebServer {
                     send(ex, 200, "application/octet-stream", img);
                 }
                 case "karte/spieler" -> json(ex, 200, ok(Map.of("spieler", ls().positions())));
+                case "karte/spur" -> json(ex, 200, ok(ls().spuren.query(q.get("name"), System.currentTimeMillis(),
+                        Math.max(1, Math.min(24, longOf(q.get("stunden"), 2))) * 3_600_000L)));
                 case "spielerbuch" -> json(ex, 200, ok(Map.of("spieler", ls().buch.all(), "online",
                         dash.minecraftNow().getOrDefault("spieler", List.of()))));
                 case "spielerbuch/profil" -> json(ex, 200, ok(ls().buch.detail(q.get("uuid"))));
@@ -374,6 +406,11 @@ final class WebServer {
             }
             case "plugins/zurück" -> json(ex, 200, Map.of("ok", true, "antwort", dash.plugins().rollback(
                     f.get("datei"), (int) longOf(f.get("vorlauf"), -1), address)));
+            case "automatik/zeitplan" -> json(ex, 200, ok(Map.of("eintrag", auto().zeitplanSetzen(f))));
+            case "automatik/zeitplan-entfernen" -> json(ex, 200, Map.of("ok", true, "entfernt",
+                    auto().zeitplanEntfernen(f.getOrDefault("nr", ""))));
+            case "automatik/zeitplan-jetzt" -> json(ex, 200, Map.of("ok", true, "antwort",
+                    auto().zeitplanJetzt(f.getOrDefault("nr", ""))));
             case "automatik/test" -> {
                 auto().melde("test-" + System.currentTimeMillis(), "Testmeldung vom Server-Dashboard.");
                 json(ex, 200, Map.of("ok", true, "antwort", "Testmeldung unterwegs (im Hintergrund)."));
@@ -858,6 +895,52 @@ final class WebServer {
     }
 
     private static void send(HttpExchange ex, int status, String type, byte[] body) throws IOException {
+        if (Boolean.TRUE.equals(ex.getAttribute(GZIP_OK)) && body.length >= GZIP_MIN && acceptsGzip(ex)) {
+            ex.getResponseHeaders().set("Content-Encoding", "gzip");
+            ex.getResponseHeaders().set("Vary", "Accept-Encoding");
+            body = gzip(body);
+        }
+        sendRaw(ex, status, type, body);
+    }
+
+    /** Darf diese API-Antwort komprimiert werden? Nur GET und nie dort, wo Geheimnisse stehen (BREACH, Kopf). */
+    static boolean compressible(String method, String route) {
+        return "GET".equals(method) && !List.of("sitzung", "konto", "anmelden", "gerät").contains(route);
+    }
+
+    static boolean acceptsGzip(HttpExchange ex) {
+        String ae = ex.getRequestHeaders().getFirst("Accept-Encoding");
+        if (ae == null) {
+            return false;
+        }
+        for (String part : ae.split(",")) {
+            String[] p = part.strip().split(";");
+            if (p[0].strip().equalsIgnoreCase("gzip")) {
+                return !(p.length > 1 && p[1].replace(" ", "").matches("q=0(\\.0*)?"));
+            }
+        }
+        return false;
+    }
+
+    static byte[] gzip(byte[] b) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(b.length / 3 + 64);
+        try (java.util.zip.GZIPOutputStream z = new java.util.zip.GZIPOutputStream(out)) {
+            z.write(b);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e); // ByteArrayOutputStream wirft nie – kann nicht eintreten
+        }
+        return out.toByteArray();
+    }
+
+    private static String sha256Hex(byte[] b) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(b));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 fehlt", e);
+        }
+    }
+
+    private static void sendRaw(HttpExchange ex, int status, String type, byte[] body) throws IOException {
         ex.getResponseHeaders().set("Content-Type", type);
         boolean head = ex.getRequestMethod().equals("HEAD");
         ex.sendResponseHeaders(status, head ? -1 : (body.length == 0 ? -1 : body.length));

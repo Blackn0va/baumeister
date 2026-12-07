@@ -1261,7 +1261,7 @@ const KARTENFARBEN = [null, [127, 178, 56], [247, 233, 163], [199, 199, 199], [2
 const HELLIGKEIT = [180, 220, 255, 135];
 
 const karte = { welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5,
-  spieler: [], ziehen: null, timer: null, folgen: '' };
+  spieler: [], ziehen: null, timer: null, folgen: '', spur: null, spurZeit: 0 };
 
 function regionBild(bytes) {
   const c = document.createElement('canvas');
@@ -1341,6 +1341,25 @@ function zeichneKarte() {
       else ladeRegion(rx, rz);
     }
   }
+  // Spur des verfolgten Spielers: Linie durch die Punkte dieser Welt, ältere blasser. Lücken über 2 min (offline,
+  // anderer Welt) unterbrechen die Linie, sonst zöge sie quer über die Karte.
+  if (karte.spur && karte.spur.punkte.length > 1) {
+    const pkt = karte.spur.punkte;
+    const t0 = pkt[0][0];
+    const dt = Math.max(1, pkt[pkt.length - 1][0] - t0);
+    ctx.lineWidth = 3 * dpr;
+    ctx.lineCap = 'round';
+    for (let i = 1; i < pkt.length; i++) {
+      const a = pkt[i - 1];
+      const b = pkt[i];
+      if (a[1] !== karte.welt || b[1] !== karte.welt || b[0] - a[0] > 120000) continue;
+      ctx.strokeStyle = 'rgba(139,92,246,' + (0.25 + 0.75 * (b[0] - t0) / dt).toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.moveTo((a[2] - links) * s, (a[4] - oben) * s);
+      ctx.lineTo((b[2] - links) * s, (b[4] - oben) * s);
+      ctx.stroke();
+    }
+  }
   // Spieler
   ctx.font = (12 * dpr) + 'px system-ui, sans-serif';
   for (const p of karte.spieler) {
@@ -1385,10 +1404,22 @@ async function ladeSpielerPositionen() {
     if (karte.folgen) {
       const p = karte.spieler.find((x) => x.name === karte.folgen);
       if (p) zeigeSpieler(p, false); else $('karte-info').textContent = karte.folgen + ' ist nicht online.';
+      // Spur alle 15 s – so oft kommt auf dem Server ein neuer Punkt dazu.
+      if (!karte.spur || karte.spur.name !== karte.folgen || Date.now() - karte.spurZeit > 15000) ladeSpur(karte.folgen);
+    } else {
+      karte.spur = null;
     }
     zeichneKarte();
     zeigeOnline(zustand.letzteÜbersicht && zustand.letzteÜbersicht.minecraft);
   } catch (e) { /* kein RCON oder niemand online */ }
+}
+
+async function ladeSpur(name) {
+  karte.spurZeit = Date.now();
+  try {
+    karte.spur = await api('karte/spur?name=' + encodeURIComponent(name) + '&stunden=2');
+    zeichneKarte();
+  } catch (e) { karte.spur = null; }
 }
 
 /** Karte auf einen Spieler stellen; wechselt die Welt, wenn nötig. Ohne Kartendaten für seine Welt: klarer Hinweis. */
@@ -1402,7 +1433,8 @@ function zeigeSpieler(p, zoomen) {
   karte.x = p.x;
   karte.z = p.z;
   if (zoomen) karte.zoom = Math.max(karte.zoom, 1);
-  $('karte-info').textContent = (karte.folgen ? 'Verfolge ' + karte.folgen + ' · ' : '') + p.welt + ' · ' + p.x + ' / ' + p.y + ' / ' + p.z;
+  const weg = karte.spur && karte.spur.name === p.name ? ' · 2 h: ' + karte.spur['strecke_blöcke'].toLocaleString('de-DE') + ' Blöcke' : '';
+  $('karte-info').textContent = (karte.folgen ? 'Verfolge ' + karte.folgen + ' · ' : '') + p.welt + ' · ' + p.x + ' / ' + p.y + ' / ' + p.z + weg;
   zeichneKarte();
 }
 
@@ -1742,8 +1774,65 @@ async function ladeAutomatik() {
   $('auto-webhook-art').value = d.webhook_art;
   $('auto-webhook-url').value = d.webhook_url;
   $('auto-aktiv').textContent = d.alarme_aktiv.length ? 'Aktiv: ' + d.alarme_aktiv.join(', ') : 'Kein Alarm aktiv.';
+  zeigeZeitplan(d.zeitplan || []);
   ladeBericht();
 }
+
+function zeigeZeitplan(liste) {
+  const tb = $('zp-liste');
+  tb.replaceChildren();
+  if (!liste.length) {
+    tb.append(el('tr', null, el('td', { colspan: '6', class: 'neben', text: 'Noch kein Eintrag.' })));
+    return;
+  }
+  for (const e of liste) {
+    const wann = e.modus === 'täglich' ? 'täglich ' + e.zeit : 'alle ' + e.alle_min + ' min';
+    const an = el('input', { type: 'checkbox', title: 'an/aus', onchange: (ev) => aktion(null, async () => {
+      await api('automatik/zeitplan', { nr: String(e.nr), an: ev.target.checked ? 'ja' : 'nein' });
+      return ev.target.checked ? 'Eingeschaltet.' : 'Ausgeschaltet.';
+    }) });
+    an.checked = e.an;
+    tb.append(el('tr', { class: e.an ? '' : 'aus' },
+      el('td', null, an, ' ', String(e.nr)),
+      el('td', null, el('span', { class: 'zp-art', text: e.art === 'befehl' ? 'Befehl' : 'Ansage' }), ' ',
+        el('code', { text: (e.art === 'befehl' ? '/' : '') + e.text })),
+      el('td', { text: wann + (e.nur_mit_spielern ? ' · nur mit Spielern' : '') }),
+      el('td', { text: String(e['läufe'] || 0) }),
+      el('td', { text: e['läufe'] ? zeit(e.zuletzt) : '–' }),
+      el('td', null,
+        el('button', { class: 'klein leise', text: 'Jetzt', title: 'sofort ausführen', onclick: (ev) => aktion(ev.target, async () => {
+          const r = await api('automatik/zeitplan-jetzt', { nr: String(e.nr) });
+          ladeAutomatik();
+          return r.antwort ? 'Ausgeführt: ' + r.antwort.trim() : 'Ausgeführt.';
+        }) }),
+        el('button', { class: 'klein leise', text: 'Entfernen', onclick: (ev) => aktion(ev.target, async () => {
+          if (!confirm('Eintrag ' + e.nr + ' entfernen?')) return '';
+          await api('automatik/zeitplan-entfernen', { nr: String(e.nr) });
+          ladeAutomatik();
+          return 'Entfernt.';
+        }) }))));
+  }
+}
+
+function zeitplanModus() {
+  const täglich = $('zp-modus').value === 'täglich';
+  $('zp-zeit').hidden = !täglich;
+  $('zp-alle').hidden = täglich;
+  $('zp-min').hidden = täglich;
+  $('zp-text').placeholder = $('zp-art').value === 'befehl' ? 'Befehl ohne /, z. B. weather clear' : 'Text der Ansage';
+}
+$('zp-modus').addEventListener('change', zeitplanModus);
+$('zp-art').addEventListener('change', zeitplanModus);
+$('zp-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  aktion(ev.submitter, async () => {
+    await api('automatik/zeitplan', { art: $('zp-art').value, modus: $('zp-modus').value, alle_min: $('zp-alle').value,
+      zeit: $('zp-zeit').value, text: $('zp-text').value, nur_mit_spielern: $('zp-spieler').checked ? 'ja' : 'nein' });
+    $('zp-text').value = '';
+    ladeAutomatik();
+    return 'Eintrag angelegt.';
+  });
+});
 
 async function ladeBericht() {
   try { $('bericht-text').textContent = (await api('bericht')).text; } catch (e) { /* Leitstand fehlt */ }

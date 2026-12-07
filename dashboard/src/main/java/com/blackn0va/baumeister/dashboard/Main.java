@@ -75,7 +75,8 @@ public final class Main {
         WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock), tokens, shop);
         Leitstand leitstand = new Leitstand(dash, clock, new Weltkarte(cfg.minecraftDir()),
                 new Ereignisse(clock, cfg.minecraftDir().resolve("logs/latest.log")),
-                new Metriken(state.resolve("metriken.txt")), new Spielerbuch(cfg.minecraftDir(), clock));
+                new Metriken(state.resolve("metriken.txt")), new Spielerbuch(cfg.minecraftDir(), clock),
+                new Spuren(state.resolve("spuren.txt")));
         web.leitstand(leitstand);
         Automatik automatik = new Automatik(state.resolve("automatik.json"), Clock.systemDefaultZone(),
                 leitstand.ereignisse, new Automatik.Quellen(() -> stats.snapshot(), dash::minecraftNow,
@@ -90,6 +91,16 @@ public final class Main {
                     public void berichtSchreiben(java.time.LocalDate tag) throws Dashboard.UserError, IOException {
                         shop.werkstatt().writeNote("dev01", "Bericht " + tag, leitstand.bericht(tag), false);
                     }
+
+                    @Override
+                    public String ansage(String text) throws Dashboard.UserError {
+                        return dash.broadcast(text, "zeitplan");
+                    }
+
+                    @Override
+                    public String befehl(String command) throws Dashboard.UserError {
+                        return dash.console(command, "zeitplan");
+                    }
                 });
         web.automatik(automatik);
 
@@ -103,6 +114,7 @@ public final class Main {
         tick.scheduleAtFixedRate(guarded(shop.erreichbarkeit()::tick), 10, 5, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(leitstand.ereignisse::poll), 2, 2, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(leitstand::sampleMinute), 30, 60, TimeUnit.SECONDS);
+        tick.scheduleAtFixedRate(guarded(leitstand::sampleTrail), 20, 15, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(leitstand::saveMetrics), 10, 10, TimeUnit.MINUTES);
         tick.scheduleAtFixedRate(guarded(automatik::tick), 45, 30, TimeUnit.SECONDS);
         web.start();

@@ -639,6 +639,23 @@
         </form>
       </article>
       <article class="karte breit">
+        <h2>Zeitplan <span class="neben">Ansagen und Befehle, täglich oder alle N Minuten</span></h2>
+        <form id="zp-form" class="zeile">
+          <select id="zp-art" aria-label="Art"><option value="ansage">Ansage</option><option value="befehl">Befehl</option></select>
+          <select id="zp-modus" aria-label="Wann"><option value="alle">alle</option><option value="täglich">täglich um</option></select>
+          <input id="zp-alle" type="number" min="5" max="1440" value="60" class="zahl" aria-label="Minuten"><span id="zp-min" class="neben">min</span>
+          <input id="zp-zeit" type="time" value="12:00" aria-label="Uhrzeit" hidden>
+          <input id="zp-text" class="wachsen" maxlength="200" required placeholder="Text der Ansage" aria-label="Text">
+          <label class="schalter"><input type="checkbox" id="zp-spieler" checked> nur mit Spielern</label>
+          <button type="submit" class="primär">Hinzufügen</button>
+        </form>
+        <p class="neben">stop, restart und reload gehen nicht über den Zeitplan – dafür gibt es den Neustart mit Vorlauf und Ansage.</p>
+        <table class="tabelle">
+          <thead><tr><th>Nr.</th><th>Was</th><th>Wann</th><th>Läufe</th><th>Zuletzt</th><th></th></tr></thead>
+          <tbody id="zp-liste"></tbody>
+        </table>
+      </article>
+      <article class="karte breit">
         <h2>Tagesbericht heute <button id="bericht-neu" class="klein leise">Aktualisieren</button></h2>
         <pre id="bericht-text" class="log kurz bericht"></pre>
       </article>
