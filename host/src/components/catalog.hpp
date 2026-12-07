@@ -30,7 +30,7 @@ struct ExtractFile {
 };
 
 struct Archive {
-    std::string file;  // Dateiname im Release, z. B. "llama-b10900-bin-win-cuda-13.3-x64.zip"
+    std::string file;  // Dateiname im Release, z. B. "llama-b13046-bin-win-cuda-13.5-x64.zip"
     std::string url;   // release + file
     std::uint64_t size = 0;
     std::string sha256;
@@ -56,7 +56,7 @@ struct Component {
 };
 
 struct Catalog {
-    std::string tag;  // llama.cpp-Fassung, z. B. "b10900"
+    std::string tag;  // llama.cpp-Fassung, z. B. "b13046"
     std::vector<Component> items;
 
     const Component* find(std::string_view id) const;

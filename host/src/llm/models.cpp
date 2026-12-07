@@ -108,13 +108,16 @@ std::uint64_t estimate_vram_bytes(std::uint64_t file_bytes, int n_ctx, int kv_ki
     return file_bytes + static_cast<std::uint64_t>(n_ctx > 0 ? n_ctx : 0) * kv_per_token + kCompute;
 }
 
+// Mit gpu_min_bytes statt size: Bei MoE (Qwen4) wären es sonst 25–30 GB „Grafikspeicher“ – Kontext-Automatik und
+// Warnung hielten jedes Laden für unmöglich, obwohl nur ~2 GB fest auf der GPU liegen müssen und die Engine die
+// Experten nach Budget verteilt. Für dichte Modelle (expert_bytes = host_bytes = 0) ist es dieselbe Zahl wie vorher.
 std::uint64_t estimate_vram_bytes(const ModelSpec& spec) {
-    return estimate_vram_bytes(spec.size, effective_n_ctx(0, spec.n_ctx, 0), spec.kv_kib_per_token, spec.kv_q8) +
+    return estimate_vram_bytes(spec.gpu_min_bytes(), effective_n_ctx(0, spec.n_ctx, 0), spec.kv_kib_per_token, spec.kv_q8) +
            static_cast<std::uint64_t>(spec.state_mib) * 1024 * 1024;
 }
 
 std::uint64_t estimate_load_bytes(const ModelSpec& spec, const ModelSpec* draft, int n_ctx) {
-    std::uint64_t need = estimate_vram_bytes(spec.size, n_ctx, spec.kv_kib_per_token, spec.kv_q8) +
+    std::uint64_t need = estimate_vram_bytes(spec.gpu_min_bytes(), n_ctx, spec.kv_kib_per_token, spec.kv_q8) +
                          static_cast<std::uint64_t>(spec.state_mib) * 1024 * 1024;
     if (draft != nullptr) {
         const std::uint64_t kib = draft->kv_kib_per_token > 0 ? static_cast<std::uint64_t>(draft->kv_kib_per_token)
@@ -183,6 +186,27 @@ int gpu_layers_for_budget(std::uint64_t file_bytes, int n_layer, std::uint64_t k
     const std::uint64_t per_layer = (file_bytes + kv_bytes_total) / static_cast<std::uint64_t>(n_layer) + 1;
     const std::uint64_t fit = (budget_bytes - kCompute) / per_layer;
     return static_cast<int>(std::min<std::uint64_t>(fit, static_cast<std::uint64_t>(n_layer - 1)));
+}
+
+int moe_cpu_layers_for_budget(std::uint64_t dense_bytes, std::uint64_t expert_bytes, int n_layer,
+                              std::uint64_t kv_bytes_total, std::uint64_t budget_bytes) {
+    if (n_layer <= 0) {
+        return 0;
+    }
+    constexpr std::uint64_t kCompute = 512ull * 1024 * 1024;
+    const std::uint64_t fixed = dense_bytes + kv_bytes_total + kCompute;
+    if (fixed + expert_bytes <= budget_bytes) {
+        return 0;
+    }
+    // Deckt auch Budget 0 (frei unbekannt) ab: fixed ist nie 0, also alle Experten in den RAM.
+    if (fixed >= budget_bytes) {
+        return n_layer;
+    }
+    // Experten gleichmäßig je Schicht (bei Qwen4 hat jede der 41 Schichten 256 Experten derselben Größe); aufgerundet,
+    // damit eher eine Schicht zu viel im RAM liegt als die Karte ausgelagert wird (siehe kGpuReserveBytes).
+    const std::uint64_t per_layer = expert_bytes / static_cast<std::uint64_t>(n_layer) + 1;
+    const std::uint64_t on_gpu = (budget_bytes - fixed) / per_layer;
+    return n_layer - static_cast<int>(std::min<std::uint64_t>(on_gpu, static_cast<std::uint64_t>(n_layer)));
 }
 
 int effective_n_ctx(int requested, int model_cap, int n_ctx_train) {

@@ -36,7 +36,7 @@ TEST_CASE("Modelle: Vorgabe 14B Q3_K_M, alle anderen bleiben wählbar") {
     // 2026-11-04 vormittags „ein Modell für alles“, nachmittags zurück (Wunsch). Vorgabe bleibt das 14B, das neben
     // Minecraft ganz auf die 12-GB-Karte passt; das frühere Q4_K_M
     // steht als eigene Wahl daneben.
-    CHECK(selectable_models().size() == 13);
+    CHECK(selectable_models().size() == 15);  // seit 2026-12-07 + Qwen4 35B-A3B IQ2_M und Q3_K_M
     REQUIRE(find_model("qwen25-14b-q4") != nullptr);
     CHECK(find_model("qwen25-14b-q4")->file == "Qwen2.5-14B-Instruct-Q4_K_M.gguf");
     CHECK(find_model("qwen25-14b-q4")->size == 8988110976ull);
@@ -48,7 +48,8 @@ TEST_CASE("Modelle: Vorgabe 14B Q3_K_M, alle anderen bleiben wählbar") {
     CHECK(draft_for(*find_model("qwen25-14b"))->key == "qwen25-05b-entwurf");
     for (const char* key : {"qwen25-14b", "qwen25-14b-q4", "qwen25-7b", "mistral-nemo-12b", "llama31-8b",
                             "qwen38-9b-heretic", "qwen25-3b", "qwen25-coder-14b", "qwen25-coder-7b", "phi35-mini",
-                            "llama32-3b", "qwen25-coder-3b", "qwen25-coder-1.5b"}) {
+                            "llama32-3b", "qwen25-coder-3b", "qwen25-coder-1.5b", "qwen4-35b-a3b-iq2m",
+                            "qwen4-35b-a3b-q3km"}) {
         CHECK_MESSAGE(find_model(key) != nullptr, key);
     }
     CHECK(find_model("qwen38-27b-heretic") == nullptr);  // 15,3 GB – passt nicht
@@ -273,4 +274,57 @@ TEST_CASE("GPU-PC neben Minecraft: das 14B Q3_K_M passt samt Puffer ganz auf die
     // Entwurf behalten – der belegt dann den Puffer, und Minecraft drängt das Modell wieder in die Auslagerung.
     CHECK(auto_context(m, draft_for(m), 10'700'000'000ull).keep_draft);
     CHECK_FALSE(a.keep_draft);
+}
+
+TEST_CASE("Qwen4: MoE-Einträge mit gemessenen Experten- und Eingabe-Bytes, ohne Entwurf") {
+    // Größe und SHA-256 = lfs der Hub-API (bartowski, Commit beca70cf, 2026-12-07); expert_bytes/host_bytes aus dem
+    // GGUF-Kopf (probes/gguf_anteile.py).
+    const ModelSpec* iq2 = find_model("qwen4-35b-a3b-iq2m");
+    const ModelSpec* q3 = find_model("qwen4-35b-a3b-q3km");
+    REQUIRE(iq2 != nullptr);
+    REQUIRE(q3 != nullptr);
+    CHECK(iq2->size == 25523409184ull);
+    CHECK(q3->size == 29715747104ull);
+    CHECK(iq2->expert_bytes == 11412701184ull);
+    CHECK(q3->expert_bytes == 15208546304ull);
+    CHECK(iq2->host_bytes == 12060602368ull);  // token_embd + per_layer_token_embd, in beiden Dateien gleich
+    CHECK(q3->host_bytes == iq2->host_bytes);
+    CHECK(iq2->url() == "https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/resolve/"
+                        "beca70cfdea28322e3ed11e224848936fb0ccfc6/Qwen4-35B-A3B-IQ2_M.gguf");
+    // Fest auf der GPU nur gut 2 GB – sonst hielte die Kontext-Automatik das Modell für 25–30 GB Grafikspeicher.
+    CHECK(iq2->gpu_min_bytes() < 2'100'000'000ull);
+    CHECK(q3->gpu_min_bytes() < 2'500'000'000ull);
+    CHECK(draft_for(*iq2) == nullptr);  // anderes Vokabular als das Qwen2.5-Entwurfsmodell
+    // Dichte Modelle unverändert: nichts ausgelagert, Schätzung über die ganze Datei.
+    CHECK(default_model().expert_bytes == 0);
+    CHECK(default_model().gpu_min_bytes() == default_model().size);
+}
+
+TEST_CASE("Qwen4: neben Minecraft passt ein Teil der Experten auf die 12-GB-Karte, der Rest geht in den RAM") {
+    // Budget wie im Controller: 10,7 GB frei beim Start (GPU-PC 2026-11-04) minus kGpuReserveBytes.
+    const ModelSpec& m = *find_model("qwen4-35b-a3b-iq2m");
+    const std::uint64_t budget = 10'700'000'000ull - kGpuReserveBytes;
+    const AutoContext a = auto_context(m, nullptr, budget);
+    MESSAGE("Kontext automatisch: " << a.n_ctx << ", geschätzt " << estimate_load_bytes(m, nullptr, a.n_ctx) / 1e9
+                                    << " GB fest auf der GPU");
+    CHECK(a.n_ctx == 32768);  // KV ist klein (10 + 1 Schichten mit Aufmerksamkeit)
+    const std::uint64_t kv = static_cast<std::uint64_t>(a.n_ctx) * m.kv_kib_per_token * 1024 +
+                             static_cast<std::uint64_t>(m.state_mib) * 1024 * 1024;
+    const int cpu = moe_cpu_layers_for_budget(m.gpu_min_bytes(), m.expert_bytes, 41, kv, budget);
+    MESSAGE("Experten von " << cpu << "/41 Schichten im RAM");
+    CHECK(cpu > 0);
+    CHECK(cpu < 41);
+    // Was auf der GPU bleibt, passt samt Rechenpuffer ins Budget.
+    const std::uint64_t per_layer = m.expert_bytes / 41 + 1;
+    CHECK(m.gpu_min_bytes() + kv + 512ull * 1024 * 1024 + static_cast<std::uint64_t>(41 - cpu) * per_layer <= budget);
+    // Eine Schicht mehr auf der GPU passte nicht mehr – sonst läge unnötig viel im RAM.
+    CHECK(m.gpu_min_bytes() + kv + 512ull * 1024 * 1024 + static_cast<std::uint64_t>(42 - cpu) * per_layer > budget);
+}
+
+TEST_CASE("Qwen4: Grenzfälle der Experten-Verteilung") {
+    constexpr std::uint64_t kGiB = 1024ull * 1024 * 1024;
+    CHECK(moe_cpu_layers_for_budget(2 * kGiB, 10 * kGiB, 41, kGiB, 0) == 41);         // frei unbekannt: alle in den RAM
+    CHECK(moe_cpu_layers_for_budget(2 * kGiB, 10 * kGiB, 41, kGiB, 24 * kGiB) == 0);  // große Karte: alle auf die GPU
+    CHECK(moe_cpu_layers_for_budget(2 * kGiB, 10 * kGiB, 41, kGiB, 3 * kGiB) == 41);  // nur der feste Teil passt
+    CHECK(moe_cpu_layers_for_budget(2 * kGiB, 10 * kGiB, 0, kGiB, 8 * kGiB) == 0);    // Schichtzahl unbekannt
 }

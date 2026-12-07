@@ -229,6 +229,7 @@ public:
     bool speculative() const;  // Entwurfsmodell geladen und passend
     int layer_count() const;   // Schichten des Modells, 0 = nicht geladen
     int gpu_layer_count() const;  // davon auf der GPU
+    int cpu_expert_layers() const;  // MoE: Schichten mit Experten im Arbeitsspeicher, 0 = keine
 
     std::optional<CompletionResult> complete(const CompletionRequest& request, std::string& error);
     // Präfix (führende system-Nachrichten, ohne Generierungsaufforderung) in den KV-Speicher rechnen. Liefert die Zahl

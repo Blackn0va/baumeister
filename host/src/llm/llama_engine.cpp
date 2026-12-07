@@ -343,6 +343,11 @@ struct LlamaEngine::Impl {
     bool kv_q8 = false;
     int n_layer = 0;
     int gpu_layers = 0;
+    // MoE: Schichten, deren Experten im Arbeitsspeicher liegen (0 = alle auf der GPU oder kein MoE). Die Muster
+    // müssen bis nach llama_model_load_from_file leben – llama.cpp liest sie beim Laden über const char*.
+    int cpu_expert_layers = 0;
+    std::vector<std::string> override_patterns;
+    std::vector<llama_model_tensor_buft_override> overrides;
     // Entwurfsmodell (spekulatives Dekodieren), nullptr = aus. Eigener KV-Speicher, eigener Präfix.
     llama_model* draft_model = nullptr;
     llama_context* draft_ctx = nullptr;
@@ -526,10 +531,63 @@ bool LlamaEngine::load(const LoadOptions& options, std::string& error) {
     // Vorgabe alle Schichten in den VRAM. Mit Budget: erst die Schichtzahl aus den Metadaten lesen (vocab_only lädt
     // keine Gewichte), dann nur so viele auf die GPU, wie hineinpassen – siehe kGpuReserveBytes.
     int gpu_layers = -1;
-    if (options.gpu_budget_bytes > 0) {
+    const ModelSpec* moe_spec = find_model_by_file(u8str(options.model_file.filename()));
+    if (moe_spec != nullptr && moe_spec->expert_bytes > 0) {
+        // MoE (Qwen4 35B-A3B): alle Schichten auf die GPU, die Experten der vorderen Schichten in den CPU-Puffer – wie
+        // llama-server --n-cpu-moe (common/arg.cpp, b13046). Dichte Modelle nehmen weiter den Zweig darunter.
+        const int layers = gguf_block_count(u8str(options.model_file));
+        if (layers <= 0) {
+            error = "Schichtzahl des MoE-Modells nicht lesbar – ohne sie passt die Verteilung auf GPU und RAM nicht";
+            impl_ = std::make_unique<Impl>();
+            return false;
+        }
+        const bool q8 = options.kv_q8.has_value() ? *options.kv_q8 : moe_spec->kv_q8;
+        std::uint64_t kv_per_token = static_cast<std::uint64_t>(moe_spec->kv_kib_per_token) * 1024;
+        if (q8) {
+            kv_per_token = kv_per_token * 34 / 64;
+        }
+        const int ctx = effective_n_ctx(options.n_ctx, moe_spec->n_ctx, 0);
+        const std::uint64_t kv_total = static_cast<std::uint64_t>(ctx) * kv_per_token +
+                                       static_cast<std::uint64_t>(moe_spec->state_mib) * 1024 * 1024;
+        const int cpu_layers = moe_cpu_layers_for_budget(moe_spec->gpu_min_bytes(), moe_spec->expert_bytes, layers,
+                                                         kv_total, options.gpu_budget_bytes);
+        if (cpu_layers > 0) {
+            ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+            ggml_backend_buffer_type_t cpu_buft = cpu != nullptr ? ggml_backend_dev_buffer_type(cpu) : nullptr;
+            if (cpu_buft == nullptr) {
+                // fail-closed: Ohne CPU-Puffer landeten alle Experten auf der GPU – bei 10–14 GiB Experten sicher
+                // ausgelagert (5- bis 50-mal langsamer, siehe kGpuReserveBytes).
+                error = "Kein CPU-Puffer für die Experten gefunden (ggml-cpu nicht geladen?)";
+                impl_ = std::make_unique<Impl>();
+                return false;
+            }
+            impl_->override_patterns.reserve(static_cast<std::size_t>(cpu_layers));
+            for (int il = 0; il < cpu_layers; ++il) {
+                impl_->override_patterns.push_back("blk\\." + std::to_string(il) + "\\.ffn_(up|down|gate)_exps");
+            }
+            for (const std::string& pat : impl_->override_patterns) {
+                impl_->overrides.push_back({pat.c_str(), cpu_buft});
+            }
+            impl_->overrides.push_back({nullptr, nullptr});
+            mp.tensor_buft_overrides = impl_->overrides.data();
+        }
+        // Gewichte im RAM bleiben gemappt und auslagerbar. Vorgabe in b13046 ist LLAMA_LOAD_MODE_AUTO, und die tut hier
+        // zweierlei Falsches (llama-model.cpp, load_tensors und pin_mapped_weights): Meldet ein Gerät kein
+        // mmap_support (die Arc-iGPU), liest sie die GANZE Datei in privaten Speicher – gemessen 2026-12-07 mit Qwen4
+        // IQ2_M: 25,2 GB privat auf einem 15,5-GB-Laptop, nur noch Auslagerung. Mit mmap pinnt sie die gemappten
+        // Gewichte (CUDA: cudaHostRegister) – am GPU-PC 10,7 GiB PLE-Tabelle plus Experten in nicht auslagerbarem
+        // Speicher bei 32 GB RAM. MMAP + no_host ist laut llama.cpp genau der Weg, der beides lässt („-lm mmap and
+        // --no-host keep the weights pageable“). Wer das zurückdreht, braucht für ein MoE so viel RAM wie die Datei.
+        mp.load_mode = LLAMA_LOAD_MODE_MMAP;
+        mp.no_host = true;
+        impl_->cpu_expert_layers = cpu_layers;
+        log::info("MoE: Experten von " + std::to_string(cpu_layers) + "/" + std::to_string(layers) +
+                  " Schichten im Arbeitsspeicher, Rest auf der GPU (Budget " +
+                  std::to_string(options.gpu_budget_bytes / (1024 * 1024)) + " MiB)");
+    } else if (options.gpu_budget_bytes > 0) {
         const int layers = gguf_block_count(u8str(options.model_file));
         if (layers > 0) {
-            const ModelSpec* bspec = find_model_by_file(u8str(options.model_file.filename()));
+            const ModelSpec* bspec = moe_spec;
             std::error_code ec;
             const std::uint64_t file_bytes = std::filesystem::file_size(options.model_file, ec);
             const bool q8 = options.kv_q8.has_value() ? *options.kv_q8 : (bspec != nullptr && bspec->kv_q8);
@@ -577,8 +635,8 @@ bool LlamaEngine::load(const LoadOptions& options, std::string& error) {
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx = static_cast<std::uint32_t>(n_ctx);
     cp.n_seq_max = 1;
-    if (gpu_layers >= 0) {
-        // Schichten auf der CPU: llama.cpp nimmt sonst 4 Threads (GGML_DEFAULT_N_THREADS). Gemessen 2026-11-04 auf dem
+    if (gpu_layers >= 0 || impl_->cpu_expert_layers > 0) {
+        // Schichten (oder MoE-Experten) auf der CPU: llama.cpp nimmt sonst 4 Threads (GGML_DEFAULT_N_THREADS). Gemessen 2026-11-04 auf dem
         // GPU-PC: 7 von 48 Schichten auf der CPU kosteten 61–106 ms je Token, mehr als die 41 auf der GPU (45–49 ms).
         // Erzeugen: halbe logische Kerne (≈ physische, Hyperthreading bringt bei Speicherdurchsatz nichts); Prompt:
         // alle. Ganz auf der GPU bleibt die Vorgabe – dort rechnet die CPU kaum, und das Tempo ist so gemessen.
@@ -738,6 +796,7 @@ bool LlamaEngine::speculative() const { return impl_ && impl_->draft_ctx != null
 int LlamaEngine::layer_count() const { return impl_ ? impl_->n_layer : 0; }
 
 int LlamaEngine::gpu_layer_count() const { return impl_ ? impl_->gpu_layers : 0; }
+int LlamaEngine::cpu_expert_layers() const { return impl_ ? impl_->cpu_expert_layers : 0; }
 bool LlamaEngine::loaded() const { return impl_ && impl_->ctx != nullptr; }
 std::string LlamaEngine::model_name() const { return impl_ ? impl_->name : std::string(); }
 std::string LlamaEngine::device_name() const { return impl_ ? impl_->device : std::string(); }

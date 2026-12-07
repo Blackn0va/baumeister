@@ -10,7 +10,9 @@
 
 #include "test_support.hpp"
 
+#include "base/paths.hpp"
 #include "llm/engine.hpp"
+#include "llm/models.hpp"
 
 #include <windows.h>
 
@@ -32,6 +34,17 @@ std::optional<std::wstring> env(const wchar_t* name) {
 }
 
 bool have_model() { return env(L"SWBH_TEST_GGUF").has_value(); }
+
+// MoE-Datei aus dem Katalog (Qwen4 35B-A3B, 2026-12-07)? Dann verteilt die Engine Experten statt ganzer Schichten.
+// Nur im Testkörper aufrufen, nie in doctest::skip(): Das läuft bei der statischen Initialisierung, bevor der Katalog
+// (statischer Vektor in models.cpp) steht – gemessen 2026-12-07: dort immer nullptr, der MoE-Fall wurde übersprungen.
+const ModelSpec* moe_spec() {
+    if (!have_model()) {
+        return nullptr;
+    }
+    const ModelSpec* s = find_model_by_file(swbh::u8str(std::filesystem::path(*env(L"SWBH_TEST_GGUF")).filename()));
+    return s != nullptr && s->expert_bytes > 0 ? s : nullptr;
+}
 
 LoadOptions options(int n_ctx) {
     LoadOptions o;
@@ -128,6 +141,10 @@ TEST_CASE("Antwortbudget (GPU): max_tokens über dem Kontext läuft bis ans Kont
 
 TEST_CASE("Schichten (GPU): mit knappem Budget liegt nur ein Teil auf der GPU, und die Antwort kommt trotzdem" *
           doctest::skip(!have_model())) {
+    if (moe_spec() != nullptr) {
+        MESSAGE("MoE-Datei – verteilt Experten statt Schichten, siehe „MoE (GPU)“");
+        return;
+    }
     // Anlass 2026-11-04: 14B neben Minecraft ausgelagert (168–1389 ms je Token). Budget = halbe Dateigröße zwingt
     // einen Teil der Schichten auf die CPU; die Engine muss damit rechnen können.
     LoadOptions o = options(2048);
@@ -144,6 +161,37 @@ TEST_CASE("Schichten (GPU): mit knappem Budget liegt nur ein Teil auf der GPU, u
     REQUIRE_MESSAGE(r.has_value(), error);
     CHECK_FALSE(r->text.empty());
     const double gen = r->seconds - r->prompt_seconds;
+    MESSAGE("Erzeugen: " << r->generated_tokens << " Token in " << gen << " s = "
+                         << (r->generated_tokens > 0 ? gen * 1000.0 / r->generated_tokens : 0.0) << " ms je Token, Prompt "
+                         << r->prompt_tokens << " Token in " << r->prompt_seconds << " s");
+}
+
+TEST_CASE("MoE (GPU): Experten der vorderen Schichten im RAM, alle Schichten auf der GPU, die Antwort kommt" *
+          doctest::skip(!have_model())) {
+    if (moe_spec() == nullptr) {
+        MESSAGE("keine MoE-Datei aus dem Katalog – übersprungen");
+        return;
+    }
+    // Qwen4 35B-A3B (2026-12-07): passt nie ganz in 12 GB. Budget = fester Teil + Kontext + Rechenpuffer + die Hälfte
+    // der Experten – dann muss etwa die Hälfte der Schichten ihre Experten in den Arbeitsspeicher legen.
+    const ModelSpec& s = *moe_spec();
+    LoadOptions o = options(2048);
+    o.draft_file.clear();
+    const std::uint64_t kv = 2048ull * s.kv_kib_per_token * 1024 + static_cast<std::uint64_t>(s.state_mib) * 1024 * 1024;
+    o.gpu_budget_bytes = s.gpu_min_bytes() + kv + 512ull * 1024 * 1024 + s.expert_bytes / 2;
+    LlamaEngine engine;
+    std::string error;
+    REQUIRE_MESSAGE(engine.load(o, error), error);
+    MESSAGE("Experten im RAM: " << engine.cpu_expert_layers() << " von " << engine.layer_count() << " Schichten, "
+                                << "Schichten auf der GPU " << engine.gpu_layer_count());
+    CHECK(engine.gpu_layer_count() == engine.layer_count());
+    CHECK(engine.cpu_expert_layers() > engine.layer_count() / 3);
+    CHECK(engine.cpu_expert_layers() < engine.layer_count());
+    const auto r = engine.complete(request("Bauauftrag: kleiner Turm", 32), error);
+    REQUIRE_MESSAGE(r.has_value(), error);
+    CHECK_FALSE(r->text.empty());
+    const double gen = r->seconds - r->prompt_seconds;
+    MESSAGE("Antwort: " << r->text);
     MESSAGE("Erzeugen: " << r->generated_tokens << " Token in " << gen << " s = "
                          << (r->generated_tokens > 0 ? gen * 1000.0 / r->generated_tokens : 0.0) << " ms je Token, Prompt "
                          << r->prompt_tokens << " Token in " << r->prompt_seconds << " s");

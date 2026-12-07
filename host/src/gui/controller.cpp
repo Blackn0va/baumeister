@@ -447,6 +447,10 @@ void Controller::load_model() {
                                      (engine_.gpu_layer_count() < engine_.layer_count()
                                           ? " · " + std::to_string(engine_.gpu_layer_count()) + "/" +
                                                 std::to_string(engine_.layer_count()) + " Schichten auf der GPU"
+                                          : "") +
+                                     (engine_.cpu_expert_layers() > 0
+                                          ? " · Experten von " + std::to_string(engine_.cpu_expert_layers()) + "/" +
+                                                std::to_string(engine_.layer_count()) + " Schichten im RAM"
                                           : "");
                 snap_.device = engine_.device_name();
                 snap_.backend = engine_.backend_name();

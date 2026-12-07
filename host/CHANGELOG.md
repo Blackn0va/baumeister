@@ -5,6 +5,11 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 ## [Unveröffentlicht]
 
 ### Neu
+- Qwen 4: „Qwen4 35B-A3B“ als IQ2_M (25,5 GB) und Q3_K_M (29,7 GB) in der Modellauswahl. Ein Mixture-of-Experts-Modell,
+  das nie ganz auf eine 12-GB-Karte passt: Die App legt alle Schichten auf die GPU und die Experten der vorderen
+  Schichten in den Arbeitsspeicher – so viele, wie der freie Grafikspeicher samt Puffer für das Spiel verlangt. Die
+  Modellzeile zeigt „Experten von n/40 Schichten im RAM“. Braucht 32 GB Arbeitsspeicher; auf einer 12-GB-Karte neben
+  Minecraft noch nicht gemessen.
 - Rechenknoten: Einstellung „Meine Grafikkarte diesem Server zur Verfügung stellen“ (Fernverbindung). Dann zählt auch
   integrierte Grafik, das hallo meldet gemessene Token/s und das Gerät, und über die Verbindung gehen nur
   `POST /v1/chat/completions`, `GET /v1/models` und `GET /health` an den eigenen Server – alles andere beantwortet die
@@ -12,9 +17,15 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
   in die Zwischenablage.
 - Rechenkerne für NPU, Intel und AMD: „Rechenkern laden …“ (vorher „CUDA aktivieren …“) bietet neben CUDA jetzt
   OpenVINO (NPU der Intel Core Ultra, Intel-Grafik), SYCL (Intel Arc/Xe) und ROCm (AMD Radeon, mit AMD HIP SDK) an –
-  aus dem llama.cpp-Release b10900, jede Datei mit Größe und SHA-256 geprüft. Der Rechenweg in den Einstellungen kennt
+  aus dem llama.cpp-Release b13046, jede Datei mit Größe und SHA-256 geprüft. Der Rechenweg in den Einstellungen kennt
   alle sieben Wege; darunter steht je erkanntem Gerät (DXCore, auch NPU), welcher passt. Fehlt Kern oder Gerät, rechnet
   Vulkan mit Hinweis – OpenVINO würde sonst still auf dem Prozessor rechnen (gemessen in kraken: 1,4 statt ~80 Token/s).
+
+### Geändert
+- llama.cpp b10900 → b13046 (Qwen 4 braucht ≥ b12969), whisper.cpp v1.9.4 → master-Commit `140136ef` mit byte-gleichen
+  ggml-Headern; die Prüfung beim Bauen vergleicht jetzt die Header-Dateien selbst statt nur der ggml-Versionsnummer.
+  Die nachladbaren Rechenkerne kommen aus dem Release b13046 (CUDA 13.5, OpenVINO 2026.5); SYCL mit neuer Dateiliste
+  (sycl9, MKL .3).
 
 ## [0.2.0] – 2026-11-22
 

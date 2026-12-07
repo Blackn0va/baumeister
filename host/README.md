@@ -8,7 +8,7 @@
 
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-8b5cf6)
 ![C++20 · Qt 6.11](https://img.shields.io/badge/C%2B%2B20-Qt%206.11-8b5cf6)
-![llama.cpp b10900](https://img.shields.io/badge/llama.cpp-b10900-8b5cf6)
+![llama.cpp b13046](https://img.shields.io/badge/llama.cpp-b13046-8b5cf6)
 
 [Schnellstart](#schnellstart) · [Was die App tut](#was-die-app-tut) · [Sicherheit](#sicherheit) · [Bauen](#bauen) · [Stand](#stand)
 
@@ -60,7 +60,7 @@ Ohne Zustimmung rechnet Vulkan, auch auf der NVIDIA-Karte.
 | Recherche | Schalter „Internet-Recherche erlauben“: Das Plugin fragt vor jeder Wikipedia/Wikidata-Abfrage `GET /baumeister/v1/recherche` und meldet, was es nachgeschlagen hat (Konsole, Karte „Letzter Auftrag“) |
 | Modellwahl | Auswahl direkt in der Modell-Karte – mit Grafikspeicher je Modell; Wählen lädt um, eine fehlende Datei wird nach Rückfrage heruntergeladen. Ohne eigene Wahl nimmt die App beim ersten Start das größte Qwen2.5, das auf die Karte passt |
 | Begleiter | Liest die Antworten des Begleiters im Spiel vor (Windows-Sprachausgabe, deutsche Stimme wie Hedda/Katja), nur für den in den Einstellungen eingetragenen Minecraft-Namen – `POST /baumeister/v1/begleiter/sagen`; erkannte Sprache holt das Plugin über `GET /baumeister/v1/begleiter/gehoert` ab |
-| Sprechen | Taste halten (Vorgabe hintere Maus-Seitentaste, auch V, B, F8 …), sprechen, loslassen: Mikrofon (WinMM, nur während die Taste gedrückt ist) → whisper.cpp v1.9.4 auf derselben GPU und demselben ggml wie das Sprachmodell → Text an den Begleiter. Einschalten in den Einstellungen; das Erkennungsmodell (Whisper Large v3 Turbo q5, 574 MB, SHA-256 geprüft) lädt die App dann einmalig |
+| Sprechen | Taste halten (Vorgabe hintere Maus-Seitentaste, auch V, B, F8 …), sprechen, loslassen: Mikrofon (WinMM, nur während die Taste gedrückt ist) → whisper.cpp (Commit `140136ef`) auf derselben GPU und demselben ggml wie das Sprachmodell → Text an den Begleiter. Einschalten in den Einstellungen; das Erkennungsmodell (Whisper Large v3 Turbo q5, 574 MB, SHA-256 geprüft) lädt die App dann einmalig |
 | Im Spiel | Mit Simple Voice Chat: `POST /baumeister/v1/begleiter/hoeren` erkennt Ton aus dem Spiel (eigener Spieler immer, Mitspieler nur mit „Andere Spieler verstehen“, Vorgabe an); meldet das Plugin beim Abholen (`?imspiel=`), dass du im Voice-Chat bist, ruht die Sprechtaste der App, `POST /baumeister/v1/begleiter/stimme` liefert Veras Antwort als 48-kHz-Ton fürs Spiel |
 | Stimme | Piper wie in kraken (Vorgabe Thorsten medium, natürlich; lädt einmalig ~85 MB von github.com/huggingface.co, SHA-256 geprüft, läuft als eigener Prozess), Windows-Stimme als Rückfall |
 | Mikrofon | Karte „Begleiter“: Zustand, Pegel, zuletzt gehört, „Mikrofon testen“ (4 s aufnehmen, vorspielen, erkennen). Einstellungen: Halten oder Umschalten (endet bei Stille), Verstärkung von Hand, automatische Verstärkung auf −20 dBFS, Signaltöne |

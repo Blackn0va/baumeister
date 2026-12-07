@@ -53,8 +53,21 @@ struct ModelSpec {
     int state_mib = 0;
     // Entwurfsmodell fürs spekulative Dekodieren: nicht auswählbar, rät für passende Modelle Token voraus.
     bool draft = false;
+    // Mixture-of-Experts (Qwen4 35B-A3B, 2026-12-07): Bytes der Datei in den Experten-Gewichten (ffn_*_exps) aller
+    // Schichten. > 0 heißt: Die Engine legt alle Schichten auf die GPU, aber die Experten der vorderen Schichten in den
+    // Arbeitsspeicher, so viele wie das Budget verlangt (moe_cpu_layers_for_budget, wie llama-server --n-cpu-moe).
+    // Warum nicht wie bisher ganze Schichten: Je Token rechnen nur 8 von 256 Experten – auf der CPU kosten sie wenig
+    // Speicherdurchsatz, Aufmerksamkeit und geteilte Experten bleiben auf der GPU. Ganze Schichten auf der CPU waren
+    // beim dichten 14B 61–106 ms je Token teuer (gemessen 2026-11-04).
+    std::uint64_t expert_bytes = 0;
+    // Bytes, die llama.cpp nie auf die GPU legt: Eingabe-Tabellen (token_embd, per_layer_token_embd; in b13046
+    // LLM_TENSOR_LAYER_INPUT = CPU). Bei Qwen4 10,7 GiB PLE-Tabelle, gelesen wird je Token nur eine Handvoll Zeilen
+    // – über mmap bleibt der Rest auf der SSD. Zählt deshalb weder zum Grafik- noch zum heißen Arbeitsspeicher.
+    std::uint64_t host_bytes = 0;
 
     std::string url() const;
+    // Was mindestens auf der GPU liegt: Datei ohne host_bytes und ohne Experten (die dürfen in den RAM).
+    std::uint64_t gpu_min_bytes() const { return size - host_bytes - expert_bytes; }
 };
 
 // Alle Einträge samt Entwurfsmodell (Download, Prüfung).
@@ -132,6 +145,12 @@ inline constexpr std::uint64_t kGpuReserveBytes = 1536ull * 1024 * 1024;
 // kv_bytes_total = KV-Cache des ganzen Kontexts; dazu kommen 512 MiB Rechenpuffer wie in estimate_vram_bytes.
 int gpu_layers_for_budget(std::uint64_t file_bytes, int n_layer, std::uint64_t kv_bytes_total,
                           std::uint64_t budget_bytes);
+// MoE: Wie viele Schichten (von vorn gezählt) ihre Experten in den Arbeitsspeicher legen, damit dense_bytes (alles
+// außer Experten und Eingabe-Tabellen) + KV + Rechenpuffer + die übrigen Experten in budget_bytes passen. 0 = alle
+// Experten auf der GPU; n_layer = alle im RAM. Budget 0 (frei unbekannt) → n_layer: Ein MoE dieser Größe passt nie
+// ganz auf eine 12-GB-Karte, „alles auf die GPU“ wie bei dichten Modellen hieße hier sicher Auslagern.
+int moe_cpu_layers_for_budget(std::uint64_t dense_bytes, std::uint64_t expert_bytes, int n_layer,
+                              std::uint64_t kv_bytes_total, std::uint64_t budget_bytes);
 struct AutoContext {
     int n_ctx = 8192;
     bool keep_draft = true;

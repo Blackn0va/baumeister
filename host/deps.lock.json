@@ -34,19 +34,19 @@
   "fetchcontent": {
     "llama.cpp": {
       "repository": "https://github.com/ggml-org/llama.cpp.git",
-      "tag": "b10900",
-      "commit": "50182a53fa2c26bd2a7fc31d855231effdc2f4ad",
+      "tag": "b13046",
+      "commit": "90cbf22e99562f00938dfbc679994686301a49ed",
       "license": "MIT",
       "declared_in": "cmake/SwbhLlama.cmake",
-      "note": "Gleicher Stand wie kraken und localAI, dort gebaut und gelaufen. Im Setup nur CPU und Vulkan; CUDA als Komponente nach Zustimmung (components)."
+      "note": "Seit 2026-12-07 (Nutzer: Qwen 4 einbauen) b13046 statt b10900: Die veröffentlichten Qwen4-GGUF-Dateien verlangen llama.cpp ≥ b12969 (Modellkarte bartowski) – b10900 kennt die Architektur qwen4exp nur im Vorabstand, gemessen fehlten ihm 5 Tensornamen der echten Datei (hc_*_down_inject, attn_qkv_gate, nextn.hc_head_*, ple_conv1d). Vorher: gleicher Stand wie kraken und localAI. Im Setup nur CPU und Vulkan; CUDA als Komponente nach Zustimmung (components)."
     },
     "whisper.cpp": {
       "repository": "https://github.com/ggml-org/whisper.cpp.git",
-      "tag": "v1.9.4",
-      "commit": "927cfce34f31707e17f2bff35c349632fb9e2c3a",
+      "tag": "master-140136ef",
+      "commit": "140136efff9100c7888b276182073c138c4e4fde",
       "license": "MIT",
       "declared_in": "cmake/SwbhWhisper.cmake",
-      "note": "Spracherkennung des Begleiters (2026-11-04). Derselbe Stand wie in kraken (dort gebaut und gelaufen): v1.9.4 enthält ggml 0.23.0 wie llama.cpp b10900. Nur src/whisper.cpp wird gebaut, gegen DAS ggml von llama.cpp – zwei ggml.dll in einem Prozess teilten sich keine Geräteliste. SwbhWhisper.cmake prüft den Gleichstand."
+      "note": "Spracherkennung des Begleiters (2026-11-04). Seit 2026-12-07 master-Commit 140136ef statt v1.9.4: Kein whisper-Release hat das ggml von llama.cpp b13046 (v1.9.6 = ggml 1.0.0, b13046 = 1.2.0); dieser Commit („sync ggml“ vom selben Tag) hat byte-gleiche ggml-Header (Git-Baum ggml/include 4979ef62 auf beiden Seiten, gemessen über die GitHub-API). Nur src/whisper.cpp wird gebaut, gegen DAS ggml von llama.cpp – zwei ggml.dll in einem Prozess teilten sich keine Geräteliste. SwbhWhisper.cmake prüft die Header-Gleichheit."
     }
   },
   "whisper_model": {
@@ -102,7 +102,7 @@
     "generator_note": "Ninja statt Visual-Studio-Generator: llama.cpp mit Vulkan-Shadern baut unter MSBuild in localAI 52 min, mit Ninja 2 min 56 s (gemessen dort)."
   },
   "models": {
-    "about": "Seit 2026-11-04 nachmittags wieder alle Modelle wählbar – Vorgabe bleibt das 14B Q3_K_M; das frühere 14B Q4_K_M steht als qwen25-14b-q4 daneben. Seit 2026-11-04 (Nutzerwahl) Q3_K_M statt Q4_K_M desselben 14B, Repo-Commit unverändert, Größe und SHA-256 = lfs.oid der Hub-API vom selben Tag: Q4_K_M (9,0 GB) passte neben Minecraft nicht ganz auf die 12-GB-Karte – 7 von 48 Schichten auf der CPU kosteten gemessen 61–106 ms je Token, mehr Threads nur 8 %. Q3_K_M (7,3 GB) passt samt 1,5 GiB Puffer ganz. Seit 2026-11-04 EIN Modell für alles: Qwen2.5 14B für Baupläne und Begleiter, dazu nur das nicht auswählbare Entwurfsmodell. Entfernt: 7B, Mistral Nemo 12B, Llama 3.1 8B, Qwen3.8 9B, 3B, Coder 14B/7B/3B/1.5B, Phi-3.5 mini, Llama 3.2 3B – Gründe: 7B plant Anbauten räumlich schlecht (gemessen), 1.5B/3B verwechselten im Spiel Geben und Suchen (Log 2026-11-04); die übrigen waren für Baupläne nie gemessen. Ein selbst trainiertes Modell (tools/train) lädt die App als „Eigene Datei“. Frühere Geschichte: Die App lädt das gewählte Modell auf Knopfdruck (nie im Setup). Einträge aus kraken/deps.lock.json übernommen (14B, 7B; seit 2026-10-28 auch Mistral Nemo 12B, Llama 3.1 8B, Qwen3.8 9B und Qwen2.5 3B – alle, die mit Kontext 8192 in 12 GB passen; Qwen3.8 27B nicht, 15,3 GB) (URL über den Repo-Commit festgenagelt, Größe und SHA-256 = lfs.oid der Hub-API, dort am 2026-10-03 abgefragt). n_ctx ist die OBERGRENZE je Modell (32768 = Trainingskontext von Qwen2.5); den tatsächlichen Kontext wählt die App beim Laden nach freiem Grafikspeicher (llm::auto_n_ctx, mindestens 8192). Vorher fest 8192: Mit Bauplatz-Scan (Prompt ~5500 Token) und einer Reparaturrunde, die die ganze vorige Antwort mitschickt, blieben auf dem GPU-PC des Nutzers 2026-10-29 nur noch 376 Token für die Antwort, danach „Prompt zu lang (8246 Token)“. Entwurfsmodell qwen25-05b-entwurf (Größe/SHA-256 = lfs der Hub-API, abgefragt 2026-10-28) rät für die Qwen2.5-Modelle Token voraus (spekulatives Dekodieren); es ist nicht selbst auswählbar. Seit 2026-10-31 (Nutzer: Code-Modelle für JSON/Java, „auch kleine modelle … mehr auswahl“): Qwen2.5 Coder 14B/7B/3B/1.5B, Phi-3.5 mini, Llama 3.2 3B – Größe, SHA-256 und Lizenz aus der Hub-API (lfs.oid, cardData) vom selben Tag, kv_kib_per_token aus den Modellkonfigurationen (2 × Schichten × KV-Köpfe × Kopfbreite × 2 B). Die Syntax erzwingt ohnehin die Grammatik; ob Code-Modelle inhaltlich besser planen, ist ungemessen.",
+    "about": "Seit 2026-12-07 (Nutzer: „bau nun auch die qwen 4 modelle ein“, 32 GB RAM am GPU-PC) Qwen4 35B-A3B als IQ2_M und Q3_K_M – das einzige Qwen4 auf dem Hub, ein MoE, das nie ganz in 12 GB passt: Die Engine legt die Experten der vorderen Schichten in den Arbeitsspeicher (expert_bytes, moe_cpu_layers_for_budget). Verlangt llama.cpp ≥ b12969, deshalb b13046. Q4_K_M (37,3 GB) bewusst nicht: braucht 64 GB RAM. Seit 2026-11-04 nachmittags wieder alle Modelle wählbar – Vorgabe bleibt das 14B Q3_K_M; das frühere 14B Q4_K_M steht als qwen25-14b-q4 daneben. Seit 2026-11-04 (Nutzerwahl) Q3_K_M statt Q4_K_M desselben 14B, Repo-Commit unverändert, Größe und SHA-256 = lfs.oid der Hub-API vom selben Tag: Q4_K_M (9,0 GB) passte neben Minecraft nicht ganz auf die 12-GB-Karte – 7 von 48 Schichten auf der CPU kosteten gemessen 61–106 ms je Token, mehr Threads nur 8 %. Q3_K_M (7,3 GB) passt samt 1,5 GiB Puffer ganz. Seit 2026-11-04 EIN Modell für alles: Qwen2.5 14B für Baupläne und Begleiter, dazu nur das nicht auswählbare Entwurfsmodell. Entfernt: 7B, Mistral Nemo 12B, Llama 3.1 8B, Qwen3.8 9B, 3B, Coder 14B/7B/3B/1.5B, Phi-3.5 mini, Llama 3.2 3B – Gründe: 7B plant Anbauten räumlich schlecht (gemessen), 1.5B/3B verwechselten im Spiel Geben und Suchen (Log 2026-11-04); die übrigen waren für Baupläne nie gemessen. Ein selbst trainiertes Modell (tools/train) lädt die App als „Eigene Datei“. Frühere Geschichte: Die App lädt das gewählte Modell auf Knopfdruck (nie im Setup). Einträge aus kraken/deps.lock.json übernommen (14B, 7B; seit 2026-10-28 auch Mistral Nemo 12B, Llama 3.1 8B, Qwen3.8 9B und Qwen2.5 3B – alle, die mit Kontext 8192 in 12 GB passen; Qwen3.8 27B nicht, 15,3 GB) (URL über den Repo-Commit festgenagelt, Größe und SHA-256 = lfs.oid der Hub-API, dort am 2026-10-03 abgefragt). n_ctx ist die OBERGRENZE je Modell (32768 = Trainingskontext von Qwen2.5); den tatsächlichen Kontext wählt die App beim Laden nach freiem Grafikspeicher (llm::auto_n_ctx, mindestens 8192). Vorher fest 8192: Mit Bauplatz-Scan (Prompt ~5500 Token) und einer Reparaturrunde, die die ganze vorige Antwort mitschickt, blieben auf dem GPU-PC des Nutzers 2026-10-29 nur noch 376 Token für die Antwort, danach „Prompt zu lang (8246 Token)“. Entwurfsmodell qwen25-05b-entwurf (Größe/SHA-256 = lfs der Hub-API, abgefragt 2026-10-28) rät für die Qwen2.5-Modelle Token voraus (spekulatives Dekodieren); es ist nicht selbst auswählbar. Seit 2026-10-31 (Nutzer: Code-Modelle für JSON/Java, „auch kleine modelle … mehr auswahl“): Qwen2.5 Coder 14B/7B/3B/1.5B, Phi-3.5 mini, Llama 3.2 3B – Größe, SHA-256 und Lizenz aus der Hub-API (lfs.oid, cardData) vom selben Tag, kv_kib_per_token aus den Modellkonfigurationen (2 × Schichten × KV-Köpfe × Kopfbreite × 2 B). Die Syntax erzwingt ohnehin die Grammatik; ob Code-Modelle inhaltlich besser planen, ist ungemessen.",
     "default": "qwen25-14b",
     "qwen25-14b": {
       "title": "Qwen2.5 14B Instruct (Q3_K_M, passt neben Minecraft)",
@@ -129,6 +129,40 @@
       "n_ctx": 32768,
       "kv_kib_per_token": 192,
       "kv_q8": true
+    },
+    "qwen4-35b-a3b-iq2m": {
+      "title": "Qwen4 35B-A3B (MoE, IQ2_M, 25,5 GB, braucht 32 GB RAM – ungemessen)",
+      "repo": "bartowski/Qwen4-35B-A3B-GGUF",
+      "revision": "beca70cfdea28322e3ed11e224848936fb0ccfc6",
+      "file": "Qwen4-35B-A3B-IQ2_M.gguf",
+      "size": 25523409184,
+      "sha256": "14d5228fe61509f3d83d7fe9dcd7c472c43aa7aa146abaf5834f98088e89da98",
+      "license": "Apache-2.0",
+      "min_vram_mb": 4096,
+      "n_ctx": 32768,
+      "kv_kib_per_token": 28,
+      "kv_q8": false,
+      "state_mib": 64,
+      "expert_bytes": 11412701184,
+      "host_bytes": 12060602368,
+      "note": "Qwen/Qwen4-35B-A3B (Apache-2.0, 2026-12-03), GGUF von bartowski mit llama.cpp b12969 (Modellkarte), Architektur qwen4exp: 41 Schichten (40 + 1 MTP), 256 Experten je Schicht, 8 aktiv, hybrid – 30 DeltaNet-Schichten mit festem Zustand, 10 + 1 mit KV (2 KV-Köpfe × 256). Größe und SHA-256 = lfs der Hub-API (Commit beca70cf, abgefragt 2026-12-07); expert_bytes und host_bytes aus den Tensor-Offsets im GGUF-Kopf gemessen (probes/gguf_anteile.py): Experten (ffn_*_exps) bzw. token_embd + per_layer_token_embd (10,7 GiB PLE-Tabelle, bleibt über mmap auf der SSD). kv_kib_per_token 28 und state_mib 64 GERECHNET (11 × 2 × 2 × 256 × 2 B = 22 KiB + QSA-Indexer-Schlüssel; 30 × 32 Köpfe × 128 × 128 × 4 B ≈ 60 MiB), nicht gemessen. Auf einer 12-GB-Karte neben Minecraft ungemessen."
+    },
+    "qwen4-35b-a3b-q3km": {
+      "title": "Qwen4 35B-A3B (MoE, Q3_K_M, 29,7 GB, besser – mit 32 GB RAM knapp, ungemessen)",
+      "repo": "bartowski/Qwen4-35B-A3B-GGUF",
+      "revision": "beca70cfdea28322e3ed11e224848936fb0ccfc6",
+      "file": "Qwen4-35B-A3B-Q3_K_M.gguf",
+      "size": 29715747104,
+      "sha256": "e36621e05ecf7f35b40ed0b774fed9a0875f7862956842c3b3cb22fe2899b713",
+      "license": "Apache-2.0",
+      "min_vram_mb": 4096,
+      "n_ctx": 32768,
+      "kv_kib_per_token": 28,
+      "kv_q8": false,
+      "state_mib": 64,
+      "expert_bytes": 15208546304,
+      "host_bytes": 12060602368,
+      "note": "Qwen/Qwen4-35B-A3B (Apache-2.0, 2026-12-03), GGUF von bartowski mit llama.cpp b12969 (Modellkarte), Architektur qwen4exp: 41 Schichten (40 + 1 MTP), 256 Experten je Schicht, 8 aktiv, hybrid – 30 DeltaNet-Schichten mit festem Zustand, 10 + 1 mit KV (2 KV-Köpfe × 256). Größe und SHA-256 = lfs der Hub-API (Commit beca70cf, abgefragt 2026-12-07); expert_bytes und host_bytes aus den Tensor-Offsets im GGUF-Kopf gemessen (probes/gguf_anteile.py): Experten (ffn_*_exps) bzw. token_embd + per_layer_token_embd (10,7 GiB PLE-Tabelle, bleibt über mmap auf der SSD). kv_kib_per_token 28 und state_mib 64 GERECHNET (11 × 2 × 2 × 256 × 2 B = 22 KiB + QSA-Indexer-Schlüssel; 30 × 32 Köpfe × 128 × 128 × 4 B ≈ 60 MiB), nicht gemessen. Auf einer 12-GB-Karte neben Minecraft ungemessen."
     },
     "qwen25-7b": {
       "title": "Qwen2.5 7B Instruct (kleiner, schneller)",
@@ -291,132 +325,132 @@
     }
   },
   "components": {
-    "about": "Rechenkerne zum Nachladen aus der App (src/components, src/accel): CUDA (NVIDIA), OpenVINO (NPU und Intel-Grafik), SYCL (Intel Arc/Xe), ROCm (AMD, braucht das HIP SDK). Übernommen aus kraken/deps.lock.json samt Größen und SHA-256 (dort am 2026-10-14 gemessen); OpenVINO, SYCL und ROCm am 2026-12-06 hier noch einmal geladen und je Archiv und je entpackter Datei nachgemessen (0 Abweichungen). Dieselbe llama.cpp-Fassung wie die App; CMake prüft, dass tag und fetchcontent zusammenpassen. CUDA lädt nur nach Zustimmung zur NVIDIA-EULA; vor jedem Laden prüft die App jede Datei gegen diese Werte und hält sie gegen Schreiben gesperrt.",
-    "release": "https://github.com/ggml-org/llama.cpp/releases/download/b10900/",
-    "tag": "b10900",
+    "about": "Rechenkerne zum Nachladen aus der App (src/components, src/accel): CUDA (NVIDIA), OpenVINO (NPU und Intel-Grafik), SYCL (Intel Arc/Xe), ROCm (AMD, braucht das HIP SDK). Seit 2026-12-07 b13046 (Qwen 4 braucht ≥ b12969): je Archiv geladen, gegen den GitHub-Digest geprüft und jede entpackte Datei gemessen. SYCL zog gegenüber b10900 auf sycl9, MKL .3 und ur_loader_shared um (Importkette von ggml-sycl.dll plus die zur Laufzeit geladenen UR-Adapter und MKL-Kerne); die .spv-Dateien und ur_adapter_opencl gibt es dort nicht mehr. Die libomp.dll der Releases importiert nur deren eigenes ggml-base.dll – die App nimmt ihr eigenes, ohne OpenMP gebautes, und braucht sie nicht (gemessen: ggml-openvino.dll lädt neben dem App-ggml-base ohne libomp). Dieselbe llama.cpp-Fassung wie die App; CMake prüft, dass tag und fetchcontent zusammenpassen. CUDA lädt nur nach Zustimmung zur NVIDIA-EULA; vor jedem Laden prüft die App jede Datei gegen diese Werte und hält sie gegen Schreiben gesperrt.",
+    "release": "https://github.com/ggml-org/llama.cpp/releases/download/b13046/",
+    "tag": "b13046",
     "items": {
       "cuda": {
-        "title": "NVIDIA CUDA 13.3",
+        "title": "NVIDIA CUDA 13.5",
         "backend": "CUDA",
         "dll": "ggml-cuda.dll",
         "vendor": "nvidia",
-        "version": "b10900 · CUDA 13.3",
+        "version": "b13046 · CUDA 13.5",
         "license": "MIT (llama.cpp/ggml); cuBLAS und CUDA-Laufzeit: NVIDIA CUDA EULA",
         "terms": "nvidia-cuda",
         "terms_url": "https://docs.nvidia.com/cuda/eula/index.html",
-        "note": "Für NVIDIA-Karten ab Turing (RTX 20xx, GTX 16xx) mit Treiber ab 580. Gemessen auf einer RTX 4070 Ti (Qwen2.5 7B): Erzeugung 82–90 statt 79 Token/s, Einlesen gleich schnell; dafür 627 MB und die NVIDIA-Lizenz. Vulkan bleibt als Rückfall.",
+        "note": "Für NVIDIA-Karten ab Turing (RTX 20xx, GTX 16xx); CUDA 13 verlangt einen Treiber ab 580 – ob 13.5 mehr verlangt, nicht nachgelesen. Gemessen mit b10900/CUDA 13.3 auf einer RTX 4070 Ti (Qwen2.5 7B): Erzeugung 82–90 statt 79 Token/s, Einlesen gleich schnell; mit b13046 ungemessen. Dafür 662 MB und die NVIDIA-Lizenz. Vulkan bleibt als Rückfall.",
         "archives": [
           {
-            "file": "llama-b10900-bin-win-cuda-13.3-x64.zip",
-            "size": 149706788,
-            "sha256": "cfe8907824377743c46e63de0d1ec07660dec9be69b5824af7bf1101fc536e5a",
+            "file": "llama-b13046-bin-win-cuda-13.5-x64.zip",
+            "size": 235211699,
+            "sha256": "ce50ad8eb180a6a3a790876bcf8a545a2c40a5862349ffa6468edcd6ac75d8b9",
             "extract": {
               "ggml-cuda.dll": {
-                "size": 144907776,
-                "sha256": "1567cd74dcc4d0ec0ecab0ceaba4b57f6e4a4e4fc59d77b3a4902e406225d5a2"
+                "size": 226026496,
+                "sha256": "84be8d88ee5660269e2d250858266ac2eb893732785c36fe8a39ae4875554cb2"
               }
             }
           },
           {
-            "file": "cudart-llama-bin-win-cuda-13.3-x64.zip",
-            "size": 390970417,
-            "sha256": "1462a050eb4c684921ba51dcc4cc488a036674c3e73e9945ee705b854808d03e",
+            "file": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+            "size": 426314199,
+            "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
             "extract": {
               "cudart64_13.dll": {
                 "size": 551024,
-                "sha256": "b00ca6f53699120da815bf3e06e2e4285fae2f201235b883dcbb50eec51e2a2a"
+                "sha256": "16ab35d8150b6105b7e49da264d360db4ece090157ad48d226c1dc7254136008"
               },
               "cublas64_13.dll": {
-                "size": 51870320,
-                "sha256": "f1d500d0cd892f5b8c6b6cdbffd82d0c55d5f5427215668e7ceb55aeeccc1b63"
+                "size": 55212656,
+                "sha256": "db5a1d5a0ed0ef126e005fc7449d3584353aaeb8739a18d716fe74be1254a3da"
               },
               "cublasLt64_13.dll": {
-                "size": 460301424,
-                "sha256": "b592cd016d7673e9cb97716a22b27c4010ee635377a3ba28f37070a9bdb76a68"
+                "size": 499102832,
+                "sha256": "ca478e1ea932f883ef4fc284f8f33d910079df4e77f9a2ec38d9b4387795f96f"
               }
             }
           }
         ]
       },
       "openvino": {
-        "title": "Intel OpenVINO 2026.3.1 (NPU, Intel-Grafik)",
+        "title": "Intel OpenVINO 2026.5 (NPU, Intel-Grafik)",
         "backend": "OPENVINO",
         "dll": "ggml-openvino.dll",
         "vendor": "intel",
-        "version": "b10900 · OpenVINO 2026.3.1",
+        "version": "b13046 · OpenVINO 2026.5",
         "license": "MIT (llama.cpp/ggml); OpenVINO Apache-2.0, NPU-Compiler Intel-Lizenz (EULA im Paket)",
         "terms": "",
         "terms_url": "",
         "note": "Für die NPU der Intel Core Ultra („AI Boost“) und Intel-Grafik. Langsamer als eine dedizierte Grafikkarte; die NPU übersetzt das Modell beim ersten Laden (dauert).",
         "archives": [
           {
-            "file": "llama-b10900-bin-win-openvino-2026.3.1-x64.zip",
-            "size": 80300376,
-            "sha256": "9cf60bbceb5bd9e929665504484a849fa87ecaaa4fc87f8f354d332c1bfac57c",
+            "file": "llama-b13046-bin-win-openvino-2026.5-x64.zip",
+            "size": 107653343,
+            "sha256": "f950cc572211f11cc90452b32ac8a7dba59d8f83b85b32b5fbe98120b12f4b83",
             "extract": {
               "ggml-openvino.dll": {
-                "size": 1058816,
-                "sha256": "d6366dffa238a3ac01d3817e99908786272302cc7b7e7e18a29137e1559c16c2"
+                "size": 2036736,
+                "sha256": "dd7fe1896beada79e27f7fba807460609c88b0b26b3f33c3e8c60cb84f790d48"
               },
               "openvino.dll": {
-                "size": 16199440,
-                "sha256": "bcd54bd866c1ffdf378fa34bd006d81ece0f960fa3c24973f67e1e7cc85d0f5d"
+                "size": 16975624,
+                "sha256": "42d47ad41020dab7cff4193693087ecc1dcd5e3f59e31cf2628223d87e275f35"
               },
               "openvino_intel_cpu_plugin.dll": {
-                "size": 46298384,
-                "sha256": "f2813fe0a12c8c349d94673bccd99662b8980c3c0821ea686252cb57f9e2ea4b"
+                "size": 46911240,
+                "sha256": "99951db0eb9ae1177313a557c8f4f0435fc8bd5e666c92db5eab42eb416ca01b"
               },
               "openvino_intel_gpu_plugin.dll": {
-                "size": 33987344,
-                "sha256": "7744135b5ed5080db080ac350aefbcea3ace1a039eb728248f96f9469e5ecb9b"
+                "size": 33764624,
+                "sha256": "6b49bea9a0cc0e55b033267bdedb338d0f7d377888ec609250801038abac341b"
               },
               "openvino_intel_npu_plugin.dll": {
-                "size": 7240464,
-                "sha256": "6c58e7f35bc0329f7b2ec56d5be2b055a1a5c438230b1d6df1d14630c9125b29"
+                "size": 8748304,
+                "sha256": "947de71398b9e4216a4e95b87a45cc65f4a90a452e0bd46dc2fea43aedc0e3fd"
               },
               "openvino_intel_npu_compiler.dll": {
-                "size": 82401040,
-                "sha256": "b34404e27ab935d178706160cfe789658e8a6398ee8343143692beb150514a89"
+                "size": 100582664,
+                "sha256": "37c07a47e877c74fdf6b6f173e989fefb6b49b0bd1ca66eaacd2efad17041268"
               },
               "openvino_intel_npu_compiler_loader.dll": {
-                "size": 548104,
-                "sha256": "c854b0eba42e10389f9b2612c335d34564167654cb543500df6e352a493c29bf"
+                "size": 576784,
+                "sha256": "854df3d1ba8fcf1bd5d2f04298b93f8ef6d62545d127c3eab49e7451d2c7aa59"
               },
               "openvino_intel_npu_vm_runtime.dll": {
-                "size": 461576,
-                "sha256": "ae7ef92b9b2754597b96362516771bfde92beffd1b7188799c7b921c1623e59d"
+                "size": 561928,
+                "sha256": "a79b794c73d66311ce7888c8ac7da63720f5e3978d647c04ecbfbd3893acb9bf"
               },
               "openvino_auto_plugin.dll": {
-                "size": 502544,
-                "sha256": "63225bc8d2fbd844738d79a9f12afca5c55ae1e454c8836385dbc38537a23fd7"
+                "size": 817424,
+                "sha256": "72b7ace2487375bdb8ed1f2fd5db77749df6eac6fce40ed8f9e2d7f38245fcbe"
               },
               "openvino_auto_batch_plugin.dll": {
-                "size": 208144,
-                "sha256": "d4ba5ecad07ea8860180210e20af6c77fe04868a9a9ce551a5450d5b007afa4d"
+                "size": 208648,
+                "sha256": "09475a497d4156c5304b4f0e2dfdcc42d07039eeb917915bf08b1f7fdd431ee3"
               },
               "openvino_hetero_plugin.dll": {
-                "size": 493328,
-                "sha256": "bfc1b8c9c64fed19358fdcc9438cfd20d0a8e3c5f76fa907a79ccb5d1c993d03"
+                "size": 576776,
+                "sha256": "28697f1306d140003f50af37457fc473da861ac370f0947f26a5aafe913cce60"
               },
               "openvino_ir_frontend.dll": {
-                "size": 474888,
-                "sha256": "4453b1d0c4b934bfa7e6adf046c2df76fcbc4d565577788739cdf12955d1d1bf"
+                "size": 508688,
+                "sha256": "249ffc1e8580cd155cba951cd7ff7ca67c812c77a80fb0c7906a601b1a70e8a1"
               },
               "tbb12.dll": {
-                "size": 225544,
-                "sha256": "eab460174ace7c024cd53490c8897d089b93bc73ebb8c7ffa82e5d608fe86389"
+                "size": 337160,
+                "sha256": "6f3bfbd21b5893310c9221cca65cd4aad531f0d20b44f406300f4b9b1b2239a1"
               },
               "tbbmalloc.dll": {
-                "size": 121096,
-                "sha256": "9511d1ecfb278856f9434083f38e437c600419e2de43515d43c803f7c3a32860"
+                "size": 119056,
+                "sha256": "22bc723ed825056e9d1584c2eaadcf32e5b62ca6869a6a56318080f6f627b0be"
               },
               "tbbbind_2_5.dll": {
-                "size": 208656,
-                "sha256": "a72295cad35a9496f9479d54434e517aa73c3ef6e9900bb6f232366b3abc2ab6"
+                "size": 209160,
+                "sha256": "46c18251e2bf22da017cbecc66eb6b08ccf57fb8a9379772079bae54ef340d23"
               },
               "OpenCL.dll": {
                 "size": 56320,
-                "sha256": "5ecac07953704651692d328d5d56801474f18ea24c4e74b4859ea7a36e3dc732"
+                "sha256": "103bb7e43fa4cf6948efac47152f86bf6f583f2d7bd777e7284f2ae6796f921b"
               },
               "cache.json": {
                 "size": 8840377,
@@ -451,96 +485,100 @@
         "backend": "SYCL",
         "dll": "ggml-sycl.dll",
         "vendor": "intel",
-        "version": "b10900 · oneAPI",
+        "version": "b13046 · oneAPI",
         "license": "MIT (llama.cpp/ggml); oneAPI-Laufzeit, MKL, oneDNN: Intel Simplified Software License bzw. Apache-2.0",
         "terms": "",
         "terms_url": "",
         "note": "Für Intel Arc und Intel-Grafik (Xe). Braucht einen aktuellen Intel-Grafiktreiber (Level Zero).",
         "archives": [
           {
-            "file": "llama-b10900-bin-win-sycl-x64.zip",
-            "size": 119781153,
-            "sha256": "a46a0374730cb024903290c8ae3e28dea841d9198174eab4fc0e4d89a9a6d40d",
+            "file": "llama-b13046-bin-win-sycl-x64.zip",
+            "size": 174624050,
+            "sha256": "109ea0593fd86fb7b54722a724fd0d0a7a256039f804de3912ac46a893d33798",
             "extract": {
               "ggml-sycl.dll": {
-                "size": 66680320,
-                "sha256": "633ac7f5c061c977a34c256f383f9578e38cd84d9ae34c6fd6cb01c3e70eecd1"
+                "size": 82801664,
+                "sha256": "0be306c3f0fa98ff91134538955cbbf2b8474778504c33e08620ed80d780481b"
               },
               "dnnl.dll": {
-                "size": 76083304,
-                "sha256": "544133a6bd576cef441a341650bfee16c5c452ac9e0cdffb42a7d02515ea09d9"
+                "size": 77463616,
+                "sha256": "dd23370321852ef9d732468e4f77b8aad8b4c16209e86ba95915fec1b27b4760"
               },
               "libhwloc-15.dll": {
-                "size": 283528,
-                "sha256": "08dd29c5a4348f50feb938ff7f6ce07ab8c22200c244fca7af8d14804c13fe23"
+                "size": 285072,
+                "sha256": "40c3cc41b7ee4181569a9eb253581e3a0c9751b3124cb6524aa9422ade21fb0e"
+              },
+              "libimalloc.dll": {
+                "size": 20400,
+                "sha256": "03e8bede1bca77333211c04788d8e86d80ddb188a02f8ed603452d227d03f451"
               },
               "libiomp5md.dll": {
-                "size": 1614184,
-                "sha256": "d2b62d61e526093467a0c798df9286144fa3d36dff4f9035201cbec724f66c83"
+                "size": 1633408,
+                "sha256": "b0d2c2beac01b5c2d0f74912cb3e5bc50ab0b060d9d5ceb62b76fdfa690ceec5"
               },
               "libmmd.dll": {
-                "size": 4185960,
-                "sha256": "3d3c145ef2d44a9a162620340a551f7c7e388891895fb96df34a67186a848872"
+                "size": 4608128,
+                "sha256": "58fa9910f6b502792ccca9fd9d01e2046a39a08aef518299bff648f3c1e9f1e8"
               },
-              "libsycl-fallback-bfloat16.spv": {
-                "size": 7348,
-                "sha256": "d7a8fb99ebfc8abaf95ab356b08e60deb504d064f5c48e3d20d461d32330c935"
+              "mkl_avx2.3.dll": {
+                "size": 49621936,
+                "sha256": "5bf5c233703aa047ad2f84e38b501b22746f12ba81214151230a14f778602ab0"
               },
-              "libsycl-native-bfloat16.spv": {
-                "size": 3976,
-                "sha256": "8f33756ab426adf38cc99e496af069b1eb64d050b99fcc36f85ca5be8f7531d1"
+              "mkl_core.3.dll": {
+                "size": 72625072,
+                "sha256": "fbab8c2e67626a1efdbeff613058d347e35c071bdda09015848a0c8c39693a8b"
               },
-              "mkl_core.2.dll": {
-                "size": 67388008,
-                "sha256": "96080d61cb5c2b4505e02ea3f7e5ac78f6328a526f0e9adf1294bac2bb679183"
+              "mkl_def.3.dll": {
+                "size": 40286128,
+                "sha256": "9434bcb829031d31ebb098ea0ae9500b8a3be347a220bbe41056d04620c54b9f"
               },
-              "mkl_sycl_blas.5.dll": {
-                "size": 51387496,
-                "sha256": "d16f8ff229ee93b33523d0aed484ecf0ccd4b9d8f64d10b26b42c21523e9e554"
+              "mkl_intel_thread.3.dll": {
+                "size": 40840112,
+                "sha256": "529bdc2a66b1756f67d1dd868121b01a0c82bb40c014d51d7c27cf17d61475af"
               },
-              "mkl_tbb_thread.2.dll": {
-                "size": 29019752,
-                "sha256": "16b0d1183678b5c2b7c256c8bbf9e4e9adb1a8cce4b99568e4631c9381365f08"
+              "mkl_sycl_blas.6.dll": {
+                "size": 50274736,
+                "sha256": "f8ed32c67203f5bcbe55cadf27dd39d29d2a10e778cc0e31d1c1221d25cbdfc0"
+              },
+              "mkl_tbb_thread.3.dll": {
+                "size": 30906288,
+                "sha256": "7ceec3391f05ab9227f3bcab9d728cd694860853fd008ecf141dd4b6dd97360d"
               },
               "svml_dispmd.dll": {
-                "size": 18828648,
-                "sha256": "fd3ef5cc409a8949b9161782a950e417f1e90c0db2b42e9608d891d69b1e6c4c"
+                "size": 21677184,
+                "sha256": "cfea037f818b44008fec51adeaf964554e9905d70e72cb642fe2aaa664fb07a3"
               },
-              "sycl8.dll": {
-                "size": 3870056,
-                "sha256": "c9cdcc84c80d0b6904d4e5429e3b3de43201be7425251156d6d67408f00535b8"
+              "sycl9.dll": {
+                "size": 5216896,
+                "sha256": "3030c5c87f6ea09934a90eff64c29b96449862ec21671961fbd0131c4f6d9ee9"
               },
               "tbb12.dll": {
-                "size": 348008,
-                "sha256": "b24e99b40add5ce3132793c10f7325b8e9fdfb4db03465f5103cfb43146a5a9f"
+                "size": 353952,
+                "sha256": "67f8277a3fe2d08387a2ad0ff6d82795fff712906d72d10e1f329f6276487d58"
               },
               "tcm.dll": {
-                "size": 204688,
-                "sha256": "9fb2c4b7d6b8775f769703ab5f5dcd8834377f4d49860e52ea44fc1c253cdfe1"
+                "size": 205472,
+                "sha256": "effe3e373b2f7fd10f946b4f6541cd61caf0e74defb89707bf8dcc70cf92d8e9"
               },
               "umf.dll": {
-                "size": 156560,
-                "sha256": "1e1173dc68792507897bd34d22211bd4b9e06c9a1bebd38ab7879662db71ce53"
+                "size": 209720,
+                "sha256": "12f87c69a3cc2e6810c6aefcaf1ce03178d732523910ccbc6347dc62224a0973"
               },
               "ur_adapter_level_zero.dll": {
-                "size": 1662312,
-                "sha256": "65a8c022ccabe908455b283c2f7df7646b8111ce7d0b0e88b53810d3f688f42e"
+                "size": 1696896,
+                "sha256": "3c855957e55baa997c078e82909c268b8919f6b260fb4837e756ef77318eed67"
               },
               "ur_adapter_level_zero_v2.dll": {
-                "size": 1458024,
-                "sha256": "a652c9f814e6dd98470f17344a33ba0168b8b36e71d358e430e432ea5284b3db"
+                "size": 1727616,
+                "sha256": "83ecf2ab8c9b2025c7e37e405936ba851a6bac5de4f2834da46e4a5bc3caca5a"
               },
-              "ur_adapter_opencl.dll": {
-                "size": 409960,
-                "sha256": "9c2572c896a5799425f7ecd286d191bd4c7c338e3947e3410050d9abe0f72da7"
-              },
-              "ur_loader.dll": {
-                "size": 1419112,
-                "sha256": "b5d895938f78ebd9aa1250fdb595678c0193a3b9f7bdd0b157c61099d31008ce"
+              "ur_loader_shared.dll": {
+                "size": 1865344,
+                "sha256": "00d7ade6cfc75875927da763308119f2c898fa4098db8a20cf4328fe40bb7d81"
               },
               "ur_win_proxy_loader.dll": {
-                "size": 77160,
-                "sha256": "2248c6ec0f3a68185098d7d8c4c197eaa1d0d433bbc1812c3c926ab884494abf"
+                "size": 76928,
+                "sha256": "13f179776c13fe943fd0952c6f9db93fb3e7d76bcaad3fb164401fdba09853fe"
               }
             }
           }
@@ -551,7 +589,7 @@
         "backend": "ROCm",
         "dll": "ggml-hip.dll",
         "vendor": "amd",
-        "version": "b10900 · ROCm 10.0",
+        "version": "b13046 · ROCm 10.0",
         "license": "MIT (llama.cpp/ggml); HIP-Laufzeit: AMD (MIT bzw. AMD-Lizenz)",
         "terms": "",
         "terms_url": "",
@@ -559,13 +597,13 @@
         "note": "Für AMD Radeon. Braucht zusätzlich das AMD HIP SDK (hipBLAS) – ohne lädt der Kern nicht. Vulkan läuft auf AMD ohne Zusatz und ist meist ähnlich schnell.",
         "archives": [
           {
-            "file": "llama-b10900-bin-win-rocm-10.0-x64.zip",
-            "size": 244151207,
-            "sha256": "b3e4e306f8f2227ddc1fb4b7a93c12e32049e281b1e7e6d71db6d0985cd77932",
+            "file": "llama-b13046-bin-win-rocm-10.0-x64.zip",
+            "size": 315211489,
+            "sha256": "059ff2cad4a5179712730155f6167c106eee4a65a02aab2f4359e71ec4f3c32a",
             "extract": {
               "ggml-hip.dll": {
-                "size": 938876928,
-                "sha256": "3cf2104c177b835a2c757d37b235d602d63232c65b688e9016abd45bf35a2ef5"
+                "size": 1289826816,
+                "sha256": "9711daa543ba452c05446556713c7db0feabb33730b2ef29132c11132eab3363"
               },
               "amdhip64_7.dll": {
                 "size": 16555520,

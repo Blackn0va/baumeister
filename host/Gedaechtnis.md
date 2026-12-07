@@ -2,7 +2,7 @@
 
 <!-- Gefilterte Fassung für das öffentliche Repo: Netz-, Zugangs- und Betriebsdetails des Heimservers fehlen absichtlich, das Kapitel „Deploy“ ganz. Die volle Fassung liegt nur lokal. -->
 
-Stand: 2026-11-16
+Stand: 2026-12-07
 
 ## Festgelegte Entscheidungen (nicht ohne Rückfrage ändern)
 - Rechenkerne (2026-12-06, AK-50): Katalog = cuda, openvino, sycl, rocm (Werte aus kraken, hier nachgemessen);
@@ -14,14 +14,19 @@ Stand: 2026-11-16
   außer POST /v1/chat/completions, GET /v1/models, GET /health selbst mit 403 (der eigene Server sieht es nie). Wer
   das lockert, lässt ein fremdes Relay über die Mikrofon-Pfade mithören. <!-- umlaut-ok -->
 - Sprechen mit dem Begleiter (Nutzer 2026-11-04): Taste HALTEN, Vorgabe hintere Maus-Seitentaste; Mikrofon nur offen,
-  solange die Taste gedrückt ist; whisper.cpp im Prozess auf DEMSELBEN ggml wie llama.cpp (v1.9.4 ↔ b10900, CMake
-  prüft den Gleichstand). Wer llama.cpp hebt, hebt whisper.cpp mit.
+  solange die Taste gedrückt ist; whisper.cpp im Prozess auf DEMSELBEN ggml wie llama.cpp (seit 2026-12-07
+  master-Commit 140136ef ↔ b13046; CMake prüft jede Datei in ggml/include byte-genau). Wer llama.cpp hebt, hebt
+  whisper.cpp mit – passenden Commit über den Git-Baum ggml/include der GitHub-API finden.
 - Host-App-Bedienung (Wunsch 2026-11-01): zwei Schalter „Verbinden“ und „KI einschalten“,
   Satz darüber (gui/simple_mode). In den Einstellungen nur „Der Server läuft …“ (Tunnel ja/nein) und „Beim
   Programmstart …“. Keine weiteren Tunnel- oder Start-Häkchen einführen.
 - Eigenständige C++/Qt-App nach kraken-Muster (Präfix `swbh`), ersetzt `llm-host/start-llm.ps1`. Läuft auf einem
   GPU-PC (NVIDIA, 12 GB) ohne Java und ohne PowerShell zur Laufzeit. Das Plugin bleibt unverändert.
-- LLM im eigenen Prozess (llama.cpp b10900, Commit `50182a53`), nicht llama-server.exe. Ein KV-Slot, Präfix-Wiederverwendung.
+- LLM im eigenen Prozess (llama.cpp b13046, Commit `90cbf22e`, Nutzer 2026-12-07 für Qwen 4; vorher b10900), nicht
+  llama-server.exe. Ein KV-Slot, Präfix-Wiederverwendung.
+- Qwen 4 (Nutzer 2026-12-07, GPU-PC 32 GB RAM): Qwen4 35B-A3B als IQ2_M und Q3_K_M, kein Q4_K_M (37,3 GB, braucht 64 GB).
+  MoE: alle Schichten auf die GPU, Experten der vorderen Schichten in den RAM (`moe_cpu_layers_for_budget`, Katalog
+  `expert_bytes`/`host_bytes` aus dem GGUF-Kopf, `probes/gguf_anteile.py`). Vorgabe bleibt das 14B.
 - CUDA nie im Setup; nur als Komponente nach Zustimmung zur NVIDIA-EULA. Ohne Zustimmung Vulkan.
 - 14B als Q3_K_M (Nutzerwahl 2026-11-04 nach Messung: Q4_K_M neben Minecraft 41/48 Schichten GPU, GPU 45–49 ms +
   CPU 61–106 ms je Token, ~9 Token/s; Threads 4 → Kerne nur 8 % am Laptop). Gerechnet: 8,7 GB bei 9,1 GB Budget →
@@ -51,6 +56,14 @@ Stand: 2026-11-16
 
 
 ## Gemessen (nicht geraten)
+- Qwen4 35B-A3B (2026-12-07, Laptop Core Ultra 7 155U, 15,5 GB RAM, Arc-iGPU, Vulkan, b13046): IQ2_M lädt und
+  antwortet über die Engine („MoE (GPU)“-Probe, Budget = fester Teil + halbe Experten): Experten von 21/40 Schichten im
+  RAM, 1965 ms je Token, Prompt 842 Token in 100 s – Laptop, nicht der GPU-PC. llama.cpp zählt 40 Schichten (MTP nicht).
+  Kopfmessung (probes/gguf_anteile.py): IQ2_M Experten 10,63 GiB, PLE-Tabelle 10,73 GiB, Rest 1,87 GiB; Q3_K_M Experten
+  14,16 GiB, Rest 2,24 GiB. Gerechnet für den GPU-PC (10,7 GB frei, 1,5 GiB Puffer): Kontext 32768, 3,6 GB fest,
+  Experten von 22/41 Schichten im RAM.
+- b10900 lädt die echten Qwen4-Dateien nicht: 5 Tensornamen fehlen (hc_*_down_inject, attn_qkv_gate,
+  nextn.hc_head_*, ple_conv1d); Dateien verlangen ≥ b12969 (bartowski-Karte).
 - Schichten (2026-11-04): Neben Minecraft (10,7 GB frei beim Start) lief das 14B trotz passender Schätzung mit
   168–179 ms je Token, nach einem Weltwechsel 1389 ms – Minecraft belegt beim Spielen mehr. Seitdem Puffer
   kGpuReserveBytes = 1,5 GiB und teilweise CPU (gerechnet: 41/48 Schichten bei 10,7 GB frei). Schichtzahl über
@@ -136,6 +149,18 @@ Stand: 2026-11-16
   (test_chat_api.cpp:168); Bild je paintEvent (test_plan_preview.cpp:158/160).
 
 ## Fallen
+- llama.cpp b13046 LLAMA_LOAD_MODE_AUTO: ohne mmap_support (Arc-iGPU) liest es die ganze Datei in privaten Speicher
+  (Qwen4 IQ2_M: 25,2 GB privat auf 15,5 GB RAM, Auslagerung), mit mmap pinnt es gemappte Gewichte (CUDA). Für MoE
+  deshalb load_mode MMAP + no_host (danach 8,2 GB privat, Lauf fertig).
+- doctest::skip(...) läuft bei der statischen Initialisierung – dort ist der Modellkatalog (statischer Vektor) noch
+  leer; Katalog-Abfragen gehören in den Testkörper (MoE-Probe wurde sonst still übersprungen).
+- Release-Zips von llama.cpp ab b13046 enthalten libomp.dll, die nur ihr EIGENES ggml-base.dll importiert – die Kerne
+  selbst nicht. Wer die Importkette im Zip nachläuft, landet über dieses ggml-base falsch bei „libomp nötig“
+  (2026-12-07 so passiert und zurückgenommen). Die App nimmt ihr ggml-base (ohne OpenMP).
+- b13046 markiert llama_batch_init/llama_decode als veraltet (C4996); llama_batch_ext kann noch keine Logits je Platz
+  → /wd4996 nur für llama_engine.cpp (src/llm/CMakeLists.txt).
+- whisper.cpp master ruft whisper_aneforge_* unbedingt auf – src/aneforge/whisper-aneforge.cpp (Stub außer Apple)
+  muss mitgebaut werden.
 - Gegenprobe aus Git Bash: `pwsh -Command "& '$PWD\build.ps1'"` lädt nichts – $PWD ist ein POSIX-Pfad
   (/c/Users/…). Windows-Pfad ausschreiben; sonst testet man unbemerkt die alten EXEs (2026-11-16, vier Läufe „grün“).
 - Slowloris-Test: Schickt der Client beim Schließen noch ein Byte, kommt RST statt FIN und Windows verwirft das 408
@@ -184,6 +209,11 @@ Stand: 2026-11-16
   aus ctest. Direkt gestartet hängt `swbh_test_gui_widgets.exe` – über `ctest -R … -V` starten.
 
 ## Offen
+- Qwen4 am GPU-PC (RTX 4070 Ti, 32 GB RAM) messen: Token/s neben Minecraft, Modellzeile „Experten von n/40 Schichten im
+  RAM“, Arbeitsspeicher. Q3_K_M nie geladen (nur Kopf gemessen). kv_kib_per_token 28 und state_mib 64 gerechnet.
+- CUDA-, ROCm-Kern aus b13046 nicht geladen (keine Karte hier); OpenVINO lädt neben dem App-ggml-base. SYCL lädt auf
+  dem Laptop nicht (Fehler 126) – mit b10900 genauso, Ursache offen.
+- Setup mit b13046 nicht gebaut und nicht signiert.
 - Setup 2026-11-16 (Stand 34ade66/de0bab8, SHA-256 20407474…) unsigniert, auf dem GPU-PC nicht installiert – am
   2026-11-16 20:5x dem Nutzer als Datei geschickt (Host seit de0bab8 unverändert). Relay-Status zu der Zeit `app=-`:
   keine App verbunden. Nach dem Update in der App „Mit Windows starten“ setzen ([InstallDelete] entfernt die alte

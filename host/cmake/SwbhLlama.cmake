@@ -7,7 +7,7 @@
 # (src/components, src/accel).
 #
 # Warum der Commit statt des Tags: Ein Tag lässt sich verschieben, ein Commit nicht.
-# Stand b10900 ist derselbe wie in kraken und localAI – dort gebaut und gelaufen.
+# Stand b13046 seit 2026-12-07 (Qwen 4 braucht ≥ b12969); vorher b10900 wie kraken und localAI.
 #
 # Übernommene Fallen aus localAI/src/chat/CMakeLists.txt (dort gemessen):
 #  - llama.cpp als C++17: src/llama-chat.cpp scheitert unter C++20 (u8"" → char8_t).
