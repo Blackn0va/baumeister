@@ -66,7 +66,10 @@ function spielerKarte(p, stunden, max) {
       el('span', { class: 'ls-wer' }, el('strong', { text: p.name }), el('small', { class: 'neben', text: 'zuletzt ' + zeit(p.zuletzt_ms) })),
       el('span', { class: 'ls-tun' },
         el('button', { class: 'klein gefahr', text: 'Zurücksetzen', onclick: zurück('rollback') }),
-        el('button', { class: 'klein leise', text: 'Wiederherstellen', onclick: zurück('restore') }))),
+        el('button', { class: 'klein leise', text: 'Wiederherstellen', onclick: zurück('restore') }),
+        // Kicken/Bannen über die vorhandene Spieler-Aktion (app.js spieler(): Bann fragt nach).
+        el('button', { class: 'klein leise', text: 'Kicken', title: 'Vom Server werfen (kann gleich wieder rein)', onclick: (e) => spieler(e.target, 'kick', p.name) }),
+        el('button', { class: 'klein leise', text: 'Bannen', title: 'Dauerhaft aussperren (aufheben unter Server & Spieler: pardon)', onclick: (e) => spieler(e.target, 'ban', p.name) }))),
     balken,
     el('div', { class: 'sz-werte' }, ...zeilen),
     orte.length ? el('div', { class: 'sz-orte' }, el('small', { class: 'neben', text: 'Meiste Änderungen:' }), ...orte) : null);
