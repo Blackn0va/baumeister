@@ -5,6 +5,8 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- Übersicht: Kachel **Server-Takt** unter „Heute auf dev01“ (TPS, Rechenzeit je Tick, Fortschritt einer laufenden
+  Vorgenerierung); ein Klick öffnet die Leistungsseite.
 - **Grief-Alarm:** Die Automatik wertet CoreProtect alle 15 Minuten aus, solange jemand online ist. Wer kein Op ist
   und in der letzten Stunde mindestens 500 Blöcke abgebaut hat, löst einen Alarm aus (Hinweis auf jeder Seite, Webhook,
   „erledigt“, sobald er darunter fällt). Grenze und Takt sind auf der Automatik-Seite einstellbar.

@@ -511,3 +511,5 @@ svg.tage { width: 100%; height: 4.5rem; margin-top: 0.4rem; }
 button.gefahr { border-color: #7d2f2f; color: #fecaca; background: #2a1719; }
 button.gefahr:hover { background: #3a1d20; }
 @media (max-width: 520px) { .sz-kopf .ls-tun { grid-column: 1 / -1; justify-content: flex-start; } }
+.heute-kachel.klickbar { cursor: pointer; transition: border-color 0.15s; }
+.heute-kachel.klickbar:hover { border-color: var(--akzent); }

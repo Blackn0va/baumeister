@@ -771,6 +771,16 @@ final class WebServer {
         Automatik a = automatik;
         m.put("alarme", a == null ? List.of() : a.settings().get("alarme_aktiv"));
         m.put("aussen", dash.aussen().status(false));
+        // Takt und Vorgenerierung (2026-12-09) aus der Leistungsdatei des Plugins – nur die Kopfwerte, der Verlauf
+        // bleibt auf der Leistungsseite.
+        Map<String, Object> lg = dash.leistung().status();
+        if (lg.get("aktuell") instanceof Map<?, ?> akt) {
+            Map<String, Object> k = new LinkedHashMap<>();
+            k.put("veraltet", lg.get("veraltet"));
+            k.put("tick", akt.get("tick"));
+            k.put("vorgenerierung", akt.get("vorgenerierung"));
+            m.put("leistung", k);
+        }
         return m;
     }
 

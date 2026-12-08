@@ -1790,7 +1790,15 @@ async function ladeHeute() {
   $('heute-alarme').textContent = al.length;
   $('heute-alarme').className = al.length ? 'schlecht' : 'gut';
   $('heute-alarme-text').textContent = al.length ? al.slice(0, 3).join(', ') : 'alles ruhig';
+  const lg = d.leistung || {};
+  const t = lg.tick || {};
+  const vg = lg.vorgenerierung;
+  $('heute-takt').textContent = lg.veraltet || !t.ticks ? '–' : zahl(t.tps, 1) + ' TPS';
+  $('heute-takt').className = lg.veraltet || !t.ticks ? '' : t.tps >= 19.5 && t.mspt < 30 ? 'gut' : t.tps >= 18 ? 'warn-text' : 'schlecht';
+  $('heute-takt-text').textContent = (t.mspt >= 0 ? 'Ø ' + zahl(t.mspt, 1) + ' ms je Tick' : (lg.veraltet ? 'Plugin schreibt nicht' : ''))
+    + (vg && vg['läuft'] ? ' · Vorgenerierung ' + zahl(vg.fertig / vg.gesamt * 100, 0) + ' %' : '');
 }
+$('heute-takt-k').addEventListener('click', () => wechsle('leistung'));
 
 // ---------------------------------------------------------------- Welt steuern (Server & Spieler)
 
