@@ -173,7 +173,7 @@ class SicherheitTest {
     @Test
     void sensitiveRouteListCoversDeployAndConfig() {
         for (String r : List.of("plugins/einspielen", "eigenschaften", "speicher/aufräumen", "konto/mcp-neu",
-                "fido/registrieren-start", "passwort", "ki/schlüssel")) {
+                "fido/registrieren-start", "passwort", "ki/schlüssel", "schutz/zurücksetzen")) {
             assertTrue(WebServer.needsConfirmation(r, Map.of()), r);
         }
         assertTrue(WebServer.needsConfirmation("pakete", Map.of("aktion", "einspielen")));

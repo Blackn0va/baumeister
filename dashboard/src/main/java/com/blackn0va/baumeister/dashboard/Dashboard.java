@@ -65,6 +65,7 @@ final class Dashboard {
     private final BaumeisterLink baumeister;
     private final Welt welt;
     private final Leistung leistung;
+    private final Schutz schutz;
     private final Aussen aussen;
 
     private final Cache<List<Map<String, String>>> services;
@@ -90,6 +91,7 @@ final class Dashboard {
         this.baumeister = new BaumeisterLink(cfg.minecraftDir(), clock, this::rconCommand);
         this.welt = new Welt(this::rconCommand);
         this.leistung = new Leistung(cfg.minecraftDir(), clock, this::rconCommand);
+        this.schutz = new Schutz(cfg.minecraftDir(), clock, this::rconCommand);
         this.aussen = new Aussen(clock, java.nio.file.Path.of("/proc/net/route"), cfg.minecraftPort(), () -> {
             try {
                 return plugin.mods().get("download") instanceof Map<?, ?> d && d.get("adresse") instanceof String a
@@ -149,6 +151,10 @@ final class Dashboard {
 
     Leistung leistung() {
         return leistung;
+    }
+
+    Schutz schutz() {
+        return schutz;
     }
 
     Aussen aussen() {

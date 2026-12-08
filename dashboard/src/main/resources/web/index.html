@@ -10,6 +10,7 @@
 <script src="/app.js" defer></script>
 <script src="/leitstand.js" defer></script>
 <script src="/leistung.js" defer></script>
+<script src="/schutz.js" defer></script>
 </head>
 <body>
 
@@ -477,6 +478,21 @@
     </section>
 
     <!-- ======================================================== Fehlerbild -->
+    <!-- ======================================================== Schutz (2026-12-09) -->
+    <section data-seite="schutz" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Grief-Wache <small class="neben" id="sz-stand"></small></h2>
+        <p class="neben lg-hilfe">Wer hat in letzter Zeit wie viel abgebaut, gesetzt oder aus Kisten genommen – aus CoreProtect, nur lesend ausgewertet. Bereits Zurückgesetztes zählt nicht mehr. „Zurücksetzen“ macht alle Block- und Kistenänderungen dieses Spielers im Zeitraum weltweit rückgängig, „Wiederherstellen“ hebt das wieder auf.</p>
+        <form id="sz-form" class="zeile">
+          <label for="sz-stunden">Zeitraum</label>
+          <select id="sz-stunden"><option value="1">1 Stunde</option><option value="6">6 Stunden</option><option value="24" selected>24 Stunden</option><option value="72">3 Tage</option><option value="168">7 Tage</option><option value="720">30 Tage</option></select>
+          <button type="submit" class="primär">Auswerten</button>
+          <input id="sz-filter" class="filter" placeholder="Spieler filtern …">
+        </form>
+      </article>
+      <div id="sz-liste" class="sz-liste breit"></div>
+    </section>
+
     <!-- ======================================================== Leistung (2026-12-09) -->
     <section data-seite="leistung" class="raster" hidden>
       <article class="karte breit lg-kopf">

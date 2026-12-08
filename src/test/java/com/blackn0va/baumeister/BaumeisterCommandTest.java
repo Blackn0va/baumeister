@@ -55,7 +55,7 @@ class BaumeisterCommandTest {
     @Test
     void adminsSeeEveryMainName() {
         List<String> all = admin("");
-        assertEquals(54, all.size(), all.toString());  // 54 seit vorgenerieren (2026-12-09)
+        assertEquals(55, all.size(), all.toString());  // 55 seit protokoll (2026-12-09)
         assertTrue(all.containsAll(List.of("portal", "einrichten")));
         assertTrue(all.containsAll(List.of("befehle", "befehlsblock", "selbsttest")));
         assertTrue(all.containsAll(List.of("bauteil", "spawn", "stadt", "stadtwelt", "tempo", "helfer", "logik", "logikbei",

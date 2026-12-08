@@ -5,6 +5,12 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Grief-Wache:** neue Dashboard-Seite „Schutz“ und `/bm protokoll [stunden]`: je Spieler, wie viel er abgebaut,
+  gesetzt, benutzt und aus Kisten genommen hat, wann zuletzt, und wo am meisten (Sprung in den Leitstand). Das Plugin
+  wertet die SQLite-Datenbank von CoreProtect nur lesend aus (7 Tage auf dev01: 1,4 s). „Zurücksetzen“ und
+  „Wiederherstellen“ rufen `co rollback/restore u:<name> t:<h>h r:#global` auf – nur nach frischer Bestätigung.
+  Bereits Zurückgesetztes zählt nicht mehr, so sieht man das Ergebnis. MCP: `schutz_protokoll`, `schutz_auswerten`,
+  `schutz_zuruecksetzen`.
 - **Welt vorab erzeugen:** `/bm vorgenerieren <welt> <radius> [x z] [mitspielern]` (und im Dashboard auf der
   Leistungsseite) erzeugt Chunks im Hintergrund in einer Spirale um die Mitte, damit Spieler später ohne Nachlader
   laufen. Läuft nur, solange niemand online ist, pausiert bei Last (letzter Tick über 60 ms) oder knappem Heap,

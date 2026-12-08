@@ -339,7 +339,14 @@ final class McpEndpoint {
                 + "max), Lücken, Heap, GC, je Welt Chunks/Objekte/Spieler, die Chunks mit den meisten Objekten und die "
                 + "häufigsten Objektarten; dazu der Verlauf der letzten Stunde.", schema(), 0, 'L',
                 (a, c) -> dash.leistung().status()));
+        t.add(new Tool("schutz_protokoll", "Grief-Wache", "Letzte Auswertung von CoreProtect: je Spieler abgebaut, "
+                + "gesetzt, benutzt, aus Kisten genommen/hineingelegt, zuletzt aktiv und die Orte mit den meisten "
+                + "Änderungen. Neu auswerten mit schutz_auswerten.", schema(), 0, 'L', (a, c) -> dash.schutz().status()));
         // ------------------------------------------------ verwalten
+        t.add(new Tool("schutz_auswerten", "Grief-Wache auswerten", "CoreProtect für die letzten N Stunden auswerten "
+                + "(1–720); das Ergebnis steht nach etwa einer Sekunde in schutz_protokoll.", schema("stunden",
+                "integer", "Zeitraum in Stunden"), 1, 'S', (a, c) -> dash.schutz().evaluate(num(a, "stunden"),
+                c.by())));
         t.add(new Tool("vera_steuern", "Vera steuern", "Vera eines Spielers: komm (zum Spieler), warte, folge, sag "
                 + "(Text im Chat), geh (an einen Ort und dort warten). Der Spieler muss online sein.",
                 schema("spieler", "string", "Spielername (Besitzer)", "aktion", "string", "komm, warte, folge, sag, geh",
@@ -355,6 +362,11 @@ final class McpEndpoint {
                 "spieler?", "string", "Vera dieses Spielers baut (sonst der Baumeister)"), 1, 'S',
                 (a, c) -> dash.baumeister().build(a.s("spieler"), a.s("welt"), num(a, "x"), a.s("y"), num(a, "z"),
                         a.s("richtung"), a.s("auftrag"), c.by())));
+        t.add(new Tool("schutz_zuruecksetzen", "Änderungen eines Spielers zurücksetzen", "CoreProtect: alle Block- "
+                + "und Kistenänderungen eines Spielers der letzten N Stunden weltweit zurücksetzen (rollback) oder "
+                + "ein Zurücksetzen rückgängig machen (restore).", schema("aktion", "string", "rollback oder restore",
+                "spieler", "string", "Spielername", "stunden", "integer", "Zeitraum 1–720"), 2, 'D',
+                (a, c) -> dash.schutz().revert(a.s("aktion"), a.s("spieler"), num(a, "stunden"), c.by())));
         t.add(new Tool("welt_vorgenerieren", "Welt vorab erzeugen", "Chunks einer Welt im Hintergrund erzeugen, damit "
                 + "Spieler später ohne Nachlader laufen (Spirale um die Mitte, nur ohne Spieler online, außer "
                 + "mitspielern). aktion start (welt, radius in Blöcken 16–10000, x/z optional = Weltspawn), stopp, "

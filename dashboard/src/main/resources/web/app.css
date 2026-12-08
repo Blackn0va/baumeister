@@ -496,3 +496,18 @@ svg.tage { width: 100%; height: 4.5rem; margin-top: 0.4rem; }
 .lg-vg-form { gap: 0.6rem 0.9rem; align-items: center; }
 .lg-vg-form label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.88rem; color: var(--leise); }
 @media (prefers-reduced-motion: reduce) { .lg-vg-balken.läuft > div { animation: none; } }
+
+/* ---------------------------------------------------------------- Schutz (2026-12-09) */
+.sz-liste { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr)); }
+.sz-karte { display: flex; flex-direction: column; gap: 0.55rem; }
+.sz-kopf { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.6rem; align-items: center; }
+.sz-balken { display: flex; height: 0.55rem; border-radius: 0.3rem; overflow: hidden; background: var(--panel2); }
+.sz-balken i { display: block; height: 100%; }
+.sz-balken i.ab { background: var(--fehler); }
+.sz-balken i.ge { background: var(--ok); }
+.sz-werte { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; font-size: 0.86rem; color: var(--leise); }
+.sz-wert b { color: var(--text); font-variant-numeric: tabular-nums; }
+.sz-orte { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+button.gefahr { border-color: #7d2f2f; color: #fecaca; background: #2a1719; }
+button.gefahr:hover { background: #3a1d20; }
+@media (max-width: 520px) { .sz-kopf .ls-tun { grid-column: 1 / -1; justify-content: flex-start; } }

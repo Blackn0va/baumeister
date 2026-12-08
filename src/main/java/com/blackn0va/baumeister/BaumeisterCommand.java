@@ -135,6 +135,8 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             new Sub("leistung", true, List.of("perf", "tps")),
             // Welt vorab erzeugen (2026-12-09): nur Admins und Konsole (Dashboard über RCON).
             new Sub("vorgenerieren", true, List.of("pregen")),
+            // Grief-Wache (2026-12-09): CoreProtect-Zusammenfassung je Spieler – nur Admins und Konsole.
+            new Sub("protokoll", true, List.of("griefwache")),
             // Lag-Wächter (2026-11-14): Leerlauf-Aktivität eines Bereichs messen – nur Admins und Konsole.
             new Sub("lagprobe", true, List.of()),
             // Bauwerke des Spiels als Vorlagen erzeugen (2026-11-15) – nur Admins und Konsole.
@@ -380,6 +382,11 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             case "vorgenerieren", "pregen" -> {
                 if (requireAdmin(sender) && plugin.pregen() != null) {
                     plugin.pregen().command(sender, label, args);
+                }
+            }
+            case "protokoll", "griefwache" -> {
+                if (requireAdmin(sender) && plugin.blockLog() != null) {
+                    plugin.blockLog().command(sender, label, args);
                 }
             }
             case "orte" -> listPlaces(sender, args);
@@ -637,6 +644,7 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
                     + "fernsteuern (Server-Dashboard)");
             out.add(bm + " vorgenerieren <welt> <radius> [x z] [mitspielern] · status · stopp · weiter – Welt vorab "
                     + "erzeugen, Standard nur ohne Spieler");
+            out.add(bm + " protokoll [stunden] – wer wie viel abgebaut, gesetzt und aus Kisten genommen hat (CoreProtect)");
             out.add(bm + " portal <warp|welt|spawn> [Anzeige] – leeren Obsidianrahmen entzünden und "
                     + "verbinden (in ihm stehen oder hindurchschauen) · portal entfernen · portal liste");
             out.add(bm + " einrichten – frischen Server Schritt für Schritt: Lobby, Weltspawn, Portale, "

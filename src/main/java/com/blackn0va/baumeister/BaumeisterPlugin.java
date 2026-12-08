@@ -46,6 +46,7 @@ public final class BaumeisterPlugin extends JavaPlugin {
     private ResultReporter resultReporter;
     private TickMonitor ticks;
     private WorldPregen pregen;
+    private BlockLogReport blockLog;
     /** Begleiter (/bm begleiter, „Hey Vera“), null bis load() durch ist. */
     private CompanionService companion;
     /** Stadtleben (Vertrag v008): Bewohner-Bots, nur mit stadtleben.an und erreichbarer KI. */
@@ -171,6 +172,8 @@ public final class BaumeisterPlugin extends JavaPlugin {
         // Welt vorab erzeugen (2026-12-09): läuft nur bei Bedarf, setzt einen gespeicherten Lauf fort.
         pregen = new WorldPregen(this, () -> ticks);
         pregen.start();
+        // Grief-Wache (2026-12-09): CoreProtect-Auswertung nur auf Anfrage (/bm protokoll, Dashboard „Schutz“).
+        blockLog = new BlockLogReport(this);
         new DashboardPerformance(this).start();
         loadCityWorld(false);
         terrain = new TerrainService(this);
@@ -610,6 +613,10 @@ public final class BaumeisterPlugin extends JavaPlugin {
     /** Für /bm neuladen (ConfigReload): BuildService mit den Einstellungen aus getConfig() neu anlegen. */
     void rebuildBuildService() throws IOException {
         load();
+    }
+
+    BlockLogReport blockLog() {
+        return blockLog;
     }
 
     WorldPregen pregen() {
