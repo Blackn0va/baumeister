@@ -80,7 +80,14 @@ public final class Main {
         web.leitstand(leitstand);
         Automatik automatik = new Automatik(state.resolve("automatik.json"), Clock.systemDefaultZone(),
                 leitstand.ereignisse, new Automatik.Quellen(() -> stats.snapshot(), dash::minecraftNow,
-                        dash::servicesNow, () -> shop.erreichbarkeit().status(), () -> claudeAlarmData(dash)),
+                        dash::servicesNow, () -> shop.erreichbarkeit().status(), () -> claudeAlarmData(dash),
+                        () -> {
+                            try {
+                                return dash.schutz().status();
+                            } catch (java.io.IOException e) {
+                                return java.util.Map.of();  // unlesbar: kein Grief-Alarm aus dieser Datei
+                            }
+                        }, dash::opsNames),
                 new Automatik.Aktionen() {
                     @Override
                     public void neustartPlanen(int vorlaufS) throws Dashboard.UserError {

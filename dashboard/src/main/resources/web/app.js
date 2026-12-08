@@ -1572,6 +1572,9 @@ async function ladeAutomatik() {
   $('auto-tps').value = d.tps_unter;
   $('auto-platte').value = d['platte_über'];
   $('auto-ram').value = d['ram_über'];
+  $('auto-grief-an').checked = d.grief_an;
+  $('auto-grief-grenze').value = d.grief_grenze;
+  $('auto-grief-takt').value = d.grief_takt_min;
   $('auto-webhook-art').value = d.webhook_art;
   $('auto-webhook-url').value = d.webhook_url;
   $('auto-aktiv').textContent = d.alarme_aktiv.length ? 'Aktiv: ' + d.alarme_aktiv.join(', ') : 'Kein Alarm aktiv.';
@@ -1649,7 +1652,8 @@ $('auto-neustart').addEventListener('submit', (ev) => speichereAutomatik(ev, () 
 $('auto-bericht').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ bericht_an: $('auto-bericht-an').checked ? 'ja' : 'nein',
   bericht_zeit: $('auto-bericht-zeit').value })));
 $('auto-alarme').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ alarme_an: $('auto-alarme-an').checked ? 'ja' : 'nein',
-  tps_unter: $('auto-tps').value, 'platte_über': $('auto-platte').value, 'ram_über': $('auto-ram').value })));
+  tps_unter: $('auto-tps').value, 'platte_über': $('auto-platte').value, 'ram_über': $('auto-ram').value,
+  grief_an: $('auto-grief-an').checked ? 'ja' : 'nein', grief_grenze: $('auto-grief-grenze').value, grief_takt_min: $('auto-grief-takt').value })));
 $('auto-webhook').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ webhook_art: $('auto-webhook-art').value,
   webhook_url: $('auto-webhook-url').value })));
 $('auto-test').addEventListener('click', (e) => aktion(e.target, async () => (await api('automatik/test', {})).antwort));

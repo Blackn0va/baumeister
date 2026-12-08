@@ -5,6 +5,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Grief-Alarm:** Die Automatik wertet CoreProtect alle 15 Minuten aus, solange jemand online ist. Wer kein Op ist
+  und in der letzten Stunde mindestens 500 Blöcke abgebaut hat, löst einen Alarm aus (Hinweis auf jeder Seite, Webhook,
+  „erledigt“, sobald er darunter fällt). Grenze und Takt sind auf der Automatik-Seite einstellbar.
 - **Grief-Wache:** neue Dashboard-Seite „Schutz“ und `/bm protokoll [stunden]`: je Spieler, wie viel er abgebaut,
   gesetzt, benutzt und aus Kisten genommen hat, wann zuletzt, und wo am meisten (Sprung in den Leitstand). Das Plugin
   wertet die SQLite-Datenbank von CoreProtect nur lesend aus (7 Tage auf dev01: 1,4 s). „Zurücksetzen“ und

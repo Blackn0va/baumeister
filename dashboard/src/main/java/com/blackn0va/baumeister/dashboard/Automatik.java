@@ -37,6 +37,10 @@ import java.util.regex.Pattern;
  * - Zeitplan (2026-12-07): eigene Ansagen und Konsolenbefehle, täglich zu einer Uhrzeit oder alle N Minuten.
  *   Ansagen ab Werk nur, wenn jemand online ist. stop/restart/reload sind gesperrt – dafür gibt es den Planer mit
  *   Vorlauf und Ansage; ein „stop“ im Zeitplan würde Spieler ohne Warnung rauswerfen.
+ * - Grief-Alarm (2026-12-09): Solange jemand online ist, alle grief_takt_min Minuten „bm protokoll 1“ (CoreProtect,
+ *   letzte Stunde, siehe Schutz/BlockLogReport). Wer kein Op ist und in dieser Stunde mindestens grief_grenze Blöcke
+ *   abgebaut hat, löst „grief:&lt;name&gt;“ aus – Hinweis auf jeder Seite, Webhook, Erholung, sobald er darunter fällt.
+ *   Ops zählen nicht: Der Admin baut selbst am meisten ab (dev01: ~900 Blöcke je Stunde im Mittel der letzten Woche).
  * - Benachrichtigung an einen Webhook (Discord, ntfy oder JSON), ab Werk leer. Nur https, keine Zugangsdaten in der
  *   Adresse, höchstens eine Meldung je Alarm und 60 s; Versand im Hintergrund, Fehler landen im Log.
  *
@@ -52,7 +56,15 @@ final class Automatik {
     /** Werte, die der Takt braucht – als Lieferanten, damit der Test sie setzen kann. */
     record Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
             Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit,
-            Supplier<Map<String, Object>> claude) {
+            Supplier<Map<String, Object>> claude, Supplier<Map<String, Object>> schutz,
+            Supplier<java.util.Set<String>> ops) {
+
+        /** Ohne Grief-Quellen (Tests, Aufbau vor 2026-12-09): schutz = null schaltet den Grief-Alarm ganz ab. */
+        Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
+                Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit,
+                Supplier<Map<String, Object>> claude) {
+            this(rechner, minecraft, dienste, erreichbarkeit, claude, null, java.util.Set::of);
+        }
 
         /** Ohne Claude-Quelle (Tests, Aufbau vor 2026-12-08). */
         Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
@@ -100,6 +112,8 @@ final class Automatik {
     private final Map<String, Boolean> aktiv = new HashMap<>();
     private final Map<String, Long> zuletztGesendet = new HashMap<>();
     private int tpsNiedrig;
+    private long griefAngestoßen;
+    private long griefGelesen;
     private final List<String> gesendet = new ArrayList<>();
 
     Automatik(Path file, Clock clock, Ereignisse ereignisse, Quellen quellen, Aktionen aktionen) throws IOException {
@@ -136,6 +150,9 @@ final class Automatik {
         m.put("tps_unter", 15L);
         m.put("platte_über", 90L);
         m.put("ram_über", 95L);
+        m.put("grief_an", true);
+        m.put("grief_grenze", 500L);
+        m.put("grief_takt_min", 15L);
         m.put("webhook_url", "");
         m.put("webhook_art", "discord");
         m.put("letzter_neustart", "");
@@ -152,7 +169,7 @@ final class Automatik {
 
     synchronized void update(Map<String, String> f) throws Dashboard.UserError, IOException {
         Map<String, Object> n = new LinkedHashMap<>(cfg);
-        for (String k : List.of("neustart_an", "bericht_an", "alarme_an")) {
+        for (String k : List.of("neustart_an", "bericht_an", "alarme_an", "grief_an")) {
             if (f.containsKey(k)) {
                 n.put(k, "ja".equals(f.get(k)) || "true".equals(f.get(k)));
             }
@@ -169,6 +186,8 @@ final class Automatik {
         num(f, n, "tps_unter", 1, 20);
         num(f, n, "platte_über", 50, 99);
         num(f, n, "ram_über", 50, 99);
+        num(f, n, "grief_grenze", 50, 100_000);
+        num(f, n, "grief_takt_min", 5, 240);
         if (f.containsKey("webhook_art")) {
             if (!List.of("discord", "ntfy", "json").contains(f.get("webhook_art"))) {
                 throw new Dashboard.UserError(400, "Webhook-Art: discord, ntfy oder json.");
@@ -503,12 +522,69 @@ final class Automatik {
             setze("claude:baumeister", !err.isBlank(), "Claude im Baumeister meldet: " + err,
                     "Claude im Baumeister läuft wieder.");
         }
+        grief(online);
         for (Map<String, Object> z : quellen.erreichbarkeit().get()) {
             if (z.get("letztes") instanceof Map<?, ?> l) {
                 setze("ziel:" + z.get("name"), Boolean.FALSE.equals(l.get("ok")), "„" + z.get("name")
                         + "“ nicht erreichbar.", "„" + z.get("name") + "“ wieder erreichbar.");
             }
         }
+    }
+
+    /** Grief-Alarm: Auswertung anstoßen und das Ergebnis lesen, sobald es da ist (siehe Klassenkopf). */
+    private void grief(int online) {
+        if (!Boolean.TRUE.equals(cfg.get("grief_an")) || quellen.schutz() == null) {
+            return;  // ohne Quelle schickte er sonst Befehle, deren Ergebnis niemand liest
+        }
+        long now = clock.millis();
+        long takt = ((Number) cfg.get("grief_takt_min")).longValue() * 60_000;
+        if (online > 0 && now - griefAngestoßen >= takt) {
+            griefAngestoßen = now;
+            try {
+                aktionen.befehl("bm protokoll 1");
+            } catch (Dashboard.UserError e) {
+                LOG.warning("dashboard | grief_auswertung | grund=" + e.getMessage());
+            }
+        }
+        Map<String, Object> r = quellen.schutz().get();
+        if (!(r.get("zeit_ms") instanceof Number z) || z.longValue() <= griefGelesen
+                || !(r.get("stunden") instanceof Number h) || h.longValue() != 1 || r.get("fehler") != null) {
+            return;  // nur frische Einstunden-Auswertungen; eine 7-Tage-Auswertung von Hand löst nichts aus
+        }
+        griefGelesen = z.longValue();
+        Map<String, String> verdacht = griefVerdacht(r, quellen.ops().get(),
+                ((Number) cfg.get("grief_grenze")).longValue());
+        verdacht.forEach((name, text) -> setze("grief:" + name, true, text, ""));
+        for (String key : new ArrayList<>(aktiv.keySet())) {
+            String name = key.startsWith("grief:") ? key.substring(6) : null;
+            if (name != null && aktiv.get(key) && !verdacht.containsKey(name)) {
+                setze(key, false, "", "Grief-Verdacht " + name + " erledigt: in der letzten Stunde unter der Grenze.");
+            }
+        }
+    }
+
+    /** Wer (kein Op) in der Auswertung mindestens grenze Blöcke abgebaut hat → Meldung. Rein, testbar. */
+    static Map<String, String> griefVerdacht(Map<String, Object> report, java.util.Set<String> ops, long grenze) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (!(report.get("spieler") instanceof List<?> l)) {
+            return out;
+        }
+        java.util.Set<String> lower = new java.util.HashSet<>();
+        ops.forEach(o -> lower.add(o.toLowerCase(java.util.Locale.ROOT)));
+        for (Object o : l) {
+            if (!(o instanceof Map<?, ?> p) || !(p.get("name") instanceof String name)
+                    || lower.contains(name.toLowerCase(java.util.Locale.ROOT))
+                    || !(p.get("abgebaut") instanceof Number ab) || ab.longValue() < grenze) {
+                continue;
+            }
+            String wo = "";
+            if (p.get("orte") instanceof List<?> orte && !orte.isEmpty() && orte.get(0) instanceof Map<?, ?> ort) {
+                wo = " – meist bei " + ort.get("welt") + " " + ort.get("x") + " / " + ort.get("z");
+            }
+            out.put(name, "Grief-Verdacht: " + name + " hat in der letzten Stunde " + ab.longValue()
+                    + " Blöcke abgebaut" + wo + ". Prüfen: Dashboard → Schutz.");
+        }
+        return out;
     }
 
     private void setze(String key, boolean jetzt, String meldung, String erholt) {

@@ -157,6 +157,27 @@ final class Dashboard {
         return schutz;
     }
 
+    /**
+     * Namen aus ops.json (Grief-Alarm, 2026-12-09: Ops lösen keinen Alarm aus). Fehlt oder ist die Datei kaputt, ist
+     * die Menge leer – dann melden auch Ops; lieber ein Alarm zu viel als einer zu wenig.
+     */
+    java.util.Set<String> opsNames() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try {
+            if (Json.parse(java.nio.file.Files.readString(cfg.minecraftDir().resolve("ops.json"),
+                    java.nio.charset.StandardCharsets.UTF_8), 4) instanceof Json.Arr arr) {
+                for (Json.Value v : arr.items()) {
+                    if (v instanceof Json.Obj o && o.get("name") instanceof Json.Str n) {
+                        out.add(n.value());
+                    }
+                }
+            }
+        } catch (IOException | Json.JsonException e) {
+            return out;
+        }
+        return out;
+    }
+
     Aussen aussen() {
         return aussen;
     }

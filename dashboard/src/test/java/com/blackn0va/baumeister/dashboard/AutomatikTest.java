@@ -112,6 +112,59 @@ class AutomatikTest {
     }
 
     @Test
+    void griefAlarmForNonOpsOnlyWhileSomeoneIsOnline() throws Exception {
+        ZoneClock clock = new ZoneClock("2026-12-09T01:00:00Z", ZoneOffset.UTC);
+        Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
+        Map<String, Object> report = new HashMap<>();
+        List<String> befehle = new ArrayList<>();
+        Automatik a = new Automatik(dir.resolve("a.json"), clock, e, new Automatik.Quellen(() -> host, () -> mc,
+                () -> dienste, List::of, Map::of, () -> report, () -> java.util.Set.of("Blackkn0va")),
+                new Automatik.Aktionen() {
+                    @Override
+                    public void neustartPlanen(int vorlaufS) {
+                    }
+
+                    @Override
+                    public void berichtSchreiben(LocalDate tag) {
+                    }
+
+                    @Override
+                    public String befehl(String command) {
+                        befehle.add(command);
+                        return "";
+                    }
+                });
+        mc.put("online", 0);
+        a.tick();
+        assertEquals(List.of(), befehle, "niemand online: keine Auswertung");
+        mc.put("online", 2);
+        a.tick();
+        a.tick();
+        assertEquals(List.of("bm protokoll 1"), befehle, "einmal je Takt (15 min)");
+        report.putAll(Map.of("zeit_ms", 1000L, "stunden", 1L, "spieler", List.of(
+                Map.of("name", "Blackkn0va", "abgebaut", 5000L, "orte", List.of()),
+                Map.of("name", "Griefer_42", "abgebaut", 600L, "orte", List.of(Map.of("welt", "world", "x", -840L,
+                        "z", -1064L))))));
+        a.tick();
+        List<String> texte = e.since(0, 100).stream().map(x -> String.valueOf(x.get("text"))).toList();
+        assertTrue(texte.stream().anyMatch(t -> t.contains("Grief-Verdacht: Griefer_42 hat in der letzten Stunde 600 "
+                + "Blöcke abgebaut – meist bei world -840 / -1064")), texte.toString());
+        assertFalse(texte.stream().anyMatch(t -> t.contains("Blackkn0va")), "Op löst nichts aus");
+        // Handauswertung über 7 Tage: kein Alarm daraus
+        report.putAll(Map.of("zeit_ms", 2000L, "stunden", 168L, "spieler", List.of()));
+        a.tick();
+        clock.now = clock.now.plus(Duration.ofMinutes(16));
+        a.tick();
+        assertEquals(2, befehle.size());
+        report.putAll(Map.of("zeit_ms", 3000L, "stunden", 1L, "spieler", List.of(
+                Map.of("name", "Griefer_42", "abgebaut", 100L, "orte", List.of()))));
+        a.tick();
+        texte = e.since(0, 100).stream().map(x -> String.valueOf(x.get("text"))).toList();
+        assertTrue(texte.stream().anyMatch(t -> t.contains("Grief-Verdacht Griefer_42 erledigt")), texte.toString());
+        assertThrows(Dashboard.UserError.class, () -> a.update(Map.of("grief_grenze", "10")));
+    }
+
+    @Test
     void claudeBudgetAndPluginErrorsRaiseAlarms() throws Exception {
         ZoneClock clock = new ZoneClock("2026-12-08T12:00:00Z", ZoneOffset.UTC);
         Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
