@@ -335,6 +335,10 @@ final class McpEndpoint {
                 + "Welt und Koordinaten, was sie tut), laufender Bau mit Fortschritt, ob der Baumeister nachdenkt, "
                 + "Claude-Stand (Modus, Aufträge, letzter Fehler).", schema(), 0, 'L',
                 (a, c) -> dash.baumeister().status()));
+        t.add(new Tool("server_leistung", "Leistung", "Aus Sicht des Plugins: TPS, Rechenzeit je Tick (MSPT, Mittel/95 %/"
+                + "max), Lücken, Heap, GC, je Welt Chunks/Objekte/Spieler, die Chunks mit den meisten Objekten und die "
+                + "häufigsten Objektarten; dazu der Verlauf der letzten Stunde.", schema(), 0, 'L',
+                (a, c) -> dash.leistung().status()));
         // ------------------------------------------------ verwalten
         t.add(new Tool("vera_steuern", "Vera steuern", "Vera eines Spielers: komm (zum Spieler), warte, folge, sag "
                 + "(Text im Chat), geh (an einen Ort und dort warten). Der Spieler muss online sein.",

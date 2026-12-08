@@ -111,6 +111,7 @@ public final class Main {
         });
         tick.scheduleAtFixedRate(guarded(() -> stats.sample(clock.millis())), 0, 5, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(dash.planner()::tick), 1, 1, TimeUnit.SECONDS);
+        tick.scheduleAtFixedRate(guarded(dash.leistung()::poll), 3, 5, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(shop.erreichbarkeit()::tick), 10, 5, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(leitstand.ereignisse::poll), 2, 2, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(leitstand::sampleMinute), 30, 60, TimeUnit.SECONDS);

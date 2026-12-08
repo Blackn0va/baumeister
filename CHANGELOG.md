@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Leistung im Dashboard:** neue Seite mit TPS, Rechenzeit je Tick (MSPT, Mittel/95 %/max, Ampel nach 50-ms-Budget),
+  Hängern, Heap und GC, Verlauf der letzten Stunde (MSPT, TPS, Heap, Objekte, mit Zeiger), Chunks und Objekten je Welt
+  und den **Hotspots** – den Chunks mit den meisten Objekten samt häufigster Art. Ein Klick zeigt den Chunk im
+  Leitstand (markiert), „Gegenstände weg“ räumt herumliegende Items in diesem Chunk ab. Das Plugin schreibt dafür alle
+  5 s `dashboard-leistung.json` (Hotspots alle 30 s, Zähldauer wird mitgemessen); MCP-Werkzeug `server_leistung`.
 - **Leitstand neu gebaut:** Karte als Bühne mit Glas-Bedienelementen und einer Seitenleiste mit Reitern (Spieler,
   Vera & Bau, Chronik, Live). Weiches Zoomen und Fliegen, Zoom-Knöpfe, Vollbild (F), Tastatur (Pfeile, +/−, 0, G, H),
   Doppelklick-Zoom, Zwei-Finger-Zoom und Langdruck auf dem Handy, Hinweis beim Überfahren der Marker,

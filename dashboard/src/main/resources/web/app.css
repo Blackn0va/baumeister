@@ -454,3 +454,35 @@ tr.quittiert { opacity: 0.5; }
 .ebenen label { display: inline-flex; gap: 0.25rem; align-items: center; cursor: pointer; }
 svg.tage { width: 100%; height: 4.5rem; margin-top: 0.4rem; }
 .tag-säule { fill: var(--akzent); }
+
+/* ---------------------------------------------------------------- Leistung (2026-12-09)
+   Kacheln mit Ampel (gut/warn/schlecht nach Tickbudget 50 ms), Verlauf als eigenes SVG mit Budgetlinie und Zeiger. */
+.lg-kacheln { display: grid; gap: 0.7rem; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+.lg-kachel { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.7rem 0.85rem; border-radius: 0.6rem;
+             background: var(--panel2); border: 1px solid var(--linie); border-left: 4px solid var(--linie);
+             transition: border-color 0.3s; }
+.lg-kachel small { color: var(--leise); font-size: 0.78rem; }
+.lg-kachel b { font-size: 1.7rem; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.lg-kachel i { font-style: normal; color: var(--leise); font-size: 0.76rem; min-height: 1em; }
+.lg-kachel.gut { border-left-color: var(--ok); }
+.lg-kachel.warn { border-left-color: var(--warn); }
+.lg-kachel.warn b { color: var(--warn); }
+.lg-kachel.schlecht { border-left-color: var(--fehler); }
+.lg-kachel.schlecht b { color: var(--fehler); }
+.lg-wahl { margin-left: auto; gap: 0.25rem; }
+.lg-wahl button.aktiv { border-color: var(--akzent); background: #2a2140; }
+.lg-diagramm { position: relative; }
+#lg-kurve { width: 100%; height: 14rem; display: block; touch-action: pan-y; }
+#lg-kurve .lg-gitter { stroke: var(--linie); stroke-width: 1; vector-effect: non-scaling-stroke; }
+#lg-kurve .lg-achse, #lg-kurve .lg-leer { fill: var(--leise); font-size: 10px; }
+#lg-kurve .lg-fläche { fill: rgba(139, 92, 246, 0.16); }
+#lg-kurve .lg-linie { fill: none; stroke: var(--akzent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+#lg-kurve .lg-zweit { fill: none; stroke: #f472b6; stroke-width: 1; opacity: 0.55; vector-effect: non-scaling-stroke; }
+#lg-kurve .lg-budget { stroke: var(--warn); stroke-dasharray: 6 5; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#lg-kurve .lg-mark { stroke: var(--text); stroke-width: 1; opacity: 0.5; vector-effect: non-scaling-stroke; }
+.lg-hilfe { font-size: 0.8rem; margin: 0 0 0.6rem; }
+.lg-zahl { min-width: 2.6rem; text-align: center; font-weight: 700; padding: 0.25rem 0.4rem; border-radius: 0.45rem;
+           font-variant-numeric: tabular-nums; background: var(--panel2); }
+.lg-zahl.gut { color: var(--ok); }
+.lg-zahl.warn { color: var(--warn); background: #2a2210; }
+.lg-zahl.schlecht { color: #fecaca; background: #2a1719; }

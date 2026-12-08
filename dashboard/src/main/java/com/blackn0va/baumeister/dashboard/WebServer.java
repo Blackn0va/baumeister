@@ -64,6 +64,7 @@ final class WebServer {
             "/", new String[] {"/web/index.html", "text/html; charset=utf-8"},
             "/app.js", new String[] {"/web/app.js", "text/javascript; charset=utf-8"},
             "/leitstand.js", new String[] {"/web/leitstand.js", "text/javascript; charset=utf-8"},
+            "/leistung.js", new String[] {"/web/leistung.js", "text/javascript; charset=utf-8"},
             "/app.css", new String[] {"/web/app.css", "text/css; charset=utf-8"},
             "/favicon.svg", new String[] {"/web/favicon.svg", "image/svg+xml"});
 
@@ -361,6 +362,7 @@ final class WebServer {
                 case "fehlerbild/log" -> json(ex, 200, ok(dash.fehlerbild().patterns((int) longOf(q.get("tage"), 1),
                         java.time.LocalDate.now())));
                 case "baumeister" -> json(ex, 200, ok(dash.baumeister().status()));
+                case "leistung" -> json(ex, 200, ok(dash.leistung().status()));
                 case "welt/regeln" -> json(ex, 200, ok(Map.of("regeln", dash.welt().rules())));
                 case "aussen" -> json(ex, 200, ok(dash.aussen().status("ja".equals(q.get("neu")))));
                 case "heute" -> json(ex, 200, ok(today()));
@@ -542,6 +544,8 @@ final class WebServer {
             case "baumeister/bauen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.baumeister().build(
                     f.get("spieler"), f.get("welt"), f.get("x"), f.get("y"), f.get("z"), f.get("richtung"),
                     f.get("auftrag"), by)));
+            case "leistung/gegenstände" -> json(ex, 200, Map.of("ok", true, "antwort", dash.leistung().clearItems(
+                    f.get("welt"), f.get("cx"), f.get("cz"), by)));
             case "speicher/aufräumen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.speicher().cleanup(
                     f.getOrDefault("art", ""), (int) longOf(f.get("tage"), -1), by)));
             case "plugin/aktion" -> json(ex, 200, Map.of("ok", true, "antwort",

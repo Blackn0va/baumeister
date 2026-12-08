@@ -1,0 +1,120 @@
+package com.blackn0va.baumeister.dashboard;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Leistung aus Sicht des Plugins (2026-12-09): Datei lesen, Verlauf, Gegenstände nur mit festem Befehl entfernen. */
+class LeistungTest {
+
+    @TempDir
+    Path dir;
+
+    private final List<String> sent = new ArrayList<>();
+    private final TestClock clock = new TestClock(Instant.ofEpochMilli(1_000_000));
+
+    private Leistung leistung() {
+        return new Leistung(dir, clock, c -> {
+            sent.add(c);
+            return "Killed 7 entities";
+        });
+    }
+
+    private void write(long stamp, double mspt) throws Exception {
+        Files.createDirectories(dir.resolve("plugins/Baumeister"));
+        Files.writeString(dir.resolve(Leistung.FILE), "{\"zeit_ms\":" + stamp + ",\"tick\":{\"tps\":19.9,\"mspt\":" + mspt
+                + ",\"mspt_max\":80.5,\"abstand_max\":120},\"heap\":{\"belegt_mb\":2048},\"welten\":["
+                + "{\"name\":\"world\",\"schlüssel\":\"minecraft:overworld\",\"chunks\":400,\"objekte\":900,\"spieler\":1},"
+                + "{\"name\":\"stadtwelt\",\"schlüssel\":\"minecraft:stadtwelt\",\"chunks\":100,\"objekte\":50,\"spieler\":0}],"
+                + "\"hotspots\":[{\"welt\":\"world\",\"cx\":3,\"cz\":-2,\"anzahl\":45,\"art\":\"item\"}]}");
+    }
+
+    @Test
+    void readsFileAndKeepsOneSamplePerPluginWrite() throws Exception {
+        Leistung l = leistung();
+        l.poll();
+        assertEquals(false, l.status().get("vorhanden"));
+        write(1_000_000, 12.5);
+        l.poll();
+        l.poll(); // dieselbe Datei: keine zweite Probe
+        write(1_005_000, 14.0);
+        l.poll();
+        Map<String, Object> s = l.status();
+        assertEquals(true, s.get("vorhanden"));
+        assertEquals(false, s.get("veraltet"));
+        @SuppressWarnings("unchecked")
+        List<List<Double>> v = (List<List<Double>>) s.get("verlauf");
+        assertEquals(2, v.size());
+        assertEquals(14.0, v.get(1).get(2));
+        assertEquals(950.0, v.get(1).get(5));
+        assertEquals(500.0, v.get(1).get(6));
+        clock.advance(Duration.ofSeconds(60));
+        assertEquals(true, l.status().get("veraltet"));
+    }
+
+    @Test
+    void historyIsCappedAtOneHour() throws Exception {
+        Leistung l = leistung();
+        for (int i = 0; i < Leistung.HISTORY + 30; i++) {
+            write(1_000_000 + i * 5000L, i);
+            l.poll();
+        }
+        @SuppressWarnings("unchecked")
+        List<List<Double>> v = (List<List<Double>>) l.status().get("verlauf");
+        assertEquals(Leistung.HISTORY, v.size());
+        assertEquals(30.0, v.get(0).get(2));
+    }
+
+    @Test
+    void clearsItemsWithFixedCommandAndDimensionFromThePlugin() throws Exception {
+        write(1_000_000, 10);
+        Leistung l = leistung();
+        l.poll();
+        assertEquals("Killed 7 entities", l.clearItems("world", "3", "-2", "t"));
+        assertEquals(List.of("execute in minecraft:overworld run minecraft:kill @e[type=minecraft:item,x=48,y=-64,z=-32,"
+                + "dx=15,dy=383,dz=15]"), sent);
+    }
+
+    @Test
+    void rejectsInjectionAndUnknownWorlds() throws Exception {
+        write(1_000_000, 10);
+        Leistung l = leistung();
+        l.poll();
+        assertThrows(Dashboard.UserError.class, () -> l.clearItems("world run op x", "0", "0", "t"));
+        assertThrows(Dashboard.UserError.class, () -> l.clearItems("world", "1 run op x", "0", "t"));
+        assertThrows(Dashboard.UserError.class, () -> l.clearItems("world", "0", "99999999", "t"));
+        Dashboard.UserError e = assertThrows(Dashboard.UserError.class, () -> l.clearItems("nether", "0", "0", "t"));
+        assertTrue(e.getMessage().contains("nicht geladen"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.command("minecraft:overworld run op x", 0, 0));
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test
+    void statusIsWritableAsJson() throws Exception {
+        write(1_000_000, 10);
+        Leistung l = leistung();
+        l.poll();
+        String json = Json.write(l.status());
+        assertTrue(json.contains("\"verlauf\":[[1000000"), json);
+    }
+
+    @Test
+    void unreadableFileIsReportedNotThrown() throws Exception {
+        Files.createDirectories(dir.resolve("plugins/Baumeister"));
+        Files.writeString(dir.resolve(Leistung.FILE), "{kaputt");
+        Leistung l = leistung();
+        l.poll();
+        assertEquals(false, l.status().get("vorhanden"));
+        assertTrue(String.valueOf(l.status().get("fehler")).contains("unlesbar"));
+    }
+}

@@ -166,6 +166,8 @@ public final class BaumeisterPlugin extends JavaPlugin {
         Bukkit.getScheduler().runTask(this, () -> chunkGuard.installAndLog("start"));
         // Statusdatei fürs Server-Dashboard (Vera, laufender Bau, Claude) – alle 5 s, nur bei Änderung.
         new DashboardStatus(this).start();
+        // Leistungsdatei (Ticks, Heap, Welten, Hotspots) – alle 5 s, immer; Hotspots alle 30 s.
+        new DashboardPerformance(this).start();
         loadCityWorld(false);
         terrain = new TerrainService(this);
         terrain.loadSaved();

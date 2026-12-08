@@ -64,6 +64,7 @@ final class Dashboard {
     private final Fehlerbild fehlerbild;
     private final BaumeisterLink baumeister;
     private final Welt welt;
+    private final Leistung leistung;
     private final Aussen aussen;
 
     private final Cache<List<Map<String, String>>> services;
@@ -88,6 +89,7 @@ final class Dashboard {
                 cfg.accessFile().toAbsolutePath().getParent().resolve("fehlerbild-quittiert.txt"));
         this.baumeister = new BaumeisterLink(cfg.minecraftDir(), clock, this::rconCommand);
         this.welt = new Welt(this::rconCommand);
+        this.leistung = new Leistung(cfg.minecraftDir(), clock, this::rconCommand);
         this.aussen = new Aussen(clock, java.nio.file.Path.of("/proc/net/route"), cfg.minecraftPort(), () -> {
             try {
                 return plugin.mods().get("download") instanceof Map<?, ?> d && d.get("adresse") instanceof String a
@@ -143,6 +145,10 @@ final class Dashboard {
 
     Welt welt() {
         return welt;
+    }
+
+    Leistung leistung() {
+        return leistung;
     }
 
     Aussen aussen() {

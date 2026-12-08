@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
 <script src="/leitstand.js" defer></script>
+<script src="/leistung.js" defer></script>
 </head>
 <body>
 
@@ -476,6 +477,41 @@
     </section>
 
     <!-- ======================================================== Fehlerbild -->
+    <!-- ======================================================== Leistung (2026-12-09) -->
+    <section data-seite="leistung" class="raster" hidden>
+      <article class="karte breit lg-kopf">
+        <h2>Leistung aus Sicht des Plugins <small id="lg-stand" class="neben"></small></h2>
+        <div class="lg-kacheln">
+          <div class="lg-kachel" id="lg-k-tps"><small>TPS (1 min)</small><b id="lg-tps">–</b><i id="lg-tps-hinweis"></i></div>
+          <div class="lg-kachel" id="lg-k-mspt"><small>Rechenzeit je Tick Ø</small><b id="lg-mspt">–</b><i>von 50 ms Budget</i></div>
+          <div class="lg-kachel" id="lg-k-p95"><small>95 % der Ticks unter</small><b id="lg-p95">–</b><i id="lg-max"></i></div>
+          <div class="lg-kachel" id="lg-k-lücken"><small>Hänger &gt; 100 ms</small><b id="lg-lücken">–</b><i id="lg-lücken-1s"></i></div>
+          <div class="lg-kachel" id="lg-k-heap"><small>Heap</small><b id="lg-heap">–</b><i id="lg-gc"></i></div>
+          <div class="lg-kachel" id="lg-k-objekte"><small>Objekte · Chunks</small><b id="lg-objekte">–</b><i id="lg-chunks"></i></div>
+        </div>
+      </article>
+      <article class="karte breit">
+        <h2>Verlauf <small class="neben">letzte Stunde, alle 5 s · Linie: Rechenzeit je Tick, gestrichelt: 50-ms-Budget</small>
+          <span class="zeile lg-wahl" role="group" aria-label="Kurve">
+            <button class="klein aktiv" data-lg-kurve="mspt">MSPT</button><button class="klein" data-lg-kurve="tps">TPS</button><button class="klein" data-lg-kurve="heap">Heap</button><button class="klein" data-lg-kurve="objekte">Objekte</button>
+          </span></h2>
+        <div class="lg-diagramm"><svg id="lg-kurve" viewBox="0 0 600 170" preserveAspectRatio="none" aria-label="Verlauf"></svg><div id="lg-zeiger" class="ls-tipp" hidden></div></div>
+      </article>
+      <article class="karte breit2">
+        <h2>Hotspots <small class="neben" id="lg-scan"></small></h2>
+        <p class="neben lg-hilfe">Chunks mit den meisten Objekten – meist Farmen oder liegengebliebene Gegenstände. „Gegenstände weg“ entfernt nur herumliegende Items im ganzen Chunk, keine Tiere und keine Bewohner.</p>
+        <ul id="lg-hotspots" class="ls-liste"></ul>
+      </article>
+      <article class="karte">
+        <h2>Welten</h2>
+        <div id="lg-welten" class="balkenliste"></div>
+      </article>
+      <article class="karte">
+        <h2>Häufigste Objektarten</h2>
+        <div id="lg-typen" class="balkenliste"></div>
+      </article>
+    </section>
+
     <section data-seite="fehlerbild" class="raster" hidden>
       <article class="karte breit">
         <h2>Warnungen und Fehler im Log <small class="neben" id="fb-info"></small></h2>

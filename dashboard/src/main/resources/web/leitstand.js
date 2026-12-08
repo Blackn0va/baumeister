@@ -29,7 +29,7 @@ const karte = {
   bm: null, platzieren: false, ziel: null, hitze: null, hitzeZeit: 0,
   ebenen: { spieler: true, vera: true, bauten: true, spur: true, hitze: false, gitter: false },
   marker: [], hover: null, zeiger: new Map(), geste: null, anim: null, geplant: false, maus: null,
-  langdruck: null, reiter: 'spieler',
+  langdruck: null, reiter: 'spieler', markierung: null,
 };
 
 // ---------------------------------------------------------------- Ansicht merken
@@ -272,6 +272,16 @@ function zeichneKarte() {
     }
   }
   karte.marker = m;
+  // Markierter Chunk (Hotspot aus der Leistungsseite, 2026-12-09): Umriss des ganzen Chunks, bis man sie wegklickt.
+  if (karte.markierung && karte.markierung.welt === karte.welt) {
+    const mk = karte.markierung;
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2 * dpr;
+    ctx.setLineDash([6 * dpr, 4 * dpr]);
+    ctx.strokeRect(bx(mk.cx * 16), bz(mk.cz * 16), Math.max(8 * dpr, 16 * s), Math.max(8 * dpr, 16 * s));
+    ctx.setLineDash([]);
+    etikett(ctx, mk.text, bx(mk.cx * 16 + 16), bz(mk.cz * 16), dpr, '#fdba74');
+  }
   if (karte.ziel && karte.ziel.welt === karte.welt) {
     const px = bx(karte.ziel.x);
     const pz = bz(karte.ziel.z);
@@ -599,6 +609,7 @@ function setzeZiel(x, z) {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!$('karte-menu').hidden) { schließeMenü(); return; }
+    if (karte.markierung && zustand.reiter === 'leitstand') { karte.markierung = null; planeKarte(); return; }
     if (karte.platzieren) { karte.platzieren = false; $('karte').classList.remove('platzieren'); $('bm-platzieren').textContent = 'Bauauftrag: Ort auf der Karte wählen …'; return; }
     if ($('leitstand').classList.contains('vollbild')) vollbild();
   });

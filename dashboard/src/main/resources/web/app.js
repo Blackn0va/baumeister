@@ -163,7 +163,7 @@ $('abmelden').addEventListener('click', async () => {
 // Die Seiten behalten ihre alten Namen, damit Lesezeichen wie #konsole weiter funktionieren.
 const BEREICHE = {
   system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['speicher', 'Speicher'], ['automatik', 'Automatik'], ['test', 'Sicherheit']],
-  minecraft: [['leitstand', 'Leitstand'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['fehlerbild', 'Fehlerbild'],
+  minecraft: [['leitstand', 'Leitstand'], ['leistung', 'Leistung'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['fehlerbild', 'Fehlerbild'],
     ['eigenschaften', 'server.properties'], ['plugin', 'Plugin'], ['plugins', 'Plugins'], ['mods', 'Mods'], ['knoten', 'Knoten']],
   werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
     ['erreichbarkeit', 'Erreichbarkeit']],
@@ -206,6 +206,7 @@ function wechsle(name) {
   if (name === 'konto') ladeSicherheit();
   if (name === 'mcp') ladeMcpHilfe();
   if (name === 'leitstand') starteLeitstand();
+  if (name === 'leistung') starteLeistung();
   if (name === 'spielerbuch') ladeSpielerbuch();
   if (name === 'automatik') ladeAutomatik();
   if (name === 'plugins') ladePlugins();
