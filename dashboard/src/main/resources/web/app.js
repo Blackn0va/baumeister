@@ -2106,7 +2106,8 @@ function fidoProblem(name) {
 function holeOptionen(o) {
   return {
     challenge: b64uZuPuffer(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: o.userVerification,
-    allowCredentials: o.allowCredentials.map((c) => ({ type: c.type, id: b64uZuPuffer(c.id) })),
+    hints: o.hints,
+    allowCredentials: o.allowCredentials.map((c) => ({ type: c.type, id: b64uZuPuffer(c.id), ...(c.transports ? { transports: c.transports } : {}) })),
   };
 }
 
@@ -2118,7 +2119,8 @@ function assertionFelder(c) {
 }
 
 function schlüsselFehler(e) {
-  if (e && e.name === 'NotAllowedError') return 'Abgebrochen oder Zeit abgelaufen.';
+  // Grund des Browsers mit anzeigen: „Abgebrochen“ allein verdeckte am 2026-12-08, dass Keeper die Anfrage abfing.
+  if (e && e.name === 'NotAllowedError') return 'Abgebrochen, Zeit abgelaufen oder kein passender Schlüssel (' + (e.message || e.name) + '). Bei Keeper & Co.: „Sicherheitsschlüssel/anderes Gerät“ wählen.';
   if (e && e.name === 'SecurityError') return 'Der Browser lehnt ab (Name oder Zertifikat) – Hinweis unter Konto beachten.';
   if (e && e.name === 'InvalidStateError') return 'Dieser Schlüssel ist schon registriert.';
   return e && e.message ? e.message : String(e);
@@ -2219,7 +2221,7 @@ async function ladeSicherheit() {
   }
   $('fido-formular').hidden = !!problem;
   $('fido-liste').replaceChildren(...f['schlüssel'].map((k) => el('li', null, el('span', { class: 'punkt ok' }),
-    el('strong', { text: k.name }), ' ', el('small', { class: 'neben', text: k.algorithmus + ' · seit ' + zeit(k.erstellt_ms) + ' · zuletzt ' + (k.zuletzt_ms ? zeit(k.zuletzt_ms) : 'nie') }),
+    el('strong', { text: k.name }), ' ', el('small', { class: 'neben', text: k.algorithmus + ((k.wege || []).length ? ' · ' + k.wege.join('/') : ' · Weg unbekannt (evtl. Passwortmanager)') + ' · seit ' + zeit(k.erstellt_ms) + ' · zuletzt ' + (k.zuletzt_ms ? zeit(k.zuletzt_ms) : 'nie') }),
     el('span', { class: 'zustand' }, el('button', { class: 'klein gefahr', text: 'Entfernen', onclick: async (e) => {
       if (!await frage('Schlüssel „' + k.name + '“ entfernen?', 'Mit ihm kann man sich danach nicht mehr anmelden.', 'Entfernen')) return;
       aktion(e.target, async () => { await api('fido/entfernen', { id: k.id }); ladeSicherheit(); return 'Entfernt.'; });
@@ -2253,12 +2255,13 @@ $('fido-formular').addEventListener('submit', async (ev) => {
       c = await navigator.credentials.create({ publicKey: {
         challenge: b64uZuPuffer(o.challenge), rp: o.rp, timeout: o.timeout, attestation: o.attestation,
         user: { id: b64uZuPuffer(o.user.id), name: o.user.name, displayName: o.user.displayName },
-        pubKeyCredParams: o.pubKeyCredParams, authenticatorSelection: o.authenticatorSelection,
+        pubKeyCredParams: o.pubKeyCredParams, authenticatorSelection: o.authenticatorSelection, hints: o.hints,
         excludeCredentials: o.excludeCredentials.map((x) => ({ type: x.type, id: b64uZuPuffer(x.id) })),
       } });
     } catch (e) { throw new Error(schlüsselFehler(e)); }
     await api('fido/registrieren', { name, id: pufferZuB64u(c.rawId), clientData: pufferZuB64u(c.response.clientDataJSON),
-      attestation: pufferZuB64u(c.response.attestationObject) });
+      attestation: pufferZuB64u(c.response.attestationObject),
+      wege: (c.response.getTransports ? c.response.getTransports() : []).join(',') });
     $('fido-name').value = '';
     ladeSicherheit();
     return 'Schlüssel registriert.';

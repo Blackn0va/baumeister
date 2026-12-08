@@ -460,7 +460,7 @@ final class WebServer {
             case "fido/registrieren-start" -> json(ex, 200, ok(Map.of("optionen", fido.startRegistration(session.id))));
             case "fido/registrieren" -> {
                 Map<String, Object> k = fido.finishRegistration(session.id, f.get("name"), f.get("id"),
-                        f.get("clientData"), f.get("attestation"));
+                        f.get("clientData"), f.get("attestation"), f.getOrDefault("wege", ""));
                 anmeldungen.add(address, "schlüssel-registriert", true, String.valueOf(k.get("name")));
                 json(ex, 200, ok(Map.of("schlüssel", k)));
             }

@@ -278,6 +278,23 @@ class FidoTest {
     }
 
     @Test
+    void optionsAskForAHardwareKeyAndRememberItsTransports() throws Exception {
+        TestClock clock = new TestClock(Instant.parse("2026-12-08T20:00:00Z"));
+        Fido f = fido(clock);
+        Map<String, Object> o = f.startRegistration("s1");
+        assertEquals("cross-platform", ((Map<?, ?>) o.get("authenticatorSelection")).get("authenticatorAttachment"),
+                "sonst fängt ein Passwortmanager (Keeper) die Anfrage ab");
+        assertEquals(List.of("security-key"), o.get("hints"));
+        Authenticator a = new Authenticator(-7);
+        String[] r = a.create(challenge(o), ORIGIN);
+        f.finishRegistration("s1", "YubiKey", r[0], r[1], r[2], "usb,nfc,erfunden");
+        Map<String, Object> get = fido(clock).startAssertion("anmelden", null);
+        assertEquals(List.of("security-key"), get.get("hints"));
+        assertEquals(List.of("usb", "nfc"), ((Map<?, ?>) ((List<?>) get.get("allowCredentials")).get(0))
+                .get("transports"), "nach dem Neustart noch da, Unbekanntes verworfen");
+    }
+
+    @Test
     void challengeCountsOnceEvenForKeysWithoutCounter() throws Exception {
         // Ohne Zähler (immer 0) fängt nur die einmalige Challenge eine wiedereingespielte Antwort ab.
         Fido f = fido(new TestClock(Instant.parse("2026-12-08T20:00:00Z")));

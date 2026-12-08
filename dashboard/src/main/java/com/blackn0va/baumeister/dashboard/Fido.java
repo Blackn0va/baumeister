@@ -67,6 +67,7 @@ final class Fido {
     static final int MAX_KEYS = 10;
     static final int MAX_PENDING = 100;
     static final List<Integer> ALGS = List.of(-7, -8, -257);
+    static final List<String> TRANSPORTS = List.of("usb", "nfc", "ble", "smart-card", "hybrid", "internal");
     private static final int FLAG_UP = 0x01;
     private static final int FLAG_UV = 0x04;
     private static final int FLAG_AT = 0x40;
@@ -77,7 +78,8 @@ final class Fido {
     private static final Base64.Decoder D64 = Base64.getUrlDecoder();
 
     /** Ein registrierter Schlüssel. {@code key}: X.509-kodierter öffentlicher Schlüssel, Base64url. */
-    record Key(String id, String name, int alg, String key, long counter, long created, long lastUsed, String aaguid) {
+    record Key(String id, String name, int alg, String key, long counter, long created, long lastUsed, String aaguid,
+            List<String> transports) {
         Map<String, Object> describe() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", id);
@@ -91,6 +93,7 @@ final class Fido {
             m.put("erstellt_ms", created);
             m.put("zuletzt_ms", lastUsed);
             m.put("aaguid", aaguid);
+            m.put("wege", transports);
             return m;
         }
     }
@@ -155,13 +158,24 @@ final class Fido {
         o.put("pubKeyCredParams", params);
         o.put("timeout", CHALLENGE_MS);
         o.put("attestation", "none");
-        o.put("authenticatorSelection", Map.of("userVerification", "required", "residentKey", "discouraged"));
+        // cross-platform + hints security-key (2026-12-08): Ohne das fing Keeper (Browser-Erweiterung) die Anfrage ab
+        // und legte einen Passkey im Tresor an – der YubiKey kam gar nicht zum Zug (vom Nutzer gemeldet). Wer das
+        // zurückdreht, bekommt wieder Passkeys aus Passwortmanagern oder Windows Hello statt Hardware-Schlüsseln.
+        o.put("authenticatorSelection", Map.of("userVerification", "required", "residentKey", "discouraged",
+                "authenticatorAttachment", "cross-platform"));
+        o.put("hints", List.of("security-key"));
         o.put("excludeCredentials", descriptors());
         return o;
     }
 
     synchronized Map<String, Object> finishRegistration(String session, String name, String id, String clientData,
             String attestation) throws Dashboard.UserError, IOException {
+        return finishRegistration(session, name, id, clientData, attestation, "");
+    }
+
+    /** {@code transports}: getTransports() des Browsers, kommagetrennt; Unbekanntes fällt weg. */
+    synchronized Map<String, Object> finishRegistration(String session, String name, String id, String clientData,
+            String attestation, String transports) throws Dashboard.UserError, IOException {
         requireAvailable();
         String n = name == null ? "" : name.strip();
         if (!NAME.matcher(n).matches()) {
@@ -202,7 +216,14 @@ final class Fido {
             }
             int alg = (int) num(coseMap.get(3L));
             PublicKey pk = coseKey(coseMap);
-            Key k = new Key(credB64, n, alg, B64.encodeToString(pk.getEncoded()), counter, clock.millis(), 0, aaguid);
+            List<String> ways = new ArrayList<>();
+            for (String w : (transports == null ? "" : transports).split(",")) {
+                if (TRANSPORTS.contains(w.strip()) && !ways.contains(w.strip())) {
+                    ways.add(w.strip());
+                }
+            }
+            Key k = new Key(credB64, n, alg, B64.encodeToString(pk.getEncoded()), counter, clock.millis(), 0, aaguid,
+                    List.copyOf(ways));
             keys.add(k);
             save();
             LOG.info("dashboard | fido_registriert | name=" + n + " alg=" + alg + " aaguid=" + aaguid);
@@ -225,6 +246,7 @@ final class Fido {
         o.put("timeout", CHALLENGE_MS);
         o.put("userVerification", "required");
         o.put("allowCredentials", descriptors());
+        o.put("hints", List.of("security-key"));
         return o;
     }
 
@@ -266,7 +288,8 @@ final class Fido {
             if ((counter != 0 || k.counter() != 0) && counter <= k.counter()) {
                 throw new Refused("Zähler gefallen " + k.counter() + " → " + counter + " (Klon?)");
             }
-            Key upd = new Key(k.id(), k.name(), k.alg(), k.key(), counter, k.created(), clock.millis(), k.aaguid());
+            Key upd = new Key(k.id(), k.name(), k.alg(), k.key(), counter, k.created(), clock.millis(), k.aaguid(),
+                    k.transports());
             keys.set(idx, upd);
             save();
             return upd;
@@ -418,7 +441,8 @@ final class Fido {
     private List<Object> descriptors() {
         List<Object> l = new ArrayList<>();
         for (Key k : keys) {
-            l.add(Map.of("type", "public-key", "id", k.id()));
+            l.add(k.transports().isEmpty() ? Map.of("type", "public-key", "id", k.id())
+                    : Map.of("type", "public-key", "id", k.id(), "transports", k.transports()));
         }
         return l;
     }
@@ -464,8 +488,17 @@ final class Fido {
             if (o.get("schlüssel") instanceof Json.Arr a) {
                 for (Json.Value v : a.items()) {
                     Json.Obj k = (Json.Obj) v;
+                    List<String> ways = new ArrayList<>();
+                    if (k.get("wege") instanceof Json.Arr w) {
+                        for (Json.Value x : w.items()) {
+                            if (x instanceof Json.Str s && TRANSPORTS.contains(s.value())) {
+                                ways.add(s.value());
+                            }
+                        }
+                    }
                     keys.add(new Key(str(k, "id"), str(k, "name"), (int) lng(k, "alg"), str(k, "schlüssel"),
-                            lng(k, "zähler"), lng(k, "erstellt_ms"), lng(k, "zuletzt_ms"), str(k, "aaguid")));
+                            lng(k, "zähler"), lng(k, "erstellt_ms"), lng(k, "zuletzt_ms"), str(k, "aaguid"),
+                            List.copyOf(ways)));
                 }
             }
         } catch (Json.JsonException | ClassCastException | NullPointerException e) {
@@ -495,6 +528,7 @@ final class Fido {
             m.put("erstellt_ms", k.created());
             m.put("zuletzt_ms", k.lastUsed());
             m.put("aaguid", k.aaguid());
+            m.put("wege", k.transports());
             list.add(m);
         }
         Map<String, Object> root = new LinkedHashMap<>();
