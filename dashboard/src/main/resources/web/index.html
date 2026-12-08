@@ -8,6 +8,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
+<script src="/leitstand.js" defer></script>
 </head>
 <body>
 
@@ -167,39 +168,53 @@
       </article>
     </section>
 
-    <!-- ======================================================== Leitstand -->
+    <!-- ======================================================== Leitstand (2026-12-09 neu) -->
     <section data-seite="leitstand" hidden>
-      <div class="leitstand">
-        <article class="karte karte-welt">
-          <div class="zeile">
-            <h2>Weltkarte</h2>
-            <select id="karte-welt"></select>
-            <span class="ebenen">
+      <div class="leitstand" id="leitstand">
+        <div class="ls-bühne">
+          <canvas id="karte" class="weltkarte" tabindex="0" aria-label="Weltkarte – Ziehen verschiebt, Mausrad zoomt, Rechtsklick öffnet das Menü"></canvas>
+          <div class="ls-oben links">
+            <select id="karte-welt" class="ls-glas" aria-label="Welt"></select>
+            <div class="ls-glas ebenen" role="group" aria-label="Ebenen">
               <label><input type="checkbox" data-ebene="spieler" checked> Spieler</label>
               <label><input type="checkbox" data-ebene="vera" checked> Vera</label>
               <label><input type="checkbox" data-ebene="bauten" checked> Bauten</label>
-              <label><input type="checkbox" data-ebene="hitze"> Heatmap 24 h</label>
-            </span>
-            <span id="karte-info" class="neben"></span>
-            <button id="karte-mitte" class="klein leise">Zum Spawn</button>
-          </div>
-          <canvas id="karte" class="weltkarte"></canvas>
-          <p class="neben">Ziehen zum Verschieben, Mausrad zum Zoomen. Daten aus der Minikarte des Plugins – was nie geladen war, bleibt dunkel.
-            <span class="karte-legende"><i class="lg-spieler"></i> Spieler <i class="lg-vera"></i> Vera <i class="lg-bau"></i> Baustelle</span></p>
-        </article>
-        <div class="leitstand-rechts">
-          <article class="karte">
-            <h2>Baumeister &amp; Vera <small id="bm-info" class="neben"></small></h2>
-            <ul id="bm-vera" class="dienstliste"></ul>
-            <p id="bm-bau" class="neben"></p>
-            <div class="zeile">
-              <button id="bm-platzieren" class="primär klein">Bauauftrag auf der Karte …</button>
+              <label><input type="checkbox" data-ebene="spur" checked> Spur</label>
+              <label><input type="checkbox" data-ebene="hitze"> Heatmap</label>
+              <label><input type="checkbox" data-ebene="gitter"> Gitter</label>
             </div>
-            <details id="bm-chronik-box">
-              <summary>Bauchronik <small id="bm-chronik-anzahl" class="neben"></small></summary>
-              <ul id="bm-chronik" class="dienstliste chronik"></ul>
-            </details>
-            <form id="bm-auftrag" class="stapel" hidden>
+            <span id="karte-folgen" class="ls-glas ls-chip" hidden><span id="karte-folgen-text"></span><button id="karte-folgen-aus" class="klein leise" title="Nicht mehr verfolgen">×</button></span>
+          </div>
+          <div class="ls-oben rechts ls-glas ls-knöpfe">
+            <button id="karte-plus" title="Hineinzoomen (+)">+</button>
+            <button id="karte-minus" title="Herauszoomen (−)">−</button>
+            <button id="karte-mitte" title="Zum Spawn (0)">⌂</button>
+            <button id="karte-vollbild" title="Vollbild (F)">⛶</button>
+          </div>
+          <div class="ls-unten links ls-glas"><span id="karte-koord">–</span><span class="ls-massstab"><i id="karte-massstab-balken"></i><span id="karte-massstab">–</span></span></div>
+          <div class="ls-unten rechts ls-glas ls-legende"><i class="lg-spieler"></i> Spieler <i class="lg-vera"></i> Vera <i class="lg-bau"></i> Bau</div>
+          <div id="karte-info" class="ls-meldung" hidden></div>
+          <div id="karte-tipp" class="ls-tipp" hidden></div>
+          <div id="karte-menu" class="ls-menu" role="menu" hidden></div>
+        </div>
+        <aside class="ls-seite">
+          <nav class="ls-reiter" role="tablist">
+            <button role="tab" data-ls-reiter="spieler" class="aktiv">Spieler <b id="ls-zahl-spieler"></b></button>
+            <button role="tab" data-ls-reiter="bau">Vera &amp; Bau <b id="ls-zahl-bau"></b></button>
+            <button role="tab" data-ls-reiter="chronik">Chronik <b id="ls-zahl-chronik"></b></button>
+            <button role="tab" data-ls-reiter="live">Live <b id="ls-zahl-live"></b></button>
+          </nav>
+          <div class="ls-panel" data-ls-panel="spieler">
+            <div class="zeile"><strong>Online</strong> <small id="ls-online" class="neben"></small></div>
+            <ul id="ls-spieler" class="ls-liste"></ul>
+            <p class="neben">Klick: verfolgen · Rechtsklick auf die Karte: bauen, Vera holen, Koordinaten.</p>
+          </div>
+          <div class="ls-panel" data-ls-panel="bau" hidden>
+            <div class="zeile"><strong>Baumeister &amp; Vera</strong> <small id="bm-info" class="neben"></small></div>
+            <div id="bm-bau-box" class="ls-fortschritt" hidden><div class="zeile"><span id="bm-bau"></span></div><div class="balken"><div id="bm-bau-balken"></div></div></div>
+            <ul id="bm-vera" class="ls-liste"></ul>
+            <button id="bm-platzieren" class="primär">Bauauftrag: Ort auf der Karte wählen …</button>
+            <form id="bm-auftrag" class="stapel ls-formular" hidden>
               <p class="neben" id="bm-ort"></p>
               <div class="zeile">
                 <label for="bm-wer">Wer</label>
@@ -208,25 +223,29 @@
                 <select id="bm-richtung"><option value="s">Süden</option><option value="n">Norden</option><option value="o">Osten</option><option value="w">Westen</option></select>
               </div>
               <textarea id="bm-text" rows="3" maxlength="300" placeholder="Was soll gebaut werden? z. B. eine riesige gotische Kathedrale mit zwei Türmen"></textarea>
+              <div class="ls-vorschläge" id="bm-vorschläge"></div>
               <div class="zeile">
                 <button type="submit" class="primär">Bauen lassen</button>
                 <button type="button" id="bm-abbrechen" class="leise">Abbrechen</button>
               </div>
             </form>
-          </article>
-          <article class="karte">
-            <h2>Online <small id="ls-online" class="neben"></small></h2>
-            <ul id="ls-spieler" class="dienstliste"></ul>
-          </article>
-          <article class="karte ls-feed-karte">
-            <h2>Live</h2>
+          </div>
+          <div class="ls-panel" data-ls-panel="chronik" hidden>
+            <div class="zeile"><strong>Bauchronik</strong> <small id="bm-chronik-anzahl" class="neben"></small></div>
+            <ul id="bm-chronik" class="ls-liste chronik"></ul>
+          </div>
+          <div class="ls-panel ls-live" data-ls-panel="live" hidden>
+            <div class="ls-filter" role="group" aria-label="Filter">
+              <button data-feed="alle" class="aktiv">Alle</button><button data-feed="chat">Chat</button><button data-feed="spieler">Kommen/Gehen</button><button data-feed="probleme">Probleme</button><button data-feed="aktion">Dashboard</button>
+            </div>
             <div id="ls-feed" class="ls-feed"></div>
+            <button id="ls-feed-neu" class="ls-feed-neu" hidden>Neue Meldungen ↓</button>
             <form id="ls-chat" class="konsole-eingabe">
               <input id="ls-chat-text" autocomplete="off" placeholder="Nachricht an alle …" maxlength="200">
               <button type="submit">Senden</button>
             </form>
-          </article>
-        </div>
+          </div>
+        </aside>
       </div>
     </section>
 

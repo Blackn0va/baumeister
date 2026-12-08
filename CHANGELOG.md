@@ -5,6 +5,13 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Leitstand neu gebaut:** Karte als Bühne mit Glas-Bedienelementen und einer Seitenleiste mit Reitern (Spieler,
+  Vera & Bau, Chronik, Live). Weiches Zoomen und Fliegen, Zoom-Knöpfe, Vollbild (F), Tastatur (Pfeile, +/−, 0, G, H),
+  Doppelklick-Zoom, Zwei-Finger-Zoom und Langdruck auf dem Handy, Hinweis beim Überfahren der Marker,
+  Kontextmenü (hier bauen, Vera herschicken, zentrieren, Koordinaten kopieren), Koordinaten unter dem Zeiger,
+  Maßstab, Gitter (Regionen/Chunks), Verfolgen-Chip. Ansicht, Ebenen und Reiter bleiben über Neuladen erhalten.
+  Live-Feed mit Filtern (Chat, Kommen/Gehen, Probleme, Dashboard) und Scroll-Pause samt „Neue Meldungen“-Knopf;
+  Vorschläge für Bauaufträge.
 - **„Heute auf dev01“:** Kopf der Übersicht mit Spielern heute, Bauten (davon mit Claude), Claude-Kosten im Monat,
   Alarmen und **Erreichbarkeit von außen** – öffentliche IPv4 von der FRITZ!Box (UPnP, nur im Heimnetz), Server-Ping
   durch die Portfreigabe und Prüfung, ob der DDNS-Name auf die aktuelle Adresse zeigt. MCP `server_heute`.

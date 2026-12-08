@@ -63,6 +63,7 @@ final class WebServer {
     private static final Map<String, String[]> STATIC = Map.of(
             "/", new String[] {"/web/index.html", "text/html; charset=utf-8"},
             "/app.js", new String[] {"/web/app.js", "text/javascript; charset=utf-8"},
+            "/leitstand.js", new String[] {"/web/leitstand.js", "text/javascript; charset=utf-8"},
             "/app.css", new String[] {"/web/app.css", "text/css; charset=utf-8"},
             "/favicon.svg", new String[] {"/web/favicon.svg", "image/svg+xml"});
 

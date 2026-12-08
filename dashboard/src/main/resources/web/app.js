@@ -1257,428 +1257,7 @@ $('ziel-formular').addEventListener('submit', async (ev) => {
   });
 });
 
-// ---------------------------------------------------------------- Leitstand: Weltkarte
-
-// Vanilla-Kartenfarben (Grundfarbe 1–61, RGB) und Helligkeitsstufen wie im Spiel (180/220/255/135 von 255).
-const KARTENFARBEN = [null, [127, 178, 56], [247, 233, 163], [199, 199, 199], [255, 0, 0], [160, 160, 255], [167, 167, 167],
-  [0, 124, 0], [255, 255, 255], [164, 168, 184], [151, 109, 77], [112, 112, 112], [64, 64, 255], [143, 119, 72],
-  [255, 252, 245], [216, 127, 51], [178, 76, 216], [102, 153, 216], [229, 229, 51], [127, 204, 25], [242, 127, 165],
-  [76, 76, 76], [153, 153, 153], [76, 127, 153], [127, 63, 178], [51, 76, 178], [102, 76, 51], [102, 127, 51],
-  [153, 51, 51], [25, 25, 25], [250, 238, 77], [92, 219, 213], [74, 128, 255], [0, 217, 58], [129, 86, 49],
-  [112, 2, 0], [209, 177, 161], [159, 82, 36], [149, 87, 108], [112, 108, 138], [186, 133, 36], [103, 117, 53],
-  [160, 77, 78], [57, 41, 35], [135, 107, 98], [87, 92, 92], [122, 73, 88], [76, 62, 92], [76, 50, 35], [76, 82, 42],
-  [142, 60, 46], [37, 22, 16], [189, 48, 49], [148, 63, 97], [92, 25, 29], [22, 126, 134], [58, 142, 140],
-  [86, 44, 62], [20, 180, 133], [100, 100, 100], [216, 175, 147], [127, 167, 150]];
-const HELLIGKEIT = [180, 220, 255, 135];
-
-const karte = { welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5,
-  spieler: [], ziehen: null, timer: null, folgen: '', spur: null, spurZeit: 0,
-  bm: null, platzieren: false, ziel: null, ebenen: { spieler: true, vera: true, bauten: true, hitze: false },
-  hitze: null, hitzeZeit: 0 };
-
-function regionBild(bytes) {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(128, 128);
-  for (let i = 0; i < bytes.length; i++) {
-    const v = bytes[i];
-    const f = KARTENFARBEN[v >> 2];
-    if (!f) continue;
-    const h = HELLIGKEIT[v & 3];
-    img.data[i * 4] = f[0] * h / 255;
-    img.data[i * 4 + 1] = f[1] * h / 255;
-    img.data[i * 4 + 2] = f[2] * h / 255;
-    img.data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-  return c;
-}
-
-async function ladeKarteWelten() {
-  let d;
-  try { d = await api('karte/welten'); } catch (e) { return; }
-  const sel = $('karte-welt');
-  if (!sel.options.length) {
-    sel.replaceChildren(...d.welten.map((w) => el('option', { value: w, text: w })));
-    if (d.welten.includes('world')) sel.value = 'world';
-  }
-  await wähleWelt(sel.value);
-}
-
-async function wähleWelt(welt) {
-  karte.welt = welt;
-  karte.bilder.clear();
-  karte.regionen.clear();
-  try {
-    const d = await api('karte/regionen?welt=' + encodeURIComponent(welt));
-    for (const [x, z] of d.regionen) karte.regionen.add(x + ',' + z);
-    $('karte-info').textContent = d.regionen.length + ' Regionen gescannt';
-  } catch (e) { melde(e.message, true); }
-  zeichneKarte();
-}
-
-function karteGröße() {
-  const c = $('karte');
-  const r = c.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) {
-    c.width = Math.round(r.width * dpr);
-    c.height = Math.round(r.height * dpr);
-  }
-  return { c, dpr, w: c.width, h: c.height };
-}
-
-function zeichneKarte() {
-  const { c, dpr, w, h } = karteGröße();
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0d0c12';
-  ctx.fillRect(0, 0, w, h);
-  ctx.imageSmoothingEnabled = false;
-  const s = karte.zoom * dpr; // Bildpunkte je Block
-  const links = karte.x - w / 2 / s;
-  const oben = karte.z - h / 2 / s;
-  const rx0 = Math.floor(links / 512);
-  const rx1 = Math.floor((links + w / s) / 512);
-  const rz0 = Math.floor(oben / 512);
-  const rz1 = Math.floor((oben + h / s) / 512);
-  for (let rx = rx0; rx <= rx1; rx++) {
-    for (let rz = rz0; rz <= rz1; rz++) {
-      const k = rx + ',' + rz;
-      if (!karte.regionen.has(k)) continue;
-      const bild = karte.bilder.get(k);
-      const px = (rx * 512 - links) * s;
-      const pz = (rz * 512 - oben) * s;
-      if (bild) ctx.drawImage(bild, px, pz, 512 * s, 512 * s);
-      else ladeRegion(rx, rz);
-    }
-  }
-  // Spur des verfolgten Spielers: Linie durch die Punkte dieser Welt, ältere blasser. Lücken über 2 min (offline,
-  // anderer Welt) unterbrechen die Linie, sonst zöge sie quer über die Karte.
-  if (karte.spur && karte.spur.punkte.length > 1) {
-    const pkt = karte.spur.punkte;
-    const t0 = pkt[0][0];
-    const dt = Math.max(1, pkt[pkt.length - 1][0] - t0);
-    ctx.lineWidth = 3 * dpr;
-    ctx.lineCap = 'round';
-    for (let i = 1; i < pkt.length; i++) {
-      const a = pkt[i - 1];
-      const b = pkt[i];
-      if (a[1] !== karte.welt || b[1] !== karte.welt || b[0] - a[0] > 120000) continue;
-      ctx.strokeStyle = 'rgba(139,92,246,' + (0.25 + 0.75 * (b[0] - t0) / dt).toFixed(2) + ')';
-      ctx.beginPath();
-      ctx.moveTo((a[2] - links) * s, (a[4] - oben) * s);
-      ctx.lineTo((b[2] - links) * s, (b[4] - oben) * s);
-      ctx.stroke();
-    }
-  }
-  // Heatmap der Bewegungen (24 h, Felder à 16 Blöcke) unter allem anderen.
-  if (karte.ebenen.hitze && karte.hitze && karte.hitze.welt === karte.welt) {
-    const f = karte.hitze.feld;
-    const max = Math.max(1, ...karte.hitze.felder.map((c) => c[2]));
-    for (const [cx, cz, n] of karte.hitze.felder) {
-      const t = Math.sqrt(n / max);
-      ctx.fillStyle = 'rgba(' + Math.round(139 + 112 * t) + ',' + Math.round(92 + 99 * t * t) + ',' + Math.round(246 - 210 * t) + ',' + (0.25 + 0.55 * t).toFixed(2) + ')';
-      ctx.fillRect((cx * f - links) * s, (cz * f - oben) * s, Math.max(1, f * s), Math.max(1, f * s));
-    }
-  }
-  // Spieler
-  ctx.font = (12 * dpr) + 'px system-ui, sans-serif';
-  for (const p of karte.ebenen.spieler ? karte.spieler : []) {
-    if (p.welt !== karte.welt) continue;
-    const px = (p.x - links) * s;
-    const pz = (p.z - oben) * s;
-    ctx.fillStyle = '#8b5cf6';
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 2 * dpr;
-    ctx.beginPath();
-    ctx.arc(px, pz, 6 * dpr, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#fff';
-    ctx.fillText(p.name, px + 9 * dpr, pz + 4 * dpr);
-  }
-  // Baustelle und Vera aus Sicht des Plugins (dashboard-status.json, 2026-12-08)
-  const bm = karte.bm;
-  if (karte.ebenen.bauten && bm && bm.bau && bm.bau.welt === karte.welt) {
-    const px = (bm.bau.x - links) * s;
-    const pz = (bm.bau.z - oben) * s;
-    ctx.fillStyle = '#fbbf24';
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 1.5 * dpr;
-    ctx.fillRect(px - 6 * dpr, pz - 6 * dpr, 12 * dpr, 12 * dpr);
-    ctx.strokeRect(px - 6 * dpr, pz - 6 * dpr, 12 * dpr, 12 * dpr);
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillText('Baustelle ' + Math.round(100 * bm.bau.gesetzt / Math.max(1, bm.bau.gesamt)) + ' %', px + 10 * dpr, pz + 4 * dpr);
-  }
-  for (const c of (karte.ebenen.bauten && bm && bm.chronik) || []) {
-    if (c.welt !== karte.welt || c.x == null || c.ergebnis !== 'gebaut') continue;
-    ctx.fillStyle = 'rgba(251,191,36,0.55)';
-    ctx.fillRect((c.x - links) * s - 3 * dpr, (c.z - oben) * s - 3 * dpr, 6 * dpr, 6 * dpr);
-  }
-  for (const v of (karte.ebenen.vera && bm && bm.vera) || []) {
-    if (v.welt !== karte.welt || v.x == null) continue;
-    const px = (v.x - links) * s;
-    const pz = (v.z - oben) * s;
-    ctx.fillStyle = '#f472b6';
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 2 * dpr;
-    ctx.beginPath();
-    ctx.moveTo(px, pz - 8 * dpr);
-    ctx.lineTo(px + 7 * dpr, pz);
-    ctx.lineTo(px, pz + 8 * dpr);
-    ctx.lineTo(px - 7 * dpr, pz);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#fbcfe8';
-    ctx.fillText(v.name + ' (' + v.besitzer + ')', px + 10 * dpr, pz + 4 * dpr);
-  }
-  if (karte.ziel && karte.ziel.welt === karte.welt) {
-    const px = (karte.ziel.x - links) * s;
-    const pz = (karte.ziel.z - oben) * s;
-    ctx.strokeStyle = '#4ade80';
-    ctx.lineWidth = 2 * dpr;
-    ctx.beginPath();
-    ctx.arc(px, pz, 10 * dpr, 0, Math.PI * 2);
-    ctx.moveTo(px - 14 * dpr, pz);
-    ctx.lineTo(px + 14 * dpr, pz);
-    ctx.moveTo(px, pz - 14 * dpr);
-    ctx.lineTo(px, pz + 14 * dpr);
-    ctx.stroke();
-  }
-  // Maßstab und Mitte
-  ctx.fillStyle = 'rgba(231,229,240,0.75)';
-  ctx.fillText('x ' + Math.round(karte.x) + '  z ' + Math.round(karte.z) + '  · 1 Kästchen = ' + Math.round(64 / karte.zoom) + ' Blöcke', 10 * dpr, h - 10 * dpr);
-}
-
-async function ladeRegion(rx, rz) {
-  const k = rx + ',' + rz;
-  if (karte.laden.has(k) || karte.laden.size >= 6) return;
-  karte.laden.add(k);
-  try {
-    const r = await fetch('/api/karte/region?welt=' + encodeURIComponent(karte.welt) + '&x=' + rx + '&z=' + rz, { credentials: 'same-origin' });
-    if (r.ok) karte.bilder.set(k, regionBild(new Uint8Array(await r.arrayBuffer())));
-    else karte.regionen.delete(k);
-  } catch (e) {
-    karte.regionen.delete(k);
-  } finally {
-    karte.laden.delete(k);
-    requestAnimationFrame(zeichneKarte);
-  }
-}
-
-async function ladeHitze() {
-  if (!karte.ebenen.hitze || !karte.welt) return;
-  if (karte.hitze && karte.hitze.welt === karte.welt && Date.now() - karte.hitzeZeit < 60000) return;
-  try {
-    const d = await api('karte/heatmap?welt=' + encodeURIComponent(karte.welt) + '&stunden=24');
-    karte.hitze = { ...d, welt: karte.welt };
-    karte.hitzeZeit = Date.now();
-    zeichneKarte();
-  } catch (e) { karte.hitze = null; }
-}
-
-for (const c of document.querySelectorAll('[data-ebene]')) {
-  c.addEventListener('change', () => { karte.ebenen[c.dataset.ebene] = c.checked; if (c.dataset.ebene === 'hitze') ladeHitze(); zeichneKarte(); });
-}
-
-async function ladeBaumeister() {
-  ladeHitze();
-  try { karte.bm = await api('baumeister'); } catch (e) { karte.bm = null; }
-  zeigeBaumeister();
-}
-
-// Panel „Baumeister & Vera“: wo steht sie, was tut sie, Knöpfe zum Steuern. Ohne Statusdatei: klarer Hinweis.
-function zeigeBaumeister() {
-  const bm = karte.bm;
-  const liste = $('bm-vera');
-  if (!liste) return;
-  if (!bm || !bm.vorhanden) {
-    $('bm-info').textContent = '';
-    liste.replaceChildren(el('li', { class: 'neben', text: 'Noch keine Daten vom Plugin (Baumeister mit Statusdatei ab 2026-12-08).' }));
-    $('bm-bau').textContent = '';
-    return;
-  }
-  const c = bm.claude || {};
-  $('bm-info').textContent = (bm.denkt ? 'denkt nach · ' : '') + 'Claude: ' + (c.modus || 'aus');
-  const vera = bm.vera || [];
-  liste.replaceChildren(...vera.map((v) => el('li', null,
-    el('span', { class: 'punkt ' + (v.online ? 'ok' : '') }),
-    el('strong', { text: v.name }), ' bei ' + v.besitzer + ' ',
-    el('small', { class: 'neben', text: v.tut + (v.x != null ? ' · ' + v.welt + ' ' + Math.round(v.x) + ' ' + Math.round(v.y) + ' ' + Math.round(v.z) : '') }),
-    el('span', { class: 'zustand' },
-      el('button', { class: 'klein leise', text: 'Karte', title: 'Auf der Karte zeigen', onclick: () => { if (v.x != null) zeigeSpieler({ name: v.name, welt: v.welt, x: Math.round(v.x), y: Math.round(v.y), z: Math.round(v.z) }, true); } }),
-      ...[['komm', 'Herholen'], ['warte', 'Warten'], ['folge', 'Folgen']].map(([a, txt]) => el('button', { class: 'klein', text: txt, onclick: (e) => aktion(e.target, async () => {
-        const r = await api('baumeister/vera', { spieler: v.besitzer, aktion: a }); setTimeout(ladeBaumeister, 800); return r.antwort;
-      }) })),
-      el('button', { class: 'klein', text: 'Sagen …', onclick: (e) => {
-        const f = el('form', { class: 'zeile' }, el('input', { maxlength: '200', placeholder: 'Was soll Vera sagen?' }), el('button', { type: 'submit', class: 'klein', text: 'Senden' }));
-        f.addEventListener('submit', (ev) => { ev.preventDefault(); const text = f.querySelector('input').value.trim(); if (!text) return;
-          aktion(ev.submitter, async () => { const r = await api('baumeister/vera', { spieler: v.besitzer, aktion: 'sag', text }); f.remove(); return r.antwort; }); });
-        e.target.closest('li').append(f);
-        f.querySelector('input').focus();
-      } })))));
-  if (!vera.length) liste.append(el('li', { class: 'neben', text: 'Vera ist gerade bei niemandem (im Spiel: /bm begleiter).' }));
-  const chronik = bm.chronik || [];
-  $('bm-chronik-anzahl').textContent = chronik.length ? chronik.length + ' seit dem Serverstart' : 'noch leer';
-  $('bm-chronik').replaceChildren(...chronik.slice(0, 15).map((c) => el('li', { title: c.auftrag },
-    el('span', { class: 'punkt ' + (c.ergebnis === 'gebaut' ? 'ok' : String(c.ergebnis).startsWith('abgebrochen') ? 'warn' : 'fehler') }),
-    el('span', { class: 'chronik-text' }, el('strong', { text: c.besitzer }), ' ', c.auftrag || '–',
-      el('small', { class: 'neben', text: ' · ' + zeit(c.zeit_ms) + ' · ' + c.ergebnis + (c['blöcke'] ? ' · ' + c['blöcke'].toLocaleString('de-DE') + ' Blöcke' : '')
-        + (c.rechner ? ' · ' + c.rechner : '') })),
-    c.x != null ? el('button', { class: 'klein leise', text: 'Karte', onclick: () => zeigeSpieler({ name: c.besitzer, welt: c.welt, x: c.x, y: c.y, z: c.z }, true) }) : null)));
-  $('bm-bau').textContent = bm.bau ? 'Bau läuft (' + bm.bau.besitzer + '): ' + bm.bau.gesetzt.toLocaleString('de-DE') + ' von ' + bm.bau.gesamt.toLocaleString('de-DE') + ' Blöcken' + (bm.bau.welt ? ' · ' + bm.bau.welt + ' ' + bm.bau.x + ' ' + bm.bau.z : '') : '';
-  // Wer baut: der Baumeister oder Vera eines Spielers, der online ist.
-  const wer = $('bm-wer');
-  const alt = wer.value;
-  wer.replaceChildren(el('option', { value: '', text: 'Baumeister (ohne Spieler)' }),
-    ...vera.filter((v) => v.online).map((v) => el('option', { value: v.besitzer, text: v.name + ' von ' + v.besitzer })));
-  if ([...wer.options].some((o) => o.value === alt)) wer.value = alt;
-}
-
-$('bm-platzieren').addEventListener('click', () => {
-  karte.platzieren = !karte.platzieren;
-  $('bm-platzieren').textContent = karte.platzieren ? 'Jetzt auf die Karte klicken …' : 'Bauauftrag auf der Karte …';
-  $('karte').classList.toggle('platzieren', karte.platzieren);
-});
-$('bm-abbrechen').addEventListener('click', () => { karte.ziel = null; $('bm-auftrag').hidden = true; zeichneKarte(); });
-$('bm-auftrag').addEventListener('submit', (ev) => {
-  ev.preventDefault();
-  const z = karte.ziel;
-  const auftrag = $('bm-text').value.trim();
-  if (!z || !auftrag) { melde('Ort auf der Karte wählen und Auftrag eingeben.', true); return; }
-  aktion(ev.submitter, async () => {
-    const r = await api('baumeister/bauen', { spieler: $('bm-wer').value, welt: z.welt, x: z.x, y: 'boden', z: z.z, richtung: $('bm-richtung').value, auftrag });
-    $('bm-text').value = '';
-    $('bm-auftrag').hidden = true;
-    karte.ziel = null;
-    setTimeout(ladeBaumeister, 1500);
-    return r.antwort || 'Auftrag erteilt.';
-  });
-});
-
-async function ladeSpielerPositionen() {
-  ladeBaumeister();
-  try {
-    const d = await api('karte/spieler');
-    karte.spieler = d.spieler;
-    if (karte.folgen) {
-      const p = karte.spieler.find((x) => x.name === karte.folgen);
-      if (p) zeigeSpieler(p, false); else $('karte-info').textContent = karte.folgen + ' ist nicht online.';
-      // Spur alle 15 s – so oft kommt auf dem Server ein neuer Punkt dazu.
-      if (!karte.spur || karte.spur.name !== karte.folgen || Date.now() - karte.spurZeit > 15000) ladeSpur(karte.folgen);
-    } else {
-      karte.spur = null;
-    }
-    zeichneKarte();
-    zeigeOnline(zustand.letzteÜbersicht && zustand.letzteÜbersicht.minecraft);
-  } catch (e) { /* kein RCON oder niemand online */ }
-}
-
-async function ladeSpur(name) {
-  karte.spurZeit = Date.now();
-  try {
-    karte.spur = await api('karte/spur?name=' + encodeURIComponent(name) + '&stunden=2');
-    zeichneKarte();
-  } catch (e) { karte.spur = null; }
-}
-
-/** Karte auf einen Spieler stellen; wechselt die Welt, wenn nötig. Ohne Kartendaten für seine Welt: klarer Hinweis. */
-function zeigeSpieler(p, zoomen) {
-  const opt = $('karte-welt').querySelector('option[value="' + CSS.escape(p.welt) + '"]');
-  if (!opt) {
-    $('karte-info').textContent = p.name + ' ist in „' + p.welt + '“ – für diese Welt gibt es keine Kartendaten.';
-    return;
-  }
-  if (p.welt !== karte.welt) { $('karte-welt').value = p.welt; wähleWelt(p.welt); }
-  karte.x = p.x;
-  karte.z = p.z;
-  if (zoomen) karte.zoom = Math.max(karte.zoom, 1);
-  const weg = karte.spur && karte.spur.name === p.name ? ' · 2 h: ' + karte.spur['strecke_blöcke'].toLocaleString('de-DE') + ' Blöcke' : '';
-  $('karte-info').textContent = (karte.folgen ? 'Verfolge ' + karte.folgen + ' · ' : '') + p.welt + ' · ' + p.x + ' / ' + p.y + ' / ' + p.z + weg;
-  zeichneKarte();
-}
-
-(() => {
-  const c = $('karte');
-  c.addEventListener('pointerdown', (e) => {
-    karte.ziehen = { x: e.clientX, y: e.clientY, kx: karte.x, kz: karte.z, bewegt: false };
-    c.setPointerCapture(e.pointerId);
-    karte.folgen = ''; // Wer selbst schiebt, will nicht mehr verfolgen.
-  });
-  c.addEventListener('pointermove', (e) => {
-    if (!karte.ziehen) return;
-    if (Math.abs(e.clientX - karte.ziehen.x) + Math.abs(e.clientY - karte.ziehen.y) > 4) karte.ziehen.bewegt = true;
-    karte.x = karte.ziehen.kx - (e.clientX - karte.ziehen.x) / karte.zoom;
-    karte.z = karte.ziehen.kz - (e.clientY - karte.ziehen.y) / karte.zoom;
-    zeichneKarte();
-  });
-  c.addEventListener('pointerup', (e) => {
-    const z = karte.ziehen;
-    karte.ziehen = null;
-    // Klick ohne Ziehen im Platzier-Modus: Ort für den Bauauftrag (Bildschirm → Weltkoordinaten).
-    if (z && !z.bewegt && karte.platzieren) {
-      const r = c.getBoundingClientRect();
-      const x = Math.round(karte.x + (e.clientX - r.left - r.width / 2) / karte.zoom);
-      const zz = Math.round(karte.z + (e.clientY - r.top - r.height / 2) / karte.zoom);
-      karte.ziel = { welt: karte.welt, x, z: zz };
-      karte.platzieren = false;
-      $('karte').classList.remove('platzieren');
-      $('bm-platzieren').textContent = 'Anderen Ort wählen …';
-      $('bm-ort').textContent = 'Ort: ' + karte.welt + ' · x ' + x + ' · z ' + zz + ' (Höhe: oberster Block)';
-      $('bm-auftrag').hidden = false;
-      $('bm-text').focus();
-      zeichneKarte();
-    }
-  });
-  c.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    const r = c.getBoundingClientRect();
-    const mx = e.clientX - r.left - r.width / 2;
-    const mz = e.clientY - r.top - r.height / 2;
-    const vorher = karte.zoom;
-    karte.zoom = Math.max(1 / 32, Math.min(4, karte.zoom * (e.deltaY < 0 ? 1.25 : 0.8)));
-    karte.x += mx / vorher - mx / karte.zoom;
-    karte.z += mz / vorher - mz / karte.zoom;
-    zeichneKarte();
-  }, { passive: false });
-  window.addEventListener('resize', () => { if (zustand.reiter === 'leitstand') zeichneKarte(); });
-  $('karte-welt').addEventListener('change', () => wähleWelt($('karte-welt').value));
-  $('karte-mitte').addEventListener('click', () => { karte.x = 0; karte.z = 0; zeichneKarte(); });
-})();
-
-function starteLeitstand() {
-  ladeKarteWelten();
-  ladeSpielerPositionen();
-  zeichneFeed();
-  clearInterval(karte.timer);
-  karte.timer = setInterval(() => { if (!document.hidden && zustand.reiter === 'leitstand') ladeSpielerPositionen(); }, 3000);
-}
-
-function zeigeOnline(mc) {
-  if (!$('ls-spieler')) return;
-  const namen = (mc && mc.spieler) || [];
-  $('ls-online').textContent = mc && mc.erreichbar ? mc.online + ' / ' + mc.max : 'Server aus';
-  $('ls-spieler').replaceChildren(...namen.map((n) => {
-    const p = karte.spieler.find((x) => x.name === n);
-    return el('li', { class: karte.folgen === n ? 'gewählt' : '', title: 'Klick: verfolgen', onclick: () => {
-      karte.folgen = karte.folgen === n ? '' : n;
-      if (karte.folgen && p) zeigeSpieler(p, true);
-      zeigeOnline(mc);
-    } },
-      el('span', { class: 'punkt ok' }), n, el('span', { class: 'zustand', text: p ? p.welt + ' · ' + p.x + ' ' + p.y + ' ' + p.z : '' }));
-  }));
-  if (!namen.length) $('ls-spieler').append(el('li', { class: 'neben', text: 'Niemand online.' }));
-}
-
-$('ls-chat').addEventListener('submit', (ev) => {
-  ev.preventDefault();
-  const text = $('ls-chat-text').value.trim();
-  if (!text) return;
-  aktion(ev.submitter, async () => { await api('nachricht', { text }); $('ls-chat-text').value = ''; return null; });
-});
+// Leitstand (Karte, Vera, Bau, Chronik): siehe leitstand.js.
 
 // ---------------------------------------------------------------- Live-Ereignisse und Hinweise
 
@@ -1695,17 +1274,56 @@ async function holeEreignisse() {
   live.liste.push(...neu);
   if (live.liste.length > 300) live.liste.splice(0, live.liste.length - 300);
   if (!erstes) for (const e of neu) if (e.art !== 'aktion') hinweis(e);
-  zeichneFeed();
+  zeichneFeed(erstes ? null : neu);
 }
 
-function zeichneFeed() {
+// Filter für den Live-Feed. Vorher sprang die Liste bei jedem Abruf ans Ende, auch wenn man gerade weiter oben
+// las. Jetzt bleibt sie stehen, solange man hochgescrollt hat, und ein Knopf „n neu“ holt einen zurück.
+const FEED_FILTER = {
+  alle: () => true,
+  chat: (e) => e.art === 'chat',
+  spieler: (e) => e.art === 'betreten' || e.art === 'verlassen',
+  probleme: (e) => e.stufe === 'fehler' || e.stufe === 'warnung',
+  aktion: (e) => e.art === 'aktion' || e.art === 'start' || e.art === 'stopp',
+};
+live.filter = 'alle';
+live.ungelesen = 0;
+
+function zeichneFeed(neu) {
   const box = $('ls-feed');
   if (!box) return;
-  box.replaceChildren(...live.liste.slice(-150).map((e) => el('div', { class: 'feed-zeile ' + e.stufe },
+  const unten = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const passt = FEED_FILTER[live.filter] || FEED_FILTER.alle;
+  const zeilen = live.liste.filter(passt).slice(-200);
+  box.replaceChildren(...zeilen.map((e) => el('div', { class: 'feed-zeile ' + e.stufe },
     el('span', { class: 'feed-zeit', text: new Date(e.zeit_ms).toLocaleTimeString('de-DE') }),
     el('span', { class: 'feed-symbol', text: SYMBOL[e.art] || '·' }), el('span', { text: e.text }))));
-  box.scrollTop = box.scrollHeight;
+  if (!zeilen.length) box.append(el('div', { class: 'neben', text: 'Noch nichts in diesem Filter.' }));
+  const sichtbar = typeof karte !== 'undefined' && karte.reiter === 'live' && zustand.reiter === 'leitstand';
+  if (neu && !sichtbar) {
+    live.ungelesen += neu.filter(passt).length;
+    $('ls-zahl-live').textContent = live.ungelesen ? String(Math.min(99, live.ungelesen)) : '';
+  }
+  if (unten || !neu) {
+    box.scrollTop = box.scrollHeight;
+    $('ls-feed-neu').hidden = true;
+  } else if (neu.some(passt)) {
+    $('ls-feed-neu').hidden = false;
+  }
 }
+
+for (const b of document.querySelectorAll('[data-feed]')) {
+  b.addEventListener('click', () => {
+    live.filter = b.dataset.feed;
+    for (const x of document.querySelectorAll('[data-feed]')) x.classList.toggle('aktiv', x === b);
+    zeichneFeed();
+  });
+}
+$('ls-feed').addEventListener('scroll', () => {
+  const box = $('ls-feed');
+  if (box.scrollHeight - box.scrollTop - box.clientHeight < 40) $('ls-feed-neu').hidden = true;
+});
+$('ls-feed-neu').addEventListener('click', () => { const box = $('ls-feed'); box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' }); $('ls-feed-neu').hidden = true; });
 
 function hinweis(e) {
   let stapel = $('hinweise');
@@ -1782,7 +1400,7 @@ function paletteEinträge() {
   const mc = (zustand.letzteÜbersicht && zustand.letzteÜbersicht.minecraft) || {};
   for (const p of buch.spieler) e.push({ text: p.name + ' – Profil', unter: 'Spielerbuch', tun: () => { wechsle('spielerbuch'); zeigeProfil(p.uuid); } });
   for (const n of mc.spieler || []) {
-    e.push({ text: n + ' auf der Karte zeigen', unter: 'Spieler', tun: () => { wechsle('leitstand'); setTimeout(() => { const p = karte.spieler.find((x) => x.name === n); if (p) { karte.x = p.x; karte.z = p.z; karte.zoom = 1; zeichneKarte(); } }, 600); } });
+    e.push({ text: n + ' auf der Karte zeigen', unter: 'Spieler', tun: () => { wechsle('leitstand'); setTimeout(() => { const p = karte.spieler.find((x) => x.name === n); if (p) { setzeFolgen(n); zeigeSpieler(p, true); } }, 600); } });
   }
   e.push({ text: 'Konsole öffnen und Befehl eingeben', unter: 'Minecraft', tun: () => wechsle('konsole') });
   e.push({ text: 'Neue Notiz', unter: 'Werkstatt', tun: () => { wechsle('notizen'); $('notiz-neu-name').focus(); } });
@@ -1920,7 +1538,7 @@ async function zeigeProfil(uuid) {
       wechsle('leitstand');
       setTimeout(() => {
         const live = karte.spieler.find((x) => x.name === p.name);
-        if (live) { karte.folgen = p.name; zeigeSpieler(live, true); return; }
+        if (live) { setzeFolgen(p.name); zeigeSpieler(live, true); return; }
         if (!p.ort) { melde('Kein bekannter Ort.', true); return; }
         zeigeSpieler({ name: p.name, welt: p.ort.welt, x: p.ort.x, y: p.ort.y, z: p.ort.z }, true);
       }, 700);
@@ -2100,6 +1718,9 @@ $('cl-speichern').addEventListener('click', async (ev) => {
   let n = 0;
   for (const [id, pfad] of Object.entries(CL_FELDER)) {
     const f = $(id);
+    // Vorher (2026-12-08) gingen min/max der Zahlenfelder nie in die Prüfung ein – so kam claude.max-tokens = 320000
+    // in die config, und das Plugin warnte bei jedem Start („liegt außerhalb 1000–64000“). Jetzt wird vorher geprüft.
+    if (!f.checkValidity()) { f.reportValidity(); melde(f.labels[0] ? f.labels[0].textContent + ': ' + f.validationMessage : f.validationMessage, true); return; }
     const v = f.type === 'checkbox' ? (f.checked ? 'true' : 'false') : String(f.value).trim();
     if (v !== cl.werte[pfad]) { felder['w.' + pfad] = v; n++; }
   }

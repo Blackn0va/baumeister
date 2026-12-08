@@ -1282,6 +1282,10 @@ Stand: 2026-11-22
   in llama sofort ab („cancel task“). Host weg → alle fort nach 7 s (Spigot) / 24 s (Paper). dev01 nicht gemessen.
 
 ## Fallen
+- **Browser-Pane-Test des Dashboards:** `navigate` auf dieselbe URL mit `#…` lädt die Seite NICHT neu – es lief die
+  alte leitstand.js weiter (2026-12-09). Nach Neubau `location.reload()`. Im verdeckten Pane läuft requestAnimationFrame
+  kaum (1 Frame in 300 ms gemessen) – Animationen per `requestAnimationFrame=f=>setTimeout(f,16)` im Test ersetzen.
+  Synthetische PointerEvents: `setPointerCapture` wirft NotFoundError, darum im Leitstand in try.
 - Claude Structured Outputs nimmt das Bauplan-Schema nicht an („Schema is too complex.“, gemessen 2026-12-08) – auch
   nach Entfernen von minimum/maximum/maxLength/maxItems. Pläne laufen über „Schema im System-Prompt“ (ClaudeService.plan).
 - Gegenproben mit „mvn clean test“ löschen das gebaute JAR – vor dem Deploy immer neu bauen.
