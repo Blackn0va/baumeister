@@ -58,6 +58,14 @@ class ReloadPlanTest {
         assertTrue(o.lines().getFirst().startsWith("Kartendienste übernommen"), o.lines().toString());
     }
 
+    /** Live auf dev01 (2026-12-08): „claude.modus: ersatz“ meldete „Keine Änderung“, Claude blieb aus. */
+    @Test
+    void claudeChangesRebuildTheBuildService() throws Exception {
+        ReloadPlan.Outcome o = decide(with(), with("claude.modus", "ersatz"), false, false, false, false, false);
+        assertTrue(o.replaceBuildService(), o.lines().toString());
+        assertFalse(o.lines().contains("Keine Änderung gegenüber den aktiven Einstellungen."), o.lines().toString());
+    }
+
     /** Live-Probe T-020 (2026-11-21): „stadtleben.anzahl: 12“ meldete „Keine Änderung“ und blieb bei 4. */
     @Test
     void townLifeChangesAreTakenOver() throws Exception {

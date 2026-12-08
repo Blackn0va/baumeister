@@ -77,7 +77,10 @@ final class ReloadPlan {
 
         boolean replace = false;
         Set<String> buildKeys = pick(changed, ReloadPlan::isBuildKey);
-        if (!in.active().equals(in.fresh())) {
+        // claude.* steht nicht in Settings, sondern in ClaudeRoute.Config – ohne den zweiten Teil blieb eine Änderung
+        // (modus: ersatz) bis zum Neustart wirkungslos (live 2026-12-08).
+        boolean claudeChanged = buildKeys.stream().anyMatch(k -> k.startsWith("claude."));
+        if (!in.active().equals(in.fresh()) || claudeChanged) {
             String which = buildKeys.isEmpty() ? "" : " (" + String.join(", ", buildKeys) + ")";
             if (in.buildBusy()) {
                 lines.add("Bau- und LLM-Einstellungen" + which + " warten: Der laufende Auftrag behält die alten. "
@@ -174,8 +177,10 @@ final class ReloadPlan {
     }
 
     static boolean isBuildKey(String key) {
+        // claude. seit 2026-12-08: ClaudeRoute hängt an den LLM-Clients des BuildService. Ohne diesen Zweig meldete
+        // /bm neuladen nach „modus: ersatz“ „Keine Änderung“ und Claude blieb aus (live gesehen am Tag der Einführung).
         return key.startsWith("npc.") || key.startsWith("llm.") || key.startsWith("bau.")
-                || key.startsWith("helfer.") || key.equals("pläne-speichern");
+                || key.startsWith("helfer.") || key.startsWith("claude.") || key.equals("pläne-speichern");
     }
 
     /** Schlüssel, deren Wert sich unterscheidet – auch neu dazugekommene und entfernte. */
