@@ -156,9 +156,9 @@ $('abmelden').addEventListener('click', async () => {
 // Drei Bereiche (Wunsch 2026-12-06: „das eine ist System, das andere Minecraft, dann MCP“), je mit eigenen Seiten.
 // Die Seiten behalten ihre alten Namen, damit Lesezeichen wie #konsole weiter funktionieren.
 const BEREICHE = {
-  system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['automatik', 'Automatik'], ['test', 'Sicherheit']],
-  minecraft: [['leitstand', 'Leitstand'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['plugin', 'Plugin'], ['plugins', 'Plugins'], ['mods', 'Mods'],
-    ['knoten', 'Knoten']],
+  system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['speicher', 'Speicher'], ['automatik', 'Automatik'], ['test', 'Sicherheit']],
+  minecraft: [['leitstand', 'Leitstand'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['fehlerbild', 'Fehlerbild'],
+    ['eigenschaften', 'server.properties'], ['plugin', 'Plugin'], ['plugins', 'Plugins'], ['mods', 'Mods'], ['knoten', 'Knoten']],
   werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
     ['erreichbarkeit', 'Erreichbarkeit']],
   mcp: [['mcp', 'MCP-Zugänge'], ['ki', 'KI'], ['api', 'API-Tester']],
@@ -202,7 +202,10 @@ function wechsle(name) {
   if (name === 'spielerbuch') ladeSpielerbuch();
   if (name === 'automatik') ladeAutomatik();
   if (name === 'plugins') ladePlugins();
-  if (name === 'übersicht') ladeVerlauf();
+  if (name === 'übersicht') { ladeVerlauf(); ladeAktivität(); }
+  if (name === 'speicher') ladeSpeicher(false);
+  if (name === 'eigenschaften') ladeEigenschaften();
+  if (name === 'fehlerbild') ladeFehlerbild();
   if (name === 'notizen') ladeNotizen();
   if (name === 'aufgaben') ladeAufgaben();
   if (name === 'ablage') ladeAblage();
@@ -1886,6 +1889,189 @@ $('plugin-formular').addEventListener('submit', async (ev) => {
   if (!await frage('Plugin einspielen?', text + '\n\n' + (v < 0 ? 'Ohne Neustart – wirkt beim nächsten.' : 'Danach Neustart in ' + v + ' s mit Ansage.'), 'Einspielen')) return;
   aktion(ev.submitter, async () => { const r = await api('plugins/einspielen', { id, vorlauf: v }); ladePlugins(); ladeÜbersicht(); return r.antwort; });
 });
+
+// ---------------------------------------------------------------- Aktivität (Übersicht)
+
+const WOCHENTAGE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+
+// Heatmap Wochentag × Stunde aus dem 7-Tage-Verlauf. Farbe = Spieler im Mittel (relativ zur vollsten Stunde), leer =
+// nicht gemessen (Dashboard lief nicht). Gezeichnet aus div-Zellen statt Canvas: Tooltip (title) und Tastatur gratis.
+async function ladeAktivität() {
+  let d;
+  try { d = await api('aktivität'); } catch (e) { return; }
+  const box = $('aktivität');
+  const zellen = new Map(d.zellen.map((z) => [(z[0] - 1) * 24 + z[1], z]));
+  const max = Math.max(0.01, ...d.zellen.map((z) => z[4]));
+  const kinder = [el('span', { class: 'hm-ecke' })];
+  for (let h = 0; h < 24; h++) kinder.push(el('span', { class: 'hm-kopf', text: h % 3 === 0 ? String(h) : '' }));
+  let ruhig = null;
+  for (let t = 0; t < 7; t++) {
+    kinder.push(el('span', { class: 'hm-tag', text: WOCHENTAGE[t] }));
+    for (let h = 0; h < 24; h++) {
+      const z = zellen.get(t * 24 + h);
+      if (!z) { kinder.push(el('span', { class: 'hm-zelle leer', title: WOCHENTAGE[t] + ' ' + h + ' Uhr: nicht gemessen' })); continue; }
+      const stufe = z[4] <= 0 ? 0 : Math.min(5, 1 + Math.floor((z[4] / max) * 4.999));
+      kinder.push(el('span', { class: 'hm-zelle s' + stufe,
+        title: WOCHENTAGE[t] + ' ' + h + '–' + (h + 1) + ' Uhr: ' + zahl(z[4], 1) + ' Spieler im Mittel, Spitze ' + z[5]
+          + ', ' + z[3] + ' von ' + z[2] + ' min mit Spielern' + (z[6] >= 0 ? ', TPS ' + zahl(z[6], 1) : '') }));
+      if (z[2] >= 50 && (!ruhig || z[4] < ruhig[4] || (z[4] === ruhig[4] && z[3] < ruhig[3]))) ruhig = z;
+    }
+  }
+  box.replaceChildren(...kinder);
+  const teile = [];
+  if (d.voll.length) teile.push('Am vollsten: ' + WOCHENTAGE[d.voll[0] - 1] + ' ' + d.voll[1] + ' Uhr');
+  if (ruhig) teile.push('ruhigste gemessene Stunde: ' + WOCHENTAGE[ruhig[0] - 1] + ' ' + ruhig[1] + ' Uhr (gut für Neustarts)');
+  teile.push(Math.round(d.minuten / 60) + ' h gemessen, Zeitzone ' + d.zeitzone);
+  $('aktivität-info').textContent = teile.join(' · ');
+}
+
+// ---------------------------------------------------------------- Speicher
+
+// Breite über CSSOM (style.width), nicht als style-Attribut: Die CSP ohne 'unsafe-inline' verwirft Attribute.
+function balken(box, liste, gesamt) {
+  box.replaceChildren(...liste.map((b) => {
+    const füllung = el('div');
+    füllung.style.width = Math.max(0.5, (b.bytes / Math.max(1, gesamt)) * 100).toFixed(1) + '%';
+    return el('div', { class: 'belegung' },
+      el('div', { class: 'belegung-kopf' }, el('span', null, el('strong', { text: b.name }), ' ', el('small', { class: 'neben', text: b.art + ' · ' + (b.dateien === 1 ? '1 Datei' : b.dateien.toLocaleString('de-DE') + ' Dateien') })),
+        el('span', { text: bytes(b.bytes) })),
+      el('div', { class: 'balken' }, füllung));
+  }));
+  if (!liste.length) box.append(el('p', { class: 'neben', text: 'Keine Daten.' }));
+}
+
+async function ladeSpeicher(neu) {
+  let d;
+  try { d = await api('speicher' + (neu ? '?neu=ja' : '')); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  $('speicher-summe').textContent = bytes(d.gesamt);
+  $('speicher-platte').textContent = d.platte.frei != null
+    ? 'im Ordner ' + d.ordner + ' · Platte: ' + bytes(d.platte.frei) + ' frei von ' + bytes(d.platte.gesamt) : '';
+  $('speicher-stand').textContent = 'gemessen ' + zeit(d.stand_ms) + ' in ' + d.dauer_ms + ' ms'
+    + (d.unlesbar ? ' · ' + d.unlesbar + ' Dateien nicht lesbar' : '');
+  balken($('speicher-balken'), d.bereiche, d.gesamt);
+  const welt = d.welten.reduce((s, w) => s + w.bytes, 0);
+  balken($('speicher-welten'), d.welten, welt);
+  $('speicher-dateien').replaceChildren(...d['größte'].map((f) => el('tr', null,
+    el('td', null, el('code', { text: f.pfad })), el('td', { text: bytes(f.bytes) }), el('td', { text: zeit(f.zeit_ms) }))));
+  for (const [art, a] of Object.entries(d['aufräumbar'])) {
+    $('aufräumen-' + art).textContent = 'Älter als ' + a.tage + ' Tage: ' + a.anzahl + (art === 'logs' ? ' Dateien' : ' Ordner')
+      + ', ' + bytes(a.bytes) + '.';
+  }
+}
+
+$('speicher-neu').addEventListener('click', (e) => aktion(e.target, () => ladeSpeicher(true)));
+for (const b of document.querySelectorAll('[data-aufräumen]')) {
+  b.addEventListener('click', async () => {
+    const art = b.dataset['aufräumen'];
+    const tage = $('aufräumen-' + art + '-tage').value;
+    const was = art === 'logs' ? 'gepackte Logs und absturz-*.log' : 'Plugin-Sicherungen (die neueste bleibt)';
+    if (!await frage('Endgültig löschen?', was + ', älter als ' + tage + ' Tage. Das lässt sich nicht rückgängig machen.', 'Löschen')) return;
+    aktion(b, async () => { const r = await api('speicher/aufräumen', { art, tage }); ladeSpeicher(true); return r.antwort; });
+  });
+}
+
+// ---------------------------------------------------------------- server.properties
+
+const eig = { stand: '', einträge: [], geändert: new Map() };
+
+async function ladeEigenschaften() {
+  let d;
+  try { d = await api('eigenschaften'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  eig.stand = d.stand;
+  eig.einträge = d['einträge'];
+  eig.geändert.clear();
+  zeichneEigenschaften();
+}
+
+function zeichneEigenschaften() {
+  const box = $('eigenschaften');
+  const filter = $('eig-filter').value.toLowerCase();
+  const alle = $('eig-alle').checked;
+  box.replaceChildren();
+  const liste = [...eig.einträge].sort((a, b) => (b['änderbar'] - a['änderbar']));
+  for (const e of liste) {
+    const k = e['schlüssel'];
+    if (!alle && !e['änderbar']) continue;
+    if (filter && !k.toLowerCase().includes(filter) && !(e.hilfe || '').toLowerCase().includes(filter)) continue;
+    const wert = eig.geändert.has(k) ? eig.geändert.get(k) : e.wert;
+    let feld;
+    if (!e['änderbar']) {
+      feld = el('code', { class: 'neben', text: e.verborgen ? '(verborgen)' : (e.wert || '–') });
+    } else if (e.typ === 'bool' || e.typ === 'wahl') {
+      feld = el('select', null, ...e.optionen.map((o) => el('option', { value: o, text: e.typ === 'bool' ? (o === 'true' ? 'an (true)' : 'aus (false)') : o })));
+      feld.value = wert;
+    } else {
+      feld = el('input', { value: wert, inputmode: e.typ === 'ganz' ? 'numeric' : 'text' });
+      if (e.typ === 'text') feld.classList.add('breit');
+    }
+    const zeile = el('div', { class: 'einstellung' + (eig.geändert.has(k) ? ' geändert' : '') },
+      el('div', null, el('code', { text: k }),
+        e['änderbar'] && e.typ === 'ganz' ? el('small', { class: 'neben', text: '  ' + e.min + ' – ' + e.max }) : null,
+        e.hilfe ? el('p', { class: 'neben', text: e.hilfe }) : null),
+      feld);
+    if (e['änderbar']) {
+      feld.addEventListener('change', () => {
+        if (feld.value === e.wert) eig.geändert.delete(k); else eig.geändert.set(k, feld.value);
+        zeile.classList.toggle('geändert', eig.geändert.has(k));
+        zeigeEigÄnderungen();
+      });
+    }
+    box.append(zeile);
+  }
+  if (!box.children.length) box.append(el('p', { class: 'neben', text: 'Nichts gefunden.' }));
+  zeigeEigÄnderungen();
+}
+
+function zeigeEigÄnderungen() {
+  const n = eig.geändert.size;
+  $('eig-geändert').textContent = n ? n + ' geändert' : '';
+  $('eig-speichern').disabled = n === 0;
+}
+
+$('eig-filter').addEventListener('input', zeichneEigenschaften);
+$('eig-alle').addEventListener('change', zeichneEigenschaften);
+$('eig-speichern').addEventListener('click', async (ev) => {
+  const liste = [...eig.geändert].map(([k, v]) => k + ' = ' + v).join('\n');
+  if (!await frage('server.properties speichern?', liste + '\n\nDie alte Fassung wird gesichert. Minecraft übernimmt die Werte erst beim nächsten Neustart.', 'Speichern')) return;
+  const felder = { stand: eig.stand };
+  for (const [k, v] of eig.geändert) felder['w.' + k] = v;
+  await aktion(ev.target, async () => { const r = await api('eigenschaften', felder); await ladeEigenschaften(); return r.antwort; });
+});
+$('eig-neustart').addEventListener('click', async (ev) => {
+  if (!await frage('Minecraft neu starten?', 'Neustart in 5 Minuten mit Ansage im Spiel (abbrechbar).', 'Planen')) return;
+  aktion(ev.target, async () => { await api('plan', { ziel: 'minecraft', aktion: 'neustart', vorlauf: 300 }); ladeÜbersicht(); return 'Neustart geplant – wird im Spiel angesagt.'; });
+});
+
+// ---------------------------------------------------------------- Fehlerbild
+
+async function ladeFehlerbild() {
+  const tage = $('fb-tage').value;
+  let log;
+  let ab;
+  try { [log, ab] = await Promise.all([api('fehlerbild/log?tage=' + tage), api('fehlerbild/abstürze')]); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
+  $('fb-info').textContent = log.meldungen + ' Meldungen in ' + log.muster_gesamt + ' Mustern · ' + log.quellen.join(', ')
+    + (log['übersprungen'] ? ' · ' + log['übersprungen'] + ' Dateien übersprungen' : '');
+  $('fb-muster').replaceChildren(...log.muster.map((m) => el('tr', null,
+    el('td', { class: 'rechts' }, el('strong', { text: m.anzahl.toLocaleString('de-DE') })),
+    el('td', null, el('span', { class: 'marke-status ' + (m.stufe === 'WARN' ? 'warn' : 'fehler'), text: m.stufe })),
+    el('td', null, el('div', { text: m.beispiel }), el('small', { class: 'neben', text: m.quelle + (m.anzahl > 1 ? ' · Muster: ' + m.muster : '') })),
+    el('td', { class: 'neben', text: m.letztes + (m.anzahl > 1 ? ' (seit ' + m.erstes + ')' : '') }))));
+  if (!log.muster.length) $('fb-muster').append(el('tr', null, el('td', { colspan: 4, class: 'neben', text: 'Keine Warnungen oder Fehler im Zeitraum.' })));
+  $('fb-abstürze-anzahl').textContent = ab.berichte.length === 1 ? '1 Bericht' : ab.berichte.length + ' Berichte';
+  $('fb-abstürze').replaceChildren(...ab.berichte.map((b) => el('tr', null,
+    el('td', { text: b.zeit || zeit(b.zeit_ms) }), el('td', { text: b.beschreibung || '–' }),
+    el('td', null, el('code', { text: b.ausnahme || '–' })),
+    el('td', { class: 'rechts' }, el('button', { class: 'klein leise', text: 'Lesen', onclick: (e) => aktion(e.target, async () => {
+      const r = await api('fehlerbild/absturz?name=' + encodeURIComponent(b.name));
+      const pre = $('fb-bericht');
+      pre.hidden = false;
+      pre.textContent = r.text;
+      pre.scrollIntoView({ block: 'nearest' });
+    }) })))));
+}
+
+$('fb-tage').addEventListener('change', ladeFehlerbild);
+$('fb-laden').addEventListener('click', (e) => aktion(e.target, ladeFehlerbild));
 
 $('palette-knopf').addEventListener('click', öffnePalette);
 

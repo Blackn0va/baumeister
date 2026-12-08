@@ -298,6 +298,28 @@ final class McpEndpoint {
                         "claude-opus-5-5, claude-sonnet-5-5 oder claude-haiku-5-5"), 1, 'S',
                 (a, c) -> String.valueOf(dash.ki().askClaude(a.s("modell"), "medium", List.of(new KiLink.Turn("user",
                         nz(a.s("frage")))), c.by()).get("text"))));
+        // ------------------------------------------------ Pflege (lesen, 2026-12-08)
+        t.add(new Tool("speicher", "Speicherbelegung", "Minecraft-Ordner: Bereiche (Welt, Logs, Plugins, "
+                + "Plugin-Sicherungen …), Dimensionen der Welt, die 15 größten Dateien, freier Platz und was das "
+                + "Aufräumen freigäbe.", schema("neu?", "boolean", "true = neu messen statt Zwischenspeicher (10 min)"),
+                0, 'L', (a, c) -> dash.speicher().scan(a.b("neu"))));
+        t.add(new Tool("absturzberichte", "Absturzberichte", "Absturzberichte des Minecraft-Servers (crash-reports) mit "
+                + "Zeit, Beschreibung und Ausnahme, neueste zuerst.", schema(), 0, 'L',
+                (a, c) -> dash.fehlerbild().reports()));
+        t.add(new Tool("absturzbericht_lesen", "Absturzbericht lesen", "Einen Absturzbericht lesen (höchstens 256 KiB).",
+                schema("name", "string", "Dateiname aus absturzberichte"), 0, 'L',
+                (a, c) -> dash.fehlerbild().report(a.s("name"))));
+        t.add(new Tool("log_fehlerbild", "Fehlerbild", "Warnungen und Fehler aus dem Server-Log zu Mustern gebündelt "
+                + "(Zahlen, UUIDs, Namen als Platzhalter) mit Anzahl, erstem und letztem Auftreten.", schema("tage?",
+                "integer", "gepackte Logs so viele Tage zurück (0–7, Vorgabe 1)"), 0, 'L',
+                (a, c) -> dash.fehlerbild().patterns((int) a.n("tage", 1), java.time.LocalDate.now())));
+        t.add(new Tool("aktivitaet", "Aktivität", "Spieler je Wochentag und Stunde der letzten 7 Tage: [wochentag "  // umlaut-ok: MCP-Namen nur [a-z_]
+                + "1=Mo, stunde, minuten, minuten_mit_spielern, spieler_mittel, spitze, tps_mittel] – z. B. für die "
+                + "ruhigste Zeit für einen Neustart.", schema(), 0, 'L',
+                (a, c) -> ls().metriken.heatmap(java.time.ZoneId.systemDefault())));
+        t.add(new Tool("server_eigenschaften", "server.properties", "Einträge aus server.properties; Geheimnisse ohne "
+                + "Wert, änderbare mit Typ, Grenzen und Erklärung.", schema(), 0, 'L',
+                (a, c) -> dash.eigenschaften().read()));
         // ------------------------------------------------ verwalten
         t.add(new Tool("zeitplan_setzen", "Zeitplan-Eintrag", "Ansage oder Konsolenbefehl täglich zu einer Uhrzeit oder "
                 + "alle N Minuten. Ohne nr neu anlegen, mit nr ändern. stop/restart/reload sind gesperrt.",
@@ -416,6 +438,20 @@ final class McpEndpoint {
                 "Dateiname, z. B. Baumeister-0.2.0.jar", "vorlauf_s?", "integer", "Neustart nach so vielen Sekunden; "
                 + "fehlt = ohne"), 2, 'D', (a, c) -> dash.plugins().rollback(a.s("datei"), (int) a.n("vorlauf_s", -1),
                 c.by())));
+        t.add(new Tool("server_eigenschaft_setzen", "server.properties ändern", "Einen der freigegebenen Werte in "
+                + "server.properties ändern (Sicherung durch den Server; wirkt nach dem nächsten Neustart). RCON, Ports "
+                + "und online-mode sind gesperrt.", schema("schluessel", "string", "z. B. motd, max-players, "  // umlaut-ok: MCP-Namen nur [a-z_]
+                + "view-distance", "wert", "string", "neuer Wert"), 2, 'D', (a, c) -> {
+                    String base = (String) dash.eigenschaften().read().get("stand");
+                    Map<String, String> ch = new TreeMap<>();
+                    ch.put(nz(a.s("schluessel")), nz(a.s("wert")));  // umlaut-ok: MCP-Namen nur [a-z_]
+                    return dash.eigenschaften().save(base, ch, c.by());
+                }));
+        t.add(new Tool("aufraeumen", "Aufräumen", "Alte Logs (*.log.gz, absturz-*.log) oder alte Plugin-Sicherungen "  // umlaut-ok: MCP-Namen nur [a-z_]
+                + "(plugins-backup-JJJJ-MM-TT, die neueste bleibt) endgültig löschen. Vorher mit speicher ansehen.",
+                schema("art", "string", "logs oder plugin-sicherungen", "tage", "integer",
+                        "Mindestalter in Tagen (7–365)"), 2, 'D',
+                (a, c) -> dash.speicher().cleanup(a.s("art"), (int) a.n("tage", -1), c.by())));
         t.add(new Tool("pakete_aktualisieren", "Paketlisten holen", "apt-get update im Hintergrund.", schema(), 2, 'S',
                 (a, c) -> dash.packageAction("aktualisieren", c.by())));
         t.add(new Tool("pakete_einspielen", "Updates einspielen", "apt-get upgrade im Hintergrund (ohne Entfernen).",

@@ -296,3 +296,20 @@ input.zahl { width: 5rem; }
 #zp-liste tr.aus { opacity: 0.55; }
 #zp-form .wachsen { flex: 1 1 16em; }
 .zp-art { font-size: 0.78rem; padding: 0.05rem 0.4rem; border-radius: 0.3rem; background: #2a2140; color: #c4b5fd; }
+
+/* ---------------------------------------------------------------- Pflege (2026-12-08): Aktivität, Speicher */
+.heatmap { display: grid; grid-template-columns: 2rem repeat(24, minmax(0, 1fr)); gap: 2px; font-size: 0.72rem; }
+.hm-kopf, .hm-tag { color: var(--leise); text-align: center; font-variant-numeric: tabular-nums; }
+.hm-tag { text-align: left; }
+.hm-zelle { aspect-ratio: 1.6; border-radius: 0.2rem; background: var(--panel2); min-height: 0.9rem; }
+.hm-zelle.leer { background: transparent; outline: 1px dashed #2f2d4266; outline-offset: -1px; }
+.hm-zelle.s1 { background: #8b5cf633; }
+.hm-zelle.s2 { background: #8b5cf666; }
+.hm-zelle.s3 { background: #8b5cf699; }
+.hm-zelle.s4 { background: #8b5cf6cc; }
+.hm-zelle.s5 { background: #8b5cf6; }
+.belegung-kopf { display: flex; justify-content: space-between; gap: 0.6rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.belegung .balken { margin-top: 0.25rem; }
+.großwert.klein-groß { font-size: 1.6rem; }
+.aufräumen { display: flex; flex-direction: column; gap: 1rem; }
+.einstellung input.breit { font-family: ui-monospace, Consolas, monospace; }

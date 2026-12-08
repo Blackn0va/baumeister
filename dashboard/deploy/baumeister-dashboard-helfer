@@ -31,6 +31,14 @@ MAX_KONFIG=524288
 PLUGINS=${BAUMEISTER_PLUGINS:-/srv/minecraft/plugins}
 MAX_PLUGIN=104857600
 CLAUDE_SCHLUESSEL=${BAUMEISTER_CLAUDE_SCHLUESSEL:-/etc/baumeister-claude/api.key}
+# server.properties (2026-12-08) und ihre Sicherungen; Minecraft-Ordner fürs Aufräumen.
+MINECRAFT=${BAUMEISTER_MINECRAFT:-/srv/minecraft}
+EIGENSCHAFTEN=${BAUMEISTER_SERVER_PROPERTIES:-$MINECRAFT/server.properties}
+EIGENSCHAFTEN_SICHERUNG="$(dirname "$EIGENSCHAFTEN")/sicherung-server-properties"
+MAX_EIGENSCHAFTEN=65536
+# Zeilen, die das Dashboard nie ändern darf: Ohne RCON wäre das Dashboard blind, Ports und online-mode sind
+# Sicherheitsgrenzen, die Management-Schnittstelle trägt ein Geheimnis. Gegenstück: ServerEigenschaften.FELDER.
+GESCHUETZT='^[[:space:]]*(enable-rcon|rcon\.|management-server-|server-ip|server-port|query\.|enable-query|level-name|online-mode)'  # umlaut-ok
 
 ende() {
     echo "#ende $1"
@@ -164,6 +172,63 @@ case "$zeile" in
         cp -p "$quelle" "$PLUGINS/$datei.neu" && mv -f "$PLUGINS/$datei.neu" "$PLUGINS/$datei" \
             && { echo "zurückgeholt aus $quelle"; ende 0; }
         ende 1 ;;
+    "eigenschaften schreiben "[0-9]*)
+        # server.properties als Nutzlast (wie config.yml). Der Helfer glaubt dem Dashboard nicht: Die geschützten Zeilen
+        # (GESCHUETZT) müssen alt und neu identisch sein, sonst Exit 2 – auch ein übernommenes Dashboard schaltet so  # umlaut-ok
+        # weder RCON ab noch online-mode aus. Wer diese Prüfung entfernt, macht die Feldliste im Java-Code zur
+        # einzigen Schranke.  # umlaut-ok
+        n=${zeile#eigenschaften schreiben }
+        case "$n" in ''|*[!0-9]*) echo "ungültige Länge"; ende 2 ;; esac
+        [ "${#n}" -le 6 ] && [ "$n" -gt 0 ] && [ "$n" -le "$MAX_EIGENSCHAFTEN" ] || { echo "Länge außerhalb 1..$MAX_EIGENSCHAFTEN"; ende 2; }
+        [ -f "$EIGENSCHAFTEN" ] || { echo "server.properties fehlt"; ende 1; }
+        tmp=$(mktemp) || ende 1
+        head -c "$n" > "$tmp"
+        if [ "$(stat -c %s "$tmp")" != "$n" ]; then
+            rm -f "$tmp"; echo "Nutzlast unvollständig"; ende 2
+        fi
+        if ! iconv -f UTF-8 -t UTF-8 "$tmp" >/dev/null 2>&1 || [ "$(tr -d '\000' < "$tmp" | wc -c)" != "$n" ]; then
+            rm -f "$tmp"; echo "kein gültiges UTF-8"; ende 2
+        fi
+        if [ "$(grep -E "$GESCHUETZT" "$EIGENSCHAFTEN" | sort)" != "$(grep -E "$GESCHUETZT" "$tmp" | sort)" ]; then  # umlaut-ok: Variablenname ASCII
+            rm -f "$tmp"; echo "geschützte Einträge (RCON, Ports, online-mode, level-name) dürfen sich nicht ändern"; ende 2
+        fi
+        mkdir -p "$EIGENSCHAFTEN_SICHERUNG" && chmod 700 "$EIGENSCHAFTEN_SICHERUNG"
+        cp -p "$EIGENSCHAFTEN" "$EIGENSCHAFTEN_SICHERUNG/server-$(date +%Y%m%d-%H%M%S-%N).properties" || { rm -f "$tmp"; ende 1; }
+        ls -1t "$EIGENSCHAFTEN_SICHERUNG"/server-*.properties 2>/dev/null | tail -n +21 | xargs -r rm -f
+        # Rechte wie vorher (0644): rcon.password steht darin, aber das war schon so – Minecraft schreibt sie selbst
+        # mit 0644. Strenger wäre schön, bräche aber das Lesen durch das Dashboard (level-name, Anzeige).
+        cp "$tmp" "$EIGENSCHAFTEN.neu" && chmod 644 "$EIGENSCHAFTEN.neu" && mv -f "$EIGENSCHAFTEN.neu" "$EIGENSCHAFTEN" \
+            && { rm -f "$tmp"; echo "server.properties ersetzt"; ende 0; }
+        rm -f "$tmp" "$EIGENSCHAFTEN.neu"
+        ende 1 ;;
+    "aufraeumen logs "[0-9]*|"aufraeumen plugin-sicherungen "[0-9]*)  # umlaut-ok: Protokoll nur ASCII
+        # Alte Logs oder alte Plugin-Sicherungen löschen (2026-12-08). Gegenstück mit denselben Regeln: Speicher.java.
+        # Mindestalter 7 Tage; von den Plugin-Sicherungen bleibt die neueste immer (plugin zurueck holt aus ihr).  # umlaut-ok
+        read -r _ art tage <<< "$zeile"
+        [[ "$tage" =~ ^[0-9]{1,3}$ ]] && [ "$tage" -ge 7 ] && [ "$tage" -le 365 ] || { echo "Tage außerhalb 7..365"; ende 2; }
+        anzahl=0; bytes=0
+        if [ "$art" = logs ]; then
+            [ -d "$MINECRAFT/logs" ] || { echo "logs fehlt"; ende 1; }
+            # -mmin statt -mtime: „älter als genau N Tage“ wie in Speicher.java (-mtime +N hieße N+1 Tage).
+            while IFS='|' read -r f s; do
+                [ -n "$f" ] || continue
+                rm -f -- "$MINECRAFT/logs/$f" && { anzahl=$((anzahl + 1)); bytes=$((bytes + s)); }
+            done < <(find "$MINECRAFT/logs" -maxdepth 1 -type f \( -name '*.log.gz' -o -name 'absturz-*.log' \) \
+                -mmin +$((tage * 1440)) -printf '%f|%s\n')
+        else
+            grenze=$(date -d "$tage days ago" +%F) || ende 1
+            neueste=$(find "$MINECRAFT" -mindepth 1 -maxdepth 1 -type d -name 'plugins-backup-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' -printf '%f\n' | sort | tail -n 1)
+            while read -r d; do
+                [ -n "$d" ] && [ "$d" != "$neueste" ] || continue
+                datum=${d#plugins-backup-}
+                [[ "$datum" < "$grenze" ]] || continue
+                # Nur Dateigrößen wie Speicher.java – du -sb zählte unter Linux 4 KiB je Ordner mit.
+                s=$(find "$MINECRAFT/$d" -type f -printf '%s\n' | awk '{ s += $1 } END { print s + 0 }')
+                rm -rf -- "${MINECRAFT:?}/$d" && { anzahl=$((anzahl + 1)); bytes=$((bytes + s)); }
+            done < <(find "$MINECRAFT" -mindepth 1 -maxdepth 1 -type d -name 'plugins-backup-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' -printf '%f\n' | sort)
+        fi
+        echo "gelöscht: $anzahl ($bytes Byte)"
+        ende 0 ;;
     "konfig wiederherstellen")
         letzte=$(ls -1t "$KONFIG_SICHERUNG"/config-*.yml 2>/dev/null | head -n 1)
         [ -n "$letzte" ] || { echo "keine Sicherung"; ende 1; }

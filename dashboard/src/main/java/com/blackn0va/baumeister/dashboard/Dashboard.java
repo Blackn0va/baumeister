@@ -59,6 +59,9 @@ final class Dashboard {
     private final PluginAdmin plugin;
     private final KiLink ki;
     private final PluginVerwaltung pluginVerwaltung;
+    private final Speicher speicher;
+    private final ServerEigenschaften eigenschaften;
+    private final Fehlerbild fehlerbild;
 
     private final Cache<List<Map<String, String>>> services;
     private final Cache<Map<String, Object>> minecraft;
@@ -76,6 +79,9 @@ final class Dashboard {
         this.pluginVerwaltung = new PluginVerwaltung(cfg.minecraftDir(), clock, helper, this);
         this.ki = new KiLink(cfg.claudeUrl(), cfg.claudeToken(), cfg.relayLocal());
         this.plugin = new PluginAdmin(cfg.minecraftDir(), cfg.relayStatus(), helper, this::rconCommand);
+        this.speicher = new Speicher(cfg.minecraftDir(), clock, helper, java.time.ZoneId.systemDefault());
+        this.eigenschaften = new ServerEigenschaften(cfg.minecraftDir(), helper);
+        this.fehlerbild = new Fehlerbild(cfg.minecraftDir());
         this.services = new Cache<>(clock, Duration.ofSeconds(3), this::readServices);
         this.minecraft = new Cache<>(clock, Duration.ofSeconds(5), this::readMinecraft);
         this.packages = new Cache<>(clock, Duration.ofMinutes(10), this::readPackages);
@@ -103,6 +109,18 @@ final class Dashboard {
 
     KiLink ki() {
         return ki;
+    }
+
+    Speicher speicher() {
+        return speicher;
+    }
+
+    ServerEigenschaften eigenschaften() {
+        return eigenschaften;
+    }
+
+    Fehlerbild fehlerbild() {
+        return fehlerbild;
     }
 
     /** API-Schlüssel an den Helfer; leer = entfernen. Der Schlüssel steht nie im Log und kommt nie zurück. */

@@ -98,6 +98,59 @@
         </div>
         <p class="neben" id="vl-info"></p>
       </article>
+      <article class="karte breit">
+        <h2>Wann wird gespielt? <small class="neben">letzte 7 Tage, je Wochentag und Stunde</small></h2>
+        <div id="aktivität" class="heatmap"></div>
+        <p class="neben" id="aktivität-info"></p>
+      </article>
+    </section>
+
+    <!-- ======================================================== Speicher -->
+    <section data-seite="speicher" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Speicher <small class="neben" id="speicher-stand"></small></h2>
+        <div class="zeile">
+          <span id="speicher-summe" class="großwert klein-groß"></span>
+          <span id="speicher-platte" class="neben"></span>
+          <button id="speicher-neu" class="klein">Neu messen</button>
+        </div>
+        <div id="speicher-balken" class="balkenliste"></div>
+      </article>
+      <article class="karte">
+        <h2>Welt nach Dimension</h2>
+        <div id="speicher-welten" class="balkenliste"></div>
+      </article>
+      <article class="karte">
+        <h2>Aufräumen</h2>
+        <p class="neben">Löscht endgültig. latest.log, gc.log und die neueste Plugin-Sicherung bleiben immer.</p>
+        <div class="aufräumen">
+          <div>
+            <strong>Alte Logs</strong> <small class="neben">*.log.gz, absturz-*.log</small>
+            <p id="aufräumen-logs" class="neben"></p>
+            <div class="zeile">
+              <label for="aufräumen-logs-tage">älter als</label>
+              <select id="aufräumen-logs-tage"><option value="7">7 Tage</option><option value="14">14 Tage</option><option value="30" selected>30 Tage</option><option value="90">90 Tage</option></select>
+              <button data-aufräumen="logs" class="warnung">Löschen</button>
+            </div>
+          </div>
+          <div>
+            <strong>Alte Plugin-Sicherungen</strong> <small class="neben">plugins-backup-JJJJ-MM-TT</small>
+            <p id="aufräumen-plugin-sicherungen" class="neben"></p>
+            <div class="zeile">
+              <label for="aufräumen-plugin-sicherungen-tage">älter als</label>
+              <select id="aufräumen-plugin-sicherungen-tage"><option value="7">7 Tage</option><option value="14" selected>14 Tage</option><option value="30">30 Tage</option><option value="90">90 Tage</option></select>
+              <button data-aufräumen="plugin-sicherungen" class="warnung">Löschen</button>
+            </div>
+          </div>
+        </div>
+      </article>
+      <article class="karte breit">
+        <h2>Größte Dateien</h2>
+        <table class="tabelle">
+          <thead><tr><th>Datei</th><th>Größe</th><th>Geändert</th></tr></thead>
+          <tbody id="speicher-dateien"></tbody>
+        </table>
+      </article>
     </section>
 
     <!-- ======================================================== Leitstand -->
@@ -324,6 +377,51 @@
           <button id="einstellung-speichern" class="primär" disabled>Speichern und neu laden</button>
         </div>
         <div id="einstellungen" class="einstellungen"></div>
+      </article>
+    </section>
+
+    <!-- ======================================================== Eigenschaften -->
+    <section data-seite="eigenschaften" class="raster" hidden>
+      <article class="karte breit">
+        <h2>server.properties <small class="neben">wirkt nach dem nächsten Neustart von Minecraft</small></h2>
+        <div class="zeile">
+          <input id="eig-filter" class="filter" placeholder="Suchen …">
+          <label class="neben"><input type="checkbox" id="eig-alle"> auch nicht änderbare zeigen</label>
+          <span id="eig-geändert" class="neben"></span>
+          <button id="eig-speichern" class="primär" disabled>Speichern</button>
+          <button id="eig-neustart" class="leise">Neustart in 5 min mit Ansage …</button>
+        </div>
+        <p class="neben">RCON, Ports, online-mode und level-name sind gesperrt – der Server prüft das selbst noch einmal. Geheimnisse werden nicht angezeigt.</p>
+        <div id="eigenschaften" class="einstellungen"></div>
+      </article>
+    </section>
+
+    <!-- ======================================================== Fehlerbild -->
+    <section data-seite="fehlerbild" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Warnungen und Fehler im Log <small class="neben" id="fb-info"></small></h2>
+        <div class="zeile">
+          <label for="fb-tage">Zeitraum</label>
+          <select id="fb-tage">
+            <option value="0">nur latest.log</option>
+            <option value="1" selected>+ gestern</option>
+            <option value="3">+ 3 Tage</option>
+            <option value="7">+ 7 Tage</option>
+          </select>
+          <button id="fb-laden" class="klein">Neu lesen</button>
+        </div>
+        <table class="tabelle">
+          <thead><tr><th>Anzahl</th><th>Stufe</th><th>Meldung</th><th>Zuletzt</th></tr></thead>
+          <tbody id="fb-muster"></tbody>
+        </table>
+      </article>
+      <article class="karte breit">
+        <h2>Absturzberichte <small class="neben" id="fb-abstürze-anzahl"></small></h2>
+        <table class="tabelle">
+          <thead><tr><th>Zeit</th><th>Beschreibung</th><th>Ausnahme</th><th class="rechts"></th></tr></thead>
+          <tbody id="fb-abstürze"></tbody>
+        </table>
+        <pre id="fb-bericht" class="log" hidden></pre>
       </article>
     </section>
 

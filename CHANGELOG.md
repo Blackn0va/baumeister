@@ -5,6 +5,13 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Dashboard-Pflege:** Seite System → Speicher (Bereiche, Welt je Dimension, die 15 größten Dateien, freier Platz)
+  mit Aufräumen alter Logs und Plugin-Sicherungen (Mindestalter 7 Tage, die neueste Sicherung bleibt); Minecraft →
+  Fehlerbild (Warnungen und Fehler aus dem Log zu Mustern gebündelt, Absturzberichte lesen); Minecraft →
+  server.properties (24 freigegebene Werte, Geheimnisse verborgen, RCON/Ports/online-mode gesperrt – der Helfer prüft
+  das selbst noch einmal); Übersicht → „Wann wird gespielt?“ (Wochentag × Stunde, ruhigste Stunde für Neustarts).
+  MCP: speicher, aufraeumen, log_fehlerbild, absturzberichte, absturzbericht_lesen, aktivitaet, server_eigenschaften, <!-- umlaut-ok -->
+  server_eigenschaft_setzen.
 - **Bewegungsspuren im Leitstand:** Wer verfolgt wird, zieht eine Linie über die Karte (letzte 2 h, ältere Punkte
   blasser) und zeigt die gelaufene Strecke. Spuren 24 h, alle 15 s, nur bei Bewegung; MCP `spieler_spur`.
 - **Zeitplan in der Automatik:** eigene Ansagen und Konsolenbefehle täglich zu einer Uhrzeit oder alle N Minuten,

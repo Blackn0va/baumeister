@@ -5,10 +5,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Verlauf über 7 Tage: je Minute CPU %, RAM %, Spieler, TPS (1 min). Vorher gab es nur 30 Minuten im Speicher
@@ -118,6 +123,54 @@ final class Metriken {
             m = Math.max(m, p.players);
         }
         return m;
+    }
+
+    /**
+     * Aktivität je Wochentag und Stunde aus dem 7-Tage-Verlauf (2026-12-08): „Wann wird gespielt, und wann ist ein
+     * Neustart am wenigsten störend?“ – vorher nur aus der Kurve zu erraten. Je Zelle [wochentag 1–7 (Mo–So), stunde,
+     * gemessene Minuten, Minuten mit Spielern, Spieler im Mittel, Spitze, TPS im Mittel]; Zellen ohne Messung fehlen.
+     * Sieben Tage heißt: jede Zelle steht für genau einen Tag – die Karte zeigt die letzte Woche, keinen Durchschnitt.
+     */
+    synchronized Map<String, Object> heatmap(ZoneId zone) {
+        double[][] cell = new double[7 * 24][6]; // minuten, mit_spielern, summe_spieler, spitze, summe_tps, n_tps
+        for (Point p : points) {
+            ZonedDateTime t = Instant.ofEpochMilli(p.time).atZone(zone);
+            double[] c = cell[(t.getDayOfWeek().getValue() - 1) * 24 + t.getHour()];
+            c[0]++;
+            if (p.players > 0) {
+                c[1]++;
+            }
+            if (p.players >= 0) {
+                c[2] += p.players;
+                c[3] = Math.max(c[3], p.players);
+            }
+            if (p.tps >= 0) {
+                c[4] += p.tps;
+                c[5]++;
+            }
+        }
+        List<Object> cells = new ArrayList<>();
+        double busiest = -1;
+        int busiestIdx = -1;
+        for (int i = 0; i < cell.length; i++) {
+            double[] c = cell[i];
+            if (c[0] == 0) {
+                continue;
+            }
+            double avg = Math.round(c[2] / c[0] * 100) / 100.0;
+            cells.add(List.of(i / 24 + 1, i % 24, (long) c[0], (long) c[1], avg, (long) c[3],
+                    c[5] == 0 ? -1 : Math.round(c[4] / c[5] * 10) / 10.0));
+            if (avg > busiest) {
+                busiest = avg;
+                busiestIdx = i;
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("zellen", cells);
+        out.put("zeitzone", zone.getId());
+        out.put("minuten", points.size());
+        out.put("voll", busiestIdx < 0 ? List.of() : List.of(busiestIdx / 24 + 1, busiestIdx % 24));
+        return out;
     }
 
     synchronized int size() {

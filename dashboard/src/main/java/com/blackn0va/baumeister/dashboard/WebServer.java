@@ -338,6 +338,13 @@ final class WebServer {
                     json(ex, 200, ok(m));
                 }
                 case "pakete" -> json(ex, 200, ok(dash.packages(false)));
+                case "speicher" -> json(ex, 200, ok(dash.speicher().scan("ja".equals(q.get("neu")))));
+                case "eigenschaften" -> json(ex, 200, ok(dash.eigenschaften().read()));
+                case "fehlerbild/abstürze" -> json(ex, 200, ok(Map.of("berichte", dash.fehlerbild().reports())));
+                case "fehlerbild/absturz" -> json(ex, 200, ok(Map.of("text", dash.fehlerbild().report(q.get("name")))));
+                case "fehlerbild/log" -> json(ex, 200, ok(dash.fehlerbild().patterns((int) longOf(q.get("tage"), 1),
+                        java.time.LocalDate.now())));
+                case "aktivität" -> json(ex, 200, ok(ls().metriken.heatmap(java.time.ZoneId.systemDefault())));
                 default -> throw new Dashboard.UserError(404, "Unbekannte Route.");
             }
             return;
@@ -450,6 +457,17 @@ final class WebServer {
                 });
                 json(ex, 200, ok(dash.plugin().saveSettings(f.get("stand"), changes, by)));
             }
+            case "eigenschaften" -> {
+                Map<String, String> changes = new java.util.TreeMap<>();
+                f.forEach((k, v) -> {
+                    if (k.startsWith("w.")) {
+                        changes.put(k.substring(2), v);
+                    }
+                });
+                json(ex, 200, ok(dash.eigenschaften().save(f.get("stand"), changes, by)));
+            }
+            case "speicher/aufräumen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.speicher().cleanup(
+                    f.getOrDefault("art", ""), (int) longOf(f.get("tage"), -1), by)));
             case "plugin/aktion" -> json(ex, 200, Map.of("ok", true, "antwort",
                     dash.plugin().quick(f.get("aktion"), by)));
             case "knoten" -> json(ex, 200, Map.of("ok", true, "antwort",
