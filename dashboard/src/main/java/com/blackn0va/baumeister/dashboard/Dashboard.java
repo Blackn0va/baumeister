@@ -82,7 +82,8 @@ final class Dashboard {
         this.plugin = new PluginAdmin(cfg.minecraftDir(), cfg.relayStatus(), helper, this::rconCommand);
         this.speicher = new Speicher(cfg.minecraftDir(), clock, helper, java.time.ZoneId.systemDefault());
         this.eigenschaften = new ServerEigenschaften(cfg.minecraftDir(), helper);
-        this.fehlerbild = new Fehlerbild(cfg.minecraftDir());
+        this.fehlerbild = new Fehlerbild(cfg.minecraftDir(),
+                cfg.accessFile().toAbsolutePath().getParent().resolve("fehlerbild-quittiert.txt"));
         this.baumeister = new BaumeisterLink(cfg.minecraftDir(), clock, this::rconCommand);
         this.services = new Cache<>(clock, Duration.ofSeconds(3), this::readServices);
         this.minecraft = new Cache<>(clock, Duration.ofSeconds(5), this::readMinecraft);

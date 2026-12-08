@@ -522,6 +522,8 @@ final class WebServer {
                 });
                 json(ex, 200, ok(dash.eigenschaften().save(f.get("stand"), changes, by)));
             }
+            case "fehlerbild/quittieren" -> json(ex, 200, Map.of("ok", true, "geändert", dash.fehlerbild().ack(
+                    f.get("schlüssel"), f.get("muster"), !"nein".equals(f.get("an")), java.time.LocalDateTime.now())));
             case "baumeister/vera" -> json(ex, 200, Map.of("ok", true, "antwort", dash.baumeister().vera(
                     f.get("spieler"), f.get("aktion"), f.get("text"), f.get("welt"), f.get("x"), f.get("y"), f.get("z"),
                     by)));

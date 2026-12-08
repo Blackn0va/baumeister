@@ -1400,6 +1400,11 @@ function zeichneKarte() {
     ctx.fillStyle = '#fbbf24';
     ctx.fillText('Baustelle ' + Math.round(100 * bm.bau.gesetzt / Math.max(1, bm.bau.gesamt)) + ' %', px + 10 * dpr, pz + 4 * dpr);
   }
+  for (const c of (bm && bm.chronik) || []) {
+    if (c.welt !== karte.welt || c.x == null || c.ergebnis !== 'gebaut') continue;
+    ctx.fillStyle = 'rgba(251,191,36,0.55)';
+    ctx.fillRect((c.x - links) * s - 3 * dpr, (c.z - oben) * s - 3 * dpr, 6 * dpr, 6 * dpr);
+  }
   for (const v of (bm && bm.vera) || []) {
     if (v.welt !== karte.welt || v.x == null) continue;
     const px = (v.x - links) * s;
@@ -1488,6 +1493,14 @@ function zeigeBaumeister() {
         f.querySelector('input').focus();
       } })))));
   if (!vera.length) liste.append(el('li', { class: 'neben', text: 'Vera ist gerade bei niemandem (im Spiel: /bm begleiter).' }));
+  const chronik = bm.chronik || [];
+  $('bm-chronik-anzahl').textContent = chronik.length ? chronik.length + ' seit dem Serverstart' : 'noch leer';
+  $('bm-chronik').replaceChildren(...chronik.slice(0, 15).map((c) => el('li', { title: c.auftrag },
+    el('span', { class: 'punkt ' + (c.ergebnis === 'gebaut' ? 'ok' : String(c.ergebnis).startsWith('abgebrochen') ? 'warn' : 'fehler') }),
+    el('span', { class: 'chronik-text' }, el('strong', { text: c.besitzer }), ' ', c.auftrag || '–',
+      el('small', { class: 'neben', text: ' · ' + zeit(c.zeit_ms) + ' · ' + c.ergebnis + (c['blöcke'] ? ' · ' + c['blöcke'].toLocaleString('de-DE') + ' Blöcke' : '')
+        + (c.rechner ? ' · ' + c.rechner : '') })),
+    c.x != null ? el('button', { class: 'klein leise', text: 'Karte', onclick: () => zeigeSpieler({ name: c.besitzer, welt: c.welt, x: c.x, y: c.y, z: c.z }, true) }) : null)));
   $('bm-bau').textContent = bm.bau ? 'Bau läuft (' + bm.bau.besitzer + '): ' + bm.bau.gesetzt.toLocaleString('de-DE') + ' von ' + bm.bau.gesamt.toLocaleString('de-DE') + ' Blöcken' + (bm.bau.welt ? ' · ' + bm.bau.welt + ' ' + bm.bau.x + ' ' + bm.bau.z : '') : '';
   // Wer baut: der Baumeister oder Vera eines Spielers, der online ist.
   const wer = $('bm-wer');
@@ -2228,13 +2241,22 @@ async function ladeFehlerbild() {
   let ab;
   try { [log, ab] = await Promise.all([api('fehlerbild/log?tage=' + tage), api('fehlerbild/abstürze')]); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
   $('fb-info').textContent = log.meldungen + ' Meldungen in ' + log.muster_gesamt + ' Mustern · ' + log.quellen.join(', ')
-    + (log['übersprungen'] ? ' · ' + log['übersprungen'] + ' Dateien übersprungen' : '');
-  $('fb-muster').replaceChildren(...log.muster.map((m) => el('tr', null,
+    + (log['übersprungen'] ? ' · ' + log['übersprungen'] + ' Dateien übersprungen' : '')
+    + (log.quittiert ? ' · ' + log.quittiert + ' quittiert' + ($('fb-alle').checked ? '' : ' (ausgeblendet)') : '');
+  const zeigen = log.muster.filter((m) => $('fb-alle').checked || !m.quittiert);
+  $('fb-muster').replaceChildren(...zeigen.map((m) => el('tr', { class: m.quittiert ? 'quittiert' : '' },
     el('td', { class: 'rechts' }, el('strong', { text: m.anzahl.toLocaleString('de-DE') })),
     el('td', null, el('span', { class: 'marke-status ' + (m.stufe === 'WARN' ? 'warn' : 'fehler'), text: m.stufe })),
     el('td', null, el('div', { text: m.beispiel }), el('small', { class: 'neben', text: m.quelle + (m.anzahl > 1 ? ' · Muster: ' + m.muster : '') })),
-    el('td', { class: 'neben', text: m.letztes + (m.anzahl > 1 ? ' (seit ' + m.erstes + ')' : '') }))));
-  if (!log.muster.length) $('fb-muster').append(el('tr', null, el('td', { colspan: 4, class: 'neben', text: 'Keine Warnungen oder Fehler im Zeitraum.' })));
+    el('td', { class: 'neben', text: m.letztes + (m.anzahl > 1 ? ' (seit ' + m.erstes + ')' : '')
+      + (m.quittiert_am && !m.quittiert ? ' · nach Quittung (' + m.quittiert_am + ') wieder aufgetreten' : '') }),
+    el('td', { class: 'rechts' }, el('button', { class: 'klein leise', text: m.quittiert ? 'Zurücknehmen' : 'Quittieren',
+      onclick: (e) => aktion(e.target, async () => {
+        await api('fehlerbild/quittieren', { 'schlüssel': m['schlüssel'], muster: m.muster, an: m.quittiert ? 'nein' : 'ja' });
+        ladeFehlerbild();
+        return m.quittiert ? 'Quittung zurückgenommen.' : 'Quittiert – erscheint erst wieder, wenn es erneut auftritt.';
+      }) })))));
+  if (!zeigen.length) $('fb-muster').append(el('tr', null, el('td', { colspan: 4, class: 'neben', text: 'Keine Warnungen oder Fehler im Zeitraum.' })));
   $('fb-abstürze-anzahl').textContent = ab.berichte.length === 1 ? '1 Bericht' : ab.berichte.length + ' Berichte';
   $('fb-abstürze').replaceChildren(...ab.berichte.map((b) => el('tr', null,
     el('td', { text: b.zeit || zeit(b.zeit_ms) }), el('td', { text: b.beschreibung || '–' }),
@@ -2249,6 +2271,7 @@ async function ladeFehlerbild() {
 }
 
 $('fb-tage').addEventListener('change', ladeFehlerbild);
+$('fb-alle').addEventListener('change', ladeFehlerbild);
 $('fb-laden').addEventListener('click', (e) => aktion(e.target, ladeFehlerbild));
 
 // ---------------------------------------------------------------- Sicherheitsschlüssel (WebAuthn, 2026-12-08)

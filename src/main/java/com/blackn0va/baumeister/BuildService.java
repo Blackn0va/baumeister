@@ -220,6 +220,10 @@ final class BuildService {
     private List<String> activeFixes = List.of();
     private int activeRounds = 0;
     private List<String> pendingFixes = List.of();
+    /** Wer den nächsten Plan gerechnet hat (BuildChronicle.source); leer = unbekannt. Wie pendingFixes je Auftrag. */
+    private String pendingSource = "";
+    /** Wer den laufenden Plan gerechnet hat – für die Bauchronik beim Ende (onJobFinished). */
+    private String activeSource = "";
     private int pendingRounds = 0;
 
     /** Auftragstext wie er ans LLM ging (ohne Helfer- und Plot-Angabe) – so ordnet die App das Ergebnis zu. */
@@ -234,6 +238,9 @@ final class BuildService {
 
     private void reportResult(Request r, String outcome, String reason, long blocks, List<String> fixes,
             int rounds) {
+        // Abgesagt/verworfen auch in die Bauchronik des Dashboards (gebaute Aufträge trägt onJobFinished ein).
+        BuildChronicle.add(System.currentTimeMillis(), r.ownerName(), orderText(r), outcome
+                + (reason == null || reason.isBlank() ? "" : ": " + Texts.clean(reason, 120)), blocks, r.feet(), "");
         ResultReporter rr = plugin.resultReporter();
         if (rr != null) {
             rr.report(orderText(r), outcome, reason, blocks, r.plot() == null ? "" : r.plot().id(), fixes, rounds);
@@ -809,6 +816,7 @@ final class BuildService {
         thinking = false;
         Texts.say(npc.name(), npcLocation(r.feet()), r.sender(), Texts.clean(plan.reply(), 200));
         showWarnings(r, build);
+        pendingSource = "ohne KI";
         startJob(r, build, json, false);
         return true;
     }
@@ -1080,6 +1088,7 @@ final class BuildService {
                     + Texts.clean(String.join(", ", ok.repairs()), 200) + ".");
         }
         pendingFixes = ok.repairs();
+        pendingSource = BuildChronicle.source(reply.computedBy());
         pendingRounds = attempt + 1;
         boolean update = plan.isUpdate() && r.memory() != null;
         if (plan.isUpdate() && r.memory() == null) {
@@ -1178,11 +1187,14 @@ final class BuildService {
         if (conflict != null) {
             List<String> keptFixes = pendingFixes;
             int keptRounds = pendingRounds;
+            String keptSource = pendingSource;
             pendingFixes = List.of();
             pendingRounds = 0;
+            pendingSource = "";
             boolean queued = deferred.offer(r.ownerName(), () -> {
                 pendingFixes = keptFixes;
                 pendingRounds = keptRounds;
+                pendingSource = keptSource;
                 startJob(r, planned, plannedJson, update);
             });
             if (!queued) {
@@ -1201,8 +1213,10 @@ final class BuildService {
         // startConfirmed setzt ihn nach „ja“ zurück (seit 2026-11-01; vorher meldete die App dann nichts).
         List<String> fixes = pendingFixes;
         int rounds = pendingRounds;
+        String source = pendingSource;
         pendingFixes = List.of();
         pendingRounds = 0;
+        pendingSource = "";
         PlotLayout.Frame pf = plotFrame(r);
         Placed placed = pf != null && plannedJson != null ? onPlot(r, pf, planned, plannedJson)
                 : new Placed(planned, plannedJson);
@@ -1432,6 +1446,7 @@ final class BuildService {
         // Nur der LLM-Weg setzt pending*; Schnellaufträge und Rückfall starten ohne – dann leer/0.
         activeFixes = fixes;
         activeRounds = rounds;
+        activeSource = source;
         active = new BuildJob(plugin, npc, settings, r.ownerId(), r.ownerName(), checkAs, rightsOf, r.sender(),
                 List.copyOf(actions), stepNames, center, front, by, helpers, asked.isPresent() || standing != null,
                 this::onJobFinished).cap(r.cap());
@@ -1896,6 +1911,10 @@ final class BuildService {
         }
         if (active == job && activeKind != LedgerKind.REPAIR && job.done() >= job.total() && job.undoable()) {
             record(job, activeKind == LedgerKind.UPDATE, activeLedgerOrder, activeLedgerInfo);
+        }
+        if (active == job && job.undoable()) {
+            BuildChronicle.add(System.currentTimeMillis(), job.ownerName(), activeOrder,
+                    job.done() >= job.total() ? "gebaut" : "abgebrochen", job.placed(), job.center(), activeSource);
         }
         ResultReporter rr = plugin.resultReporter();
         if (rr != null && active == job && reportsToApp(activeOrder)) {

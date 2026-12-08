@@ -179,6 +179,10 @@
             <div class="zeile">
               <button id="bm-platzieren" class="primär klein">Bauauftrag auf der Karte …</button>
             </div>
+            <details id="bm-chronik-box">
+              <summary>Bauchronik <small id="bm-chronik-anzahl" class="neben"></small></summary>
+              <ul id="bm-chronik" class="dienstliste chronik"></ul>
+            </details>
             <form id="bm-auftrag" class="stapel" hidden>
               <p class="neben" id="bm-ort"></p>
               <div class="zeile">
@@ -430,15 +434,17 @@
         <div class="zeile">
           <label for="fb-tage">Zeitraum</label>
           <select id="fb-tage">
-            <option value="0">nur latest.log</option>
+            <option value="0">seit dem letzten Serverstart</option>
             <option value="1" selected>+ gestern</option>
             <option value="3">+ 3 Tage</option>
             <option value="7">+ 7 Tage</option>
           </select>
           <button id="fb-laden" class="klein">Neu lesen</button>
+          <label class="schalter"><input type="checkbox" id="fb-alle"> auch quittierte zeigen</label>
         </div>
+        <p class="neben">„Quittieren“ blendet ein bekanntes Muster aus, bis es danach wieder auftritt.</p>
         <table class="tabelle">
-          <thead><tr><th>Anzahl</th><th>Stufe</th><th>Meldung</th><th>Zuletzt</th></tr></thead>
+          <thead><tr><th>Anzahl</th><th>Stufe</th><th>Meldung</th><th>Zuletzt</th><th class="rechts"></th></tr></thead>
           <tbody id="fb-muster"></tbody>
         </table>
       </article>

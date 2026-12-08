@@ -80,7 +80,7 @@ public final class Main {
         web.leitstand(leitstand);
         Automatik automatik = new Automatik(state.resolve("automatik.json"), Clock.systemDefaultZone(),
                 leitstand.ereignisse, new Automatik.Quellen(() -> stats.snapshot(), dash::minecraftNow,
-                        dash::servicesNow, () -> shop.erreichbarkeit().status()),
+                        dash::servicesNow, () -> shop.erreichbarkeit().status(), () -> claudeAlarmData(dash)),
                 new Automatik.Aktionen() {
                     @Override
                     public void neustartPlanen(int vorlaufS) throws Dashboard.UserError {
@@ -125,6 +125,32 @@ public final class Main {
             leitstand.saveMetrics();
             LOG.info("dashboard | beendet");
         }, "dashboard-ende"));
+    }
+
+    /**
+     * Daten für die Claude-Alarme der Automatik: Monatsbudget aus der Anbindung, letzter Fehler des Claude-Wegs aus der
+     * Statusdatei des Plugins. Fehlt etwas (Anbindung aus, Plugin ohne Statusdatei), fehlt nur der Schlüssel – kein
+     * Alarm aus Unwissen.
+     */
+    static java.util.Map<String, Object> claudeAlarmData(Dashboard dash) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        if (dash.ki().claudeStatus().get("stand") instanceof java.util.Map<?, ?> stand) {
+            if (stand.get("ausgegeben_eur") instanceof Number n) {
+                m.put("ausgegeben_eur", n);
+            }
+            if (stand.get("limit_eur") instanceof Number n) {
+                m.put("limit_eur", n);
+            }
+        }
+        try {
+            if (dash.baumeister().status().get("claude") instanceof java.util.Map<?, ?> c
+                    && c.get("letzter_fehler") instanceof String e) {
+                m.put("plugin_fehler", e);
+            }
+        } catch (IOException e) {
+            LOG.fine("dashboard | claude_alarm_ohne_plugin | grund=" + e.getMessage());
+        }
+        return m;
     }
 
     /** Takt-Aufgaben dürfen nie still sterben: scheduleAtFixedRate bricht nach der ersten Ausnahme ab. */

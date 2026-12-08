@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Bauchronik:** Das Plugin merkt sich die letzten 30 Aufträge (wer, was, wo, Ergebnis, Blöcke, wer gerechnet hat:
+  lokal, Claude, Knoten oder ohne KI) und gibt sie über die Statusdatei ans Dashboard – Liste im Leitstand, fertige
+  Bauten als Punkte auf der Karte.
+- **Fehlerbild quittieren:** bekannte Muster ausblenden, bis sie nach der Quittung wieder auftreten.
+- **Claude-Alarme:** Automatik meldet Budget ab 80 % und Fehler des Claude-Wegs im Baumeister (Feed und Webhook).
 - **Claude API für den Baumeister (optional):** `claude.modus` aus / ersatz (nur wenn kein lokales Modell antwortet) /
   immer, optional auch für Vera. Pläne von Claude bekommen einen größeren Rahmen (bis 250 Schritte, 800 000 Blöcke,
   380 Blöcke je Richtung – einstellbar), damit gehen riesige Bauten. Der Weg führt über die Claude-Anbindung auf dem

@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.time.Instant;
@@ -287,6 +288,34 @@ class PflegeTest {
         assertEquals(List.of("latest.log"), f.patterns(0, LocalDate.now()).get("quellen"), "0 Tage = nur latest.log");
         assertEquals("Username '…' tried to join", Fehlerbild.normalize("Username 'Bob' tried to join"));
         assertEquals("Spieler <uuid> fehlt", Fehlerbild.normalize("Spieler 0f8fad5b-d9cb-469f-a165-70867728950e fehlt"));
+    }
+
+    @Test
+    void acknowledgedPatternsHideUntilTheyHappenAgain() throws Exception {
+        Path logs = dir.resolve("mc/logs");
+        Files.createDirectories(logs);
+        Files.writeString(logs.resolve("latest.log"), "[10:00:00] [Server thread/ERROR]: "
+                + "[PlotSquared/SQLManager] PLOT AREA CANNOT BE NULL! SKIPPING PLOT!\n", StandardCharsets.UTF_8);
+        Fehlerbild f = new Fehlerbild(dir.resolve("mc"), dir.resolve("quittiert.txt"));
+        LocalDate today = LocalDate.now();
+        Map<String, Object> r = f.patterns(0, today);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> m = ((List<Map<String, Object>>) r.get("muster")).get(0);
+        assertEquals(false, m.get("quittiert"));
+        String key = (String) m.get("schlüssel");
+        f.ack(key, (String) m.get("muster"), true, java.time.LocalDateTime.of(today, java.time.LocalTime.of(11, 0)));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> after = ((List<Map<String, Object>>) f.patterns(0, today).get("muster")).get(0);
+        assertEquals(true, after.get("quittiert"), "vor der Quittung aufgetreten: ausgeblendet");
+        assertEquals(1, f.patterns(0, today).get("quittiert"));
+        Files.writeString(logs.resolve("latest.log"), "[12:00:00] [Server thread/ERROR]: "
+                + "[PlotSquared/SQLManager] PLOT AREA CANNOT BE NULL! SKIPPING PLOT!\n", StandardOpenOption.APPEND);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> again = ((List<Map<String, Object>>) f.patterns(0, today).get("muster")).get(0);
+        assertEquals(false, again.get("quittiert"), "nach der Quittung wieder aufgetreten: wieder sichtbar");
+        assertThrows(Dashboard.UserError.class, () -> f.ack("../x", "m", true, java.time.LocalDateTime.now()));
+        f.ack(key, "", false, java.time.LocalDateTime.now());
+        assertTrue(f.acks().isEmpty(), "zurückgenommen");
     }
 
     @Test

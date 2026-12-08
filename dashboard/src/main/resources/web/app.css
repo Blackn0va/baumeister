@@ -329,3 +329,9 @@ input.zahl { width: 5rem; }
 .lg-bau { background: #fbbf24; }
 #bm-text { width: 100%; resize: vertical; }
 input.zahl { width: 7rem; }
+
+/* ---------------------------------------------------------------- Chronik, Quittungen (2026-12-08) */
+#bm-chronik-box summary { cursor: pointer; color: var(--leise); font-size: 0.9rem; margin: 0.4rem 0; }
+.chronik li { align-items: flex-start; }
+.chronik-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 0.88rem; }
+tr.quittiert { opacity: 0.5; }

@@ -51,8 +51,18 @@ final class Automatik {
 
     /** Werte, die der Takt braucht – als Lieferanten, damit der Test sie setzen kann. */
     record Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
-            Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit) {
+            Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit,
+            Supplier<Map<String, Object>> claude) {
+
+        /** Ohne Claude-Quelle (Tests, Aufbau vor 2026-12-08). */
+        Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
+                Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit) {
+            this(rechner, minecraft, dienste, erreichbarkeit, Map::of);
+        }
     }
+
+    /** Claude-Budget: Alarm ab diesem Anteil des Monatslimits (Prozent). */
+    static final double CLAUDE_BUDGET_ALARM = 80;
 
     interface Aktionen {
         void neustartPlanen(int vorlaufS) throws Dashboard.UserError;
@@ -478,6 +488,20 @@ final class Automatik {
             String id = d.getOrDefault("Id", "?");
             setze("dienst:" + id, "failed".equals(d.get("ActiveState")), "Dienst " + id + " ist ausgefallen (failed).",
                     "Dienst " + id + " läuft wieder.");
+        }
+        // Claude (2026-12-08): Budget fast aufgebraucht, oder der Baumeister meldet einen Fehler vom Claude-Weg (Zeichen
+        // fehlt, Budget leer, kein Schlüssel). Vorher fiel beides erst auf, wenn ein Spieler „Claude: …“ im Chat las.
+        Map<String, Object> cl = quellen.claude().get();
+        if (cl.get("ausgegeben_eur") instanceof Number spent && cl.get("limit_eur") instanceof Number limit
+                && limit.doubleValue() > 0) {
+            double share = 100.0 * spent.doubleValue() / limit.doubleValue();
+            setze("claude:budget", share >= CLAUDE_BUDGET_ALARM, "Claude-Budget zu " + Math.round(share)
+                    + " % verbraucht (" + Math.round(spent.doubleValue() * 100) / 100.0 + " von " + limit + " €).",
+                    "Claude-Budget wieder unter " + Math.round(CLAUDE_BUDGET_ALARM) + " % (neuer Monat?).");
+        }
+        if (cl.get("plugin_fehler") instanceof String err) {
+            setze("claude:baumeister", !err.isBlank(), "Claude im Baumeister meldet: " + err,
+                    "Claude im Baumeister läuft wieder.");
         }
         for (Map<String, Object> z : quellen.erreichbarkeit().get()) {
             if (z.get("letztes") instanceof Map<?, ?> l) {

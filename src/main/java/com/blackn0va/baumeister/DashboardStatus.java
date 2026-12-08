@@ -108,6 +108,7 @@ final class DashboardStatus {
             m.put("bau", null);
         }
         m.put("claude", claude(plugin.claudeConfig()));
+        m.put("chronik", BuildChronicle.list());
         return m;
     }
 

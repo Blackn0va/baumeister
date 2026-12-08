@@ -112,6 +112,38 @@ class AutomatikTest {
     }
 
     @Test
+    void claudeBudgetAndPluginErrorsRaiseAlarms() throws Exception {
+        ZoneClock clock = new ZoneClock("2026-12-08T12:00:00Z", ZoneOffset.UTC);
+        Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
+        Map<String, Object> claude = new HashMap<>(Map.of("ausgegeben_eur", 70.0, "limit_eur", 90.0,
+                "plugin_fehler", ""));
+        Automatik a = new Automatik(dir.resolve("a.json"), clock, e, new Automatik.Quellen(() -> host, () -> mc,
+                () -> dienste, List::of, () -> claude), new Automatik.Aktionen() {
+                    @Override
+                    public void neustartPlanen(int vorlaufS) {
+                    }
+
+                    @Override
+                    public void berichtSchreiben(LocalDate tag) {
+                    }
+                });
+        a.tick();
+        assertFalse(e.since(0, 100).stream().anyMatch(x -> String.valueOf(x.get("text")).contains("Claude")),
+                "78 % – noch kein Alarm");
+        claude.put("ausgegeben_eur", 75.0);
+        claude.put("plugin_fehler", "Budget aufgebraucht");
+        a.tick();
+        List<String> texte = e.since(0, 100).stream().map(x -> String.valueOf(x.get("text"))).toList();
+        assertTrue(texte.stream().anyMatch(t -> t.contains("Claude-Budget zu 83 %")), texte.toString());
+        assertTrue(texte.stream().anyMatch(t -> t.contains("Claude im Baumeister meldet: Budget aufgebraucht")),
+                texte.toString());
+        claude.put("plugin_fehler", "");
+        a.tick();
+        assertTrue(e.since(0, 100).stream().anyMatch(x -> String.valueOf(x.get("text"))
+                .equals("Erledigt: Claude im Baumeister läuft wieder.")));
+    }
+
+    @Test
     void alarmsFireOnEnterAndRecoveryOnlyAndGoToWebhook() throws Exception {
         List<String> empfangen = new CopyOnWriteArrayList<>();
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 4);

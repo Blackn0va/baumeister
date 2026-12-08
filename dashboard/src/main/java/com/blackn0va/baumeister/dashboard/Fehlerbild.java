@@ -53,9 +53,73 @@ final class Fehlerbild {
     private static final Pattern DIGITS = Pattern.compile("-?\\d+(?:[.,]\\d+)?");
 
     private final Path dir;
+    /**
+     * Quittierte Muster (2026-12-08): „bekannt, ausblenden“. Datei im Zustandsordner des Dashboards, je Zeile
+     * schlüssel TAB zeitpunkt TAB muster. Ein quittiertes Muster erscheint wieder, sobald es NACH der Quittung erneut
+     * auftritt – sonst verschwände ein zurückgekehrter Fehler für immer. null = ohne Quittungen (Tests, alter Aufbau).
+     */
+    private final Path ackFile;
+    static final java.time.format.DateTimeFormatter STAMP =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     Fehlerbild(Path minecraftDir) {
+        this(minecraftDir, null);
+    }
+
+    Fehlerbild(Path minecraftDir, Path ackFile) {
         this.dir = minecraftDir;
+        this.ackFile = ackFile;
+    }
+
+    /** Kurzer, stabiler Schlüssel eines Musters (Stufe, Quelle, Muster). */
+    static String key(String level, String source, String pattern) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest((level + "|" + source + "|" + pattern)
+                    .getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(d, 0, 8);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 fehlt im JDK", e);
+        }
+    }
+
+    synchronized Map<String, String[]> acks() throws IOException {
+        Map<String, String[]> m = new LinkedHashMap<>();
+        if (ackFile == null || !Files.exists(ackFile)) {
+            return m;
+        }
+        for (String line : Files.readAllLines(ackFile, StandardCharsets.UTF_8)) {
+            String[] f = line.split("\t", 3);
+            if (f.length == 3 && f[0].matches("[0-9a-f]{16}")) {
+                m.put(f[0], f);
+            }
+        }
+        return m;
+    }
+
+    /** Muster quittieren (on=true) oder die Quittung zurücknehmen. */
+    synchronized boolean ack(String key, String pattern, boolean on, java.time.LocalDateTime now)
+            throws IOException, Dashboard.UserError {
+        if (ackFile == null) {
+            throw new Dashboard.UserError(503, "Quittungen sind hier nicht eingerichtet.");
+        }
+        if (key == null || !key.matches("[0-9a-f]{16}")) {
+            throw new Dashboard.UserError(400, "Ungültiger Musterschlüssel.");
+        }
+        Map<String, String[]> m = acks();
+        boolean changed = on ? m.put(key, new String[] {key, STAMP.format(now), cut(pattern == null ? "" : pattern
+                .replaceAll("[\\t\\r\\n]", " "), 200)}) == null : m.remove(key) != null;
+        if (m.size() > 500) {
+            throw new Dashboard.UserError(409, "Höchstens 500 quittierte Muster.");
+        }
+        StringBuilder b = new StringBuilder();
+        for (String[] f : m.values()) {
+            b.append(f[0]).append('\t').append(f[1]).append('\t').append(f[2]).append('\n');
+        }
+        Path tmp = ackFile.resolveSibling(ackFile.getFileName() + ".neu");
+        Files.writeString(tmp, b, StandardCharsets.UTF_8);
+        Files.move(tmp, ackFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        return changed || on;
     }
 
     // ---------------------------------------------------------------- Absturzberichte
@@ -181,9 +245,26 @@ final class Fehlerbild {
         }
         List<Map<String, Object>> list = new ArrayList<>(groups.values());
         list.sort(Comparator.comparingInt((Map<String, Object> m) -> (Integer) m.get("anzahl")).reversed());
+        Map<String, String[]> acks = acks();
+        int hidden = 0;
+        for (Map<String, Object> g : list) {
+            String k = key((String) g.get("stufe"), (String) g.get("quelle"), (String) g.get("muster"));
+            g.put("schlüssel", k);
+            String[] a = acks.get(k);
+            // „letztes“ und Quittungszeit haben dasselbe Format JJJJ-MM-TT HH:MM:SS – als Text vergleichbar.
+            boolean quiet = a != null && String.valueOf(g.get("letztes")).compareTo(a[1]) <= 0;
+            g.put("quittiert", quiet);
+            if (a != null) {
+                g.put("quittiert_am", a[1]);
+            }
+            if (quiet) {
+                hidden++;
+            }
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("muster", list.size() > 50 ? new ArrayList<>(list.subList(0, 50)) : list);
         out.put("muster_gesamt", list.size());
+        out.put("quittiert", hidden);
         out.put("meldungen", lines[0]);
         out.put("quellen", sources);
         out.put("übersprungen", skipped);
