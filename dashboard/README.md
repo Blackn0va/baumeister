@@ -50,7 +50,7 @@ jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das
 
 **Navigation:** System · Minecraft · Werkstatt · MCP & KI, Konto rechts oben.
 
-**MCP-Werkzeuge (80) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
+**MCP-Werkzeuge (85) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
 (nur lesend / zerstörerisch), damit Claude vor heiklen Aufrufen nachfragt:
 - **lesen:** server_status, dienste, journal, verlauf, pakete_liste, sicherungen_liste, firewall_regeln,
   sicherheit_pruefen, datenbanken_pruefen, plugins_liste, bericht_heute, automatik, minecraft_status, server_log, log_suchen (auch gepackte Logs),
@@ -152,5 +152,9 @@ Unter Windows fehlen `/proc`, `systemctl` und der Helfer – die Seite zeigt dan
   über RCON, CSRF-Ablehnung, Planen und Abbrechen mit Ansage, Abmelden
 - ✅ Oberfläche lokal im Browser geprüft (Desktop und Handybreite)
 - ✅ Verwaltungsschicht live geprüft (Probe-Instanz auf dem Server): Knoten, Mods, Einstellungen speichern und zurück, veralteter Stand abgelehnt, Test-Center, MCP mit Umfangsgrenze, gemerktes Gerät
+- ✅ Leistung, Vorgenerierung, Grief-Wache und Takt-/Grief-Alarm live auf dev01 (2026-12-09): Leistungsdatei alle 5 s,
+  Vorgenerierung ≈ 8 Chunks/s bei MSPT 1–2 ms, CoreProtect-Auswertung über 7 Tage in 1,4 s
+- ⏳ Rollback aus der Schutz-Seite und „Gegenstände weg“ an einem echten Hotspot noch nicht live ausgelöst (kein Griefer,
+  niemand online); der Entfernen-Befehl selbst ist per RCON mit forceload geprüft
 - ⏳ Neustart des Rechners und „Updates einspielen“ aus dem Dashboard noch nicht live ausgelöst
 - ⏳ Claude-Anfrage erst mit hinterlegtem Schlüssel; Mitspieler-Knoten erst mit einem echten zweiten PC
