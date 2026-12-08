@@ -150,11 +150,18 @@ public final class PlanReview {
     private final ModuleLibrary modules;
     private final Context ctx;
     private final Optional<AttachPlanner.Wall> wall;
+    /** Rahmen des Plans (PlanParser.Bounds); größer für Pläne von Claude (2026-12-08). */
+    private final PlanParser.Bounds bounds;
 
     public PlanReview(PlanCompiler compiler, ModuleLibrary modules, Context ctx) {
+        this(compiler, modules, ctx, PlanParser.Bounds.DEFAULT);
+    }
+
+    public PlanReview(PlanCompiler compiler, ModuleLibrary modules, Context ctx, PlanParser.Bounds bounds) {
         this.compiler = compiler;
         this.modules = modules;
         this.ctx = ctx;
+        this.bounds = bounds;
         this.wall = AttachPlanner.choose(ctx.survey(), ctx.prompt());
     }
 
@@ -211,7 +218,7 @@ public final class PlanReview {
                 repairs.addAll(trees.notes());
                 LOG.info(() -> "plan | baum_gerichtet | " + String.join("; ", trees.notes()) + " versuch=" + attempt);
             }
-            BuildPlan plan = PlanParser.parse(json);
+            BuildPlan plan = PlanParser.parse(json, bounds);
             CompiledBuild build = compiler.compile(plan);
             // Module ohne erkannten Maschinenwunsch: nie mehr Reparaturrunde oder Absage (PlanAutoFix.MACHINE_SHARE).
             List<Integer> unwanted = RequestHints.unwantedModules(plan, ctx.hints());
@@ -226,7 +233,7 @@ public final class PlanReview {
                     if (stripped.isPresent()) {
                         json = stripped.get().json();
                         assistant = json;
-                        plan = PlanParser.parse(json);
+                        plan = PlanParser.parse(json, bounds);
                         build = compiler.compile(plan);
                         repairs.addAll(stripped.get().notes());
                         LOG.info(() -> String.format(Locale.ROOT, "plan | maschine_gerichtet | anzahl=%d anteil=%.2f "
@@ -290,7 +297,7 @@ public final class PlanReview {
             if (cells.isPresent()) {
                 json = cells.get().json();
                 assistant = json;
-                plan = PlanParser.parse(json);
+                plan = PlanParser.parse(json, bounds);
                 build = compiler.compile(plan);
                 repairs.addAll(cells.get().notes());
                 issues = lint(plan, build);
@@ -302,7 +309,7 @@ public final class PlanReview {
             if (hollow.isPresent()) {
                 json = hollow.get().json();
                 assistant = json;
-                plan = PlanParser.parse(json);
+                plan = PlanParser.parse(json, bounds);
                 build = compiler.compile(plan);
                 repairs.addAll(hollow.get().notes());
                 issues = lint(plan, build);
@@ -316,7 +323,7 @@ public final class PlanReview {
             if (doors.isPresent()) {
                 json = doors.get().json();
                 assistant = json;
-                plan = PlanParser.parse(json);
+                plan = PlanParser.parse(json, bounds);
                 build = compiler.compile(plan);
                 repairs.addAll(doors.get().notes());
                 issues = lint(plan, build);

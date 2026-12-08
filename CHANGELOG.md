@@ -5,6 +5,14 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Claude API für den Baumeister (optional):** `claude.modus` aus / ersatz (nur wenn kein lokales Modell antwortet) /
+  immer, optional auch für Vera. Pläne von Claude bekommen einen größeren Rahmen (bis 250 Schritte, 800 000 Blöcke,
+  380 Blöcke je Richtung – einstellbar), damit gehen riesige Bauten. Der Weg führt über die Claude-Anbindung auf dem
+  Server (eigenes Zeichen nur für Pläne, Monatsbudget, gestreamt bis 64 000 Token). Schalter im Dashboard unter KI.
+- **Vera und Baustelle im Dashboard:** Statusdatei des Plugins (`dashboard-status.json`, alle 5 s, nur bei Änderung)
+  zeigt Vera je Spieler und den laufenden Bau auf der Weltkarte. `/bm vera <spieler> komm|warte|folge|sag|geh|bau`
+  steuert sie; Bauauftrag per Klick auf die Karte, Höhe `boden` = oberster Block. MCP: baumeister_status,
+  vera_steuern, baumeister_bauen.
 - **Dashboard-Anmeldung mit YubiKey (FIDO2/WebAuthn):** Sicherheitsschlüssel registrieren und ohne Passwort anmelden
   (PIN + Berührung), auf Wunsch nur noch mit Schlüssel. Heikle Aktionen (Deploy, server.properties, Aufräumen,
   Updates, Zugänge) verlangen eine Bestätigung aus den letzten 15 Minuten. Dazu Sitzungsliste mit Beenden und ein

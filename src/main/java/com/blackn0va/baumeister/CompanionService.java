@@ -3869,4 +3869,129 @@ final class CompanionService {
     private Mannequin entity(Buddy b) {
         return entityById(b.entity);
     }
+
+    // ---------------------------------------------------------------- Server-Dashboard (2026-12-08)
+
+    /**
+     * Für die Statusdatei des Dashboards: je gerufenem Begleiter Besitzer, Ort und was sie tut. Hauptthread.
+     * Ohne Entity (Chunk entladen, gerade weggeschickt) fehlen die Koordinaten – die Seite zeigt sie dann nicht.
+     */
+    List<Map<String, Object>> dashboard() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Buddy b : buddies.values()) {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("name", settings == null ? "Vera" : settings.name());
+            m.put("besitzer", ownerName(b));
+            m.put("online", Bukkit.getPlayer(b.owner) != null);
+            Mannequin e = entity(b);
+            if (e != null) {
+                Location l = e.getLocation();
+                m.put("welt", l.getWorld().getName());
+                m.put("x", Math.round(l.getX() * 10) / 10.0);
+                m.put("y", Math.round(l.getY() * 10) / 10.0);
+                m.put("z", Math.round(l.getZ() * 10) / 10.0);
+            }
+            m.put("tut", b.thinking ? "denkt nach" : b.staying ? "wartet" : b.following ? "läuft hinterher"
+                    : "begleitet");
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** Aktionen von /bm vera (Konsole/Dashboard). */
+    static final List<String> REMOTE = List.of("komm", "warte", "folge", "sag", "geh", "bau");
+
+    /**
+     * Vera aus dem Dashboard steuern (2026-12-08): /bm vera &lt;spieler&gt; &lt;aktion&gt; …, nur Admins (BaumeisterCommand).
+     * Der Besitzer muss online sein – Vera gibt es nur bei ihm. „bau“ stellt Vera an die Baustelle und gibt den Auftrag
+     * im Namen des Besitzers auf (sein Rückgängig-Stapel, seine Meldungen im Chat), über denselben Weg wie
+     * /bm bauenbei. Liefert die Antwort für die Konsole. Hauptthread.
+     */
+    String remote(String[] args) {
+        String usage = "/bm vera <spieler> komm|warte|folge · sag <text> · geh <welt> <x> <y> <z> · "
+                + "bau <welt> <x> <y> <z> <n|o|s|w> <auftrag>";
+        if (args.length < 3 || !REMOTE.contains(args[2].toLowerCase(java.util.Locale.ROOT))) {
+            return usage;
+        }
+        Player p = Bukkit.getPlayerExact(args[1]);
+        if (p == null) {
+            return args[1] + " ist nicht online – Vera gibt es nur bei ihrem Spieler.";
+        }
+        String action = args[2].toLowerCase(java.util.Locale.ROOT);
+        if (buddies.get(p.getUniqueId()) == null || entity(buddies.get(p.getUniqueId())) == null) {
+            summon(p, false);
+        }
+        Buddy b = buddies.get(p.getUniqueId());
+        Mannequin m = b == null ? null : entity(b);
+        if (b == null || m == null) {
+            return "Vera ließ sich nicht rufen (Begleiter aus oder Welt gesperrt?).";
+        }
+        switch (action) {
+            case "komm" -> {
+                b.staying = false;
+                m.teleport(BuilderNpc.facing(beside(p), p.getEyeLocation()));
+                say(b, p, "Bin da!");
+                return "Vera ist bei " + p.getName() + ".";
+            }
+            case "warte" -> {
+                b.staying = true;
+                return "Vera wartet.";
+            }
+            case "folge" -> {
+                b.staying = false;
+                return "Vera folgt " + p.getName() + ".";
+            }
+            case "sag" -> {
+                String text = String.join(" ", java.util.Arrays.copyOfRange(args, 3, args.length)).strip();
+                if (text.isEmpty()) {
+                    return usage;
+                }
+                say(b, p, text);
+                return "Gesagt.";
+            }
+            default -> {
+                // geh / bau: Ziel lesen, Vera dorthin, dort warten lassen.
+                if (args.length < 7) {
+                    return usage;
+                }
+                World w = Bukkit.getWorld(args[3]);
+                if (w == null) {
+                    return "Welt " + args[3] + " gibt es nicht.";
+                }
+                int x;
+                int y;
+                int z;
+                try {
+                    x = Integer.parseInt(args[4]);
+                    z = Integer.parseInt(args[6]);
+                    // „boden“: auf dem obersten Block (Karte im Dashboard kennt keine Höhe).
+                    y = args[5].equalsIgnoreCase("boden") ? w.getHighestBlockYAt(x, z) + 1 : Integer.parseInt(args[5]);
+                } catch (NumberFormatException e) {
+                    return "Koordinaten ungültig.";
+                }
+                Location target = new Location(w, x + 0.5, ground(new Location(w, x, y, z), y), z + 0.5);
+                b.staying = true;
+                m.teleport(target);
+                if (action.equals("geh")) {
+                    say(b, p, "Ich warte bei " + x + " " + z + ".");
+                    return "Vera steht bei " + w.getName() + " " + x + " " + y + " " + z + ".";
+                }
+                if (args.length < 9) {
+                    return usage;
+                }
+                com.blackn0va.baumeister.plan.Orientation.Cardinal facing;
+                try {
+                    facing = com.blackn0va.baumeister.plan.Orientation.Cardinal.parse(args[7]);
+                } catch (IllegalArgumentException e) {
+                    return "Richtung n, o, s oder w.";
+                }
+                String order = String.join(" ", java.util.Arrays.copyOfRange(args, 8, args.length)).strip();
+                say(b, p, "Ich kümmere mich hier um: " + Texts.clean(order, 120));
+                plugin.service().requestAt(p, new Location(w, x, y, z), facing, order);
+                LOG.info(() -> "begleiter | fernauftrag | besitzer=" + p.getName() + " welt=" + w.getName() + " x=" + x
+                        + " y=" + y + " z=" + z + " richtung=" + facing);
+                return "Auftrag an Vera (" + p.getName() + ") bei " + x + " " + y + " " + z + ": " + order;
+            }
+        }
+    }
 }

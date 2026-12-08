@@ -37,6 +37,12 @@ final class ConfigCheck {
             Map.entry("llm.max-tokens", new Range(256, 8192)),
             Map.entry("llm.temperatur", new Range(0.0, 1.5)),
             Map.entry("llm.reparatur-versuche", new Range(0, 3)),
+            // Claude API (2026-12-08): Spiegel von ClaudeRoute.from (ClaudeRouteTest gleicht ab).
+            Map.entry("claude.max-tokens", new Range(1000, 64_000)),
+            Map.entry("claude.timeout-sekunden", new Range(30, 1800)),
+            Map.entry("claude.max-schritte", new Range(10, 500)),
+            Map.entry("claude.max-blöcke", new Range(10, 2_000_000)),
+            Map.entry("claude.max-ausdehnung", new Range(4, 512)),
             Map.entry("bau.ticks-pro-block", new Range(1, 40)),
             Map.entry("bau.max-blöcke", new Range(10, 1_000_000)),
             Map.entry("bau.max-ausdehnung", new Range(4, 380)),
@@ -74,7 +80,9 @@ final class ConfigCheck {
             Map.entry("stadtleben.bauen.pause-minuten", new Range(0, 120)));
 
     /** Schlüssel mit fester Auswahl. */
-    static final Map<String, List<String>> CHOICES = Map.of("erde.projektion", List.of("airocean", "sinus6"));
+    static final Map<String, List<String>> CHOICES = Map.of("erde.projektion", List.of("airocean", "sinus6"),
+            "claude.modus", List.of("aus", "ersatz", "immer"),
+            "claude.aufwand", List.of("low", "medium", "high", "xhigh"));
 
     /**
      * Ältere Schlüssel, die nicht mehr in der Vorlage stehen. stadt.overpass-url (eine Instanz, Configs vor

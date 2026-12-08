@@ -4,7 +4,9 @@
 
 Ein kleiner Java-Dienst (offizielles Anthropic-Java-SDK 3.8.0) auf dem Server. Er hält den API-Schlüssel und rechnet
 jede Anfrage vorab gegen das Monatsbudget. Das Dashboard spricht ihn über `127.0.0.1:18090` mit einem eigenen
-Zugangszeichen an und kennt den Schlüssel selbst nie.
+Zugangszeichen an und kennt den Schlüssel selbst nie. Seit 2026-12-08 rechnet er auch **Baupläne für das
+Baumeister-Plugin** (`POST /v1/plan`, eigenes Zeichen `plugin.token`, nur Pläne – keine freien Fragen): Ersatz, wenn
+kein lokales Modell läuft, oder für sehr große Bauten (`claude.*` in der config.yml des Plugins).
 
 | | |
 |---|---|
@@ -14,6 +16,8 @@ Zugangszeichen an und kennt den Schlüssel selbst nie.
 | Danach | echte Kosten aus `usage`, nach dem Modell, das geantwortet hat |
 | Kurs | `kurs.usd.eur` (Vorgabe 1,0 – rechnet eher zu viel) |
 | Ablehnungen | serverseitige Ausweichmodelle an (`fallbacks: default`) |
+| Baupläne | `/v1/plan`: gestreamt, bis 64 000 Token Ausgabe, Antwort als JSON nach dem Schema des Plugins (Structured Outputs; Zahlen- und Längengrenzen fallen aus dem Schema, das Plugin prüft sie selbst; lehnt die API das Schema ab, einmal mit dem Schema im System-Prompt) |
+| Zeichen | Dashboard: alles · Plugin (`/etc/baumeister-claude/plugin.token`): nur `/v1/stand` und `/v1/plan` |
 
 ## Einrichten
 
@@ -32,4 +36,5 @@ Den API-Schlüssel hinterlegst du selbst: im Dashboard unter **KI → API-Schlü
 
 - ✅ Budget, Ablehnung vor dem Aufruf, Monatswechsel, Zugangszeichen getestet (5 Tests)
 - ✅ Auf dem Server eingerichtet, Stand über das Dashboard abgefragt
-- ⏳ Erste echte Anfrage erst mit hinterlegtem Schlüssel
+- ✅ Bauplan-Weg: Schema-Bereinigung, Plugin-Zeichen nur für Pläne, Streaming-Pfad (8 Tests, Gegenproben je Schutz)
+- ⏳ Rückfall „Schema im Prompt“ bei einer echten 400 der API nicht ausgelöst (nur im Code)

@@ -31,11 +31,20 @@ public final class PlanParser {
     public static final int MAX_HOUSE_SIDE = 24;
     private static final int COORD_LIMIT = 200;
 
+    /**
+     * Rahmen eines Plans: Schritte und Koordinatengrenze. Vorher fest (60, ±200) – seit 2026-12-08 bekommen Pläne von
+     * Claude einen größeren Rahmen (ClaudeRoute, claude.max-schritte/-ausdehnung), Pläne des lokalen Modells weiter
+     * {@link #DEFAULT}.
+     */
+    public record Bounds(int maxSteps, int coordLimit) {
+        public static final Bounds DEFAULT = new Bounds(MAX_STEPS, COORD_LIMIT);
+    }
+
     private PlanParser() {
     }
 
     public static BuildPlan parse(String raw) throws PlanException {
-        return parse(raw, MAX_STEPS);
+        return parse(raw, Bounds.DEFAULT);
     }
 
     /**
@@ -43,6 +52,11 @@ public final class PlanParser {
      * PlotLayout.MAX_STEPS) – die Grenze des LLM bleibt die Grammatik und MAX_STEPS.
      */
     public static BuildPlan parse(String raw, int maxSteps) throws PlanException {
+        return parse(raw, new Bounds(maxSteps, COORD_LIMIT));
+    }
+
+    public static BuildPlan parse(String raw, Bounds bounds) throws PlanException {
+        int maxSteps = bounds.maxSteps();
         JsonObject root = parseObject(raw);
         String design = optString(root, "design", "");
         String reply = optString(root, "reply", "");
@@ -66,7 +80,7 @@ public final class PlanParser {
             if (!arr.get(i).isJsonObject()) {
                 throw new PlanException("Schritt " + (i + 1) + " ist kein Objekt.");
             }
-            steps.add(parseStep(arr.get(i).getAsJsonObject(), i + 1));
+            steps.add(parseStep(arr.get(i).getAsJsonObject(), i + 1, bounds.coordLimit()));
         }
         return new BuildPlan(design, reply, mode, List.copyOf(steps));
     }
@@ -154,7 +168,7 @@ public final class PlanParser {
         return JsonParser.parseString(normalize(raw).json()).getAsJsonObject();
     }
 
-    private static Step parseStep(JsonObject o, int n) throws PlanException {
+    private static Step parseStep(JsonObject o, int n, int coordLimit) throws PlanException {
         String opName = optString(o, "op", "");
         Op op;
         try {
@@ -182,9 +196,9 @@ public final class PlanParser {
                 throw new PlanException("Schritt " + n + " (logic): " + e.getMessage());
             }
         }
-        Pos from = optVec(o, "from", n);
-        Pos to = optVec(o, "to", n);
-        Pos pos = optVec(o, "pos", n);
+        Pos from = optVec(o, "from", n, coordLimit);
+        Pos to = optVec(o, "to", n, coordLimit);
+        Pos pos = optVec(o, "pos", n, coordLimit);
         int radius = optInt(o, "radius", 0, n);
         // Bauformen haben eigene Vorgaben (Burgmauer 6, Mauer 5; Brücke und Baum 0 = rechnet die Form selbst).
         int height = optInt(o, "height", Structures.defaultHeight(op), n);
@@ -294,7 +308,7 @@ public final class PlanParser {
         }
     }
 
-    private static Pos optVec(JsonObject o, String key, int n) throws PlanException {
+    private static Pos optVec(JsonObject o, String key, int n, int coordLimit) throws PlanException {
         JsonElement el = o.get(key);
         if (el == null || el.isJsonNull()) {
             return null;
@@ -310,7 +324,7 @@ public final class PlanParser {
             } catch (RuntimeException e) {
                 throw new PlanException("Schritt " + n + ": " + key + " enthält keine Ganzzahl.");
             }
-            if (Math.abs(v[i]) > COORD_LIMIT) {
+            if (Math.abs(v[i]) > coordLimit) {
                 throw new PlanException("Schritt " + n + ": Koordinate " + v[i] + " liegt zu weit draußen.");
             }
         }

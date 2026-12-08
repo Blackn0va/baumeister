@@ -319,3 +319,13 @@ input.zahl { width: 5rem; }
 .schlüssel-knopf:hover { background: #352a52; }
 #anmelde-hinweis a, #fido-hinweis a { color: #c4b5fd; }
 #bestätigung { max-width: 26rem; }
+
+/* ---------------------------------------------------------------- Baumeister & Vera (2026-12-08) */
+.weltkarte.platzieren { cursor: crosshair; outline: 2px solid #4ade80; }
+.karte-legende { margin-left: 0.6rem; white-space: nowrap; }
+.karte-legende i { display: inline-block; width: 0.7rem; height: 0.7rem; margin: 0 0.2rem 0 0.6rem; vertical-align: -0.05rem; }
+.lg-spieler { background: #8b5cf6; border-radius: 50%; }
+.lg-vera { background: #f472b6; transform: rotate(45deg); }
+.lg-bau { background: #fbbf24; }
+#bm-text { width: 100%; resize: vertical; }
+input.zahl { width: 7rem; }

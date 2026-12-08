@@ -38,6 +38,27 @@ llm:
   recherche-wikipedia: https://de.wikipedia.org/w/api.php
   recherche-wikidata: https://www.wikidata.org/w/api.php
 
+# Claude API als Rechner für Baupläne (2026-12-08) – über die Claude-Anbindung auf diesem Server (nur localhost, mit
+# Monatsbudget). Kostet Geld, deshalb ab Werk aus. Schalter auch im Dashboard unter MCP & KI → KI.
+claude:
+  # aus: nie · ersatz: nur wenn kein lokales Modell antwortet (App/Relay weg) · immer: jeder Bauplan über Claude.
+  modus: aus
+  # Auch Vera (Begleiterin) darf Claude nutzen, wenn ihr lokales Modell fehlt (jede Antwort kostet).
+  vera: false
+  adresse: http://127.0.0.1:18090
+  # Zeichen der Claude-Anbindung fürs Plugin (claude-anbindung/einrichten.sh legt es an).
+  zugang-datei: /etc/baumeister-claude/plugin.token
+  modell: claude-opus-5-5
+  # Denktiefe: low, medium, high, xhigh.
+  aufwand: high
+  # Größter Bauplan in Token (Ausgabe). Große Bauten brauchen mehr.
+  max-tokens: 32000
+  timeout-sekunden: 600
+  # Rahmen für Pläne, die Claude rechnet – deutlich größer als beim lokalen Modell (bau.max-blöcke, 60 Schritte).
+  max-schritte: 250
+  max-blöcke: 800000
+  max-ausdehnung: 380
+
 bau:
   # 20 Ticks = 1 Sekunde. 3 → knapp 7 Blöcke pro Sekunde.
   ticks-pro-block: 3

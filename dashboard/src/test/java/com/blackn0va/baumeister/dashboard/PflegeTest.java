@@ -346,6 +346,6 @@ class PflegeTest {
             McpEndpoint.Tool t = m.tools().stream().filter(x -> x.name().equals(w.getKey())).findFirst().orElseThrow();
             assertEquals(w.getValue(), t.level(), t.name());
         }
-        assertEquals(74, m.tools().size());
+        assertEquals(77, m.tools().size());
     }
 }

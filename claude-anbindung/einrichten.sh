@@ -41,6 +41,11 @@ install -d -m 0755 /etc/baumeister-claude
 [ -f /etc/baumeister-claude/claude.properties ] || install -m 0644 "$HERE/deploy/claude.properties.beispiel" \
     /etc/baumeister-claude/claude.properties
 [ -f /etc/baumeister-claude/api.key ] || install -m 0600 /dev/null /etc/baumeister-claude/api.key
+# Zeichen fürs Baumeister-Plugin (nur Baupläne, 2026-12-08): 48 Zufallszeichen, 0600 root – Minecraft läuft als root.
+if [ ! -s /etc/baumeister-claude/plugin.token ]; then
+    head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 48 > /etc/baumeister-claude/plugin.token
+    chmod 0600 /etc/baumeister-claude/plugin.token
+fi
 
 step "Dienst starten"
 systemctl daemon-reload

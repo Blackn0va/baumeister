@@ -168,9 +168,32 @@
             <button id="karte-mitte" class="klein leise">Zum Spawn</button>
           </div>
           <canvas id="karte" class="weltkarte"></canvas>
-          <p class="neben">Ziehen zum Verschieben, Mausrad zum Zoomen. Daten aus der Minikarte des Plugins – was nie geladen war, bleibt dunkel.</p>
+          <p class="neben">Ziehen zum Verschieben, Mausrad zum Zoomen. Daten aus der Minikarte des Plugins – was nie geladen war, bleibt dunkel.
+            <span class="karte-legende"><i class="lg-spieler"></i> Spieler <i class="lg-vera"></i> Vera <i class="lg-bau"></i> Baustelle</span></p>
         </article>
         <div class="leitstand-rechts">
+          <article class="karte">
+            <h2>Baumeister &amp; Vera <small id="bm-info" class="neben"></small></h2>
+            <ul id="bm-vera" class="dienstliste"></ul>
+            <p id="bm-bau" class="neben"></p>
+            <div class="zeile">
+              <button id="bm-platzieren" class="primär klein">Bauauftrag auf der Karte …</button>
+            </div>
+            <form id="bm-auftrag" class="stapel" hidden>
+              <p class="neben" id="bm-ort"></p>
+              <div class="zeile">
+                <label for="bm-wer">Wer</label>
+                <select id="bm-wer"></select>
+                <label for="bm-richtung">Vorderseite</label>
+                <select id="bm-richtung"><option value="s">Süden</option><option value="n">Norden</option><option value="o">Osten</option><option value="w">Westen</option></select>
+              </div>
+              <textarea id="bm-text" rows="3" maxlength="300" placeholder="Was soll gebaut werden? z. B. eine riesige gotische Kathedrale mit zwei Türmen"></textarea>
+              <div class="zeile">
+                <button type="submit" class="primär">Bauen lassen</button>
+                <button type="button" id="bm-abbrechen" class="leise">Abbrechen</button>
+              </div>
+            </form>
+          </article>
           <article class="karte">
             <h2>Online <small id="ls-online" class="neben"></small></h2>
             <ul id="ls-spieler" class="dienstliste"></ul>
@@ -525,6 +548,32 @@
 
     <!-- ======================================================== KI -->
     <section data-seite="ki" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Claude für den Baumeister <small class="neben">Pläne und auf Wunsch Vera über die Claude API</small></h2>
+        <div class="zeile">
+          <label for="cl-modus">Modus</label>
+          <select id="cl-modus">
+            <option value="aus">aus</option>
+            <option value="ersatz">Ersatz – nur wenn kein lokales Modell antwortet</option>
+            <option value="immer">immer – jeder Bauplan über Claude</option>
+          </select>
+          <label class="schalter"><input type="checkbox" id="cl-vera"> auch Vera</label>
+          <label for="cl-modell">Modell</label>
+          <select id="cl-modell"><option>claude-opus-5-5</option><option>claude-sonnet-5-5</option><option>claude-haiku-5-5</option></select>
+          <label for="cl-aufwand">Denktiefe</label>
+          <select id="cl-aufwand"><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select>
+        </div>
+        <div class="zeile">
+          <label for="cl-schritte">bis Schritte</label><input id="cl-schritte" type="number" min="10" max="500" class="zahl">
+          <label for="cl-bloecke">bis Blöcke</label><input id="cl-bloecke" type="number" min="10" max="2000000" class="zahl">
+          <label for="cl-ausdehnung">bis Ausdehnung</label><input id="cl-ausdehnung" type="number" min="4" max="512" class="zahl">
+          <label for="cl-tokens">bis Token</label><input id="cl-tokens" type="number" min="1000" max="64000" class="zahl">
+          <button id="cl-speichern" class="primär">Speichern</button>
+        </div>
+        <p class="neben" id="cl-stand"></p>
+        <p class="neben">Das lokale Modell baut bis 60 Schritte und bau.max-blöcke; mit Claude gilt der größere Rahmen oben – damit gehen riesige Bauten.
+          Jeder Plan kostet aus dem Monatsbudget (Anzeige daneben).</p>
+      </article>
       <article class="karte">
         <h2>Claude API</h2>
         <div class="großwert"><span id="ki-verbraucht">–</span><small id="ki-limit"></small></div>

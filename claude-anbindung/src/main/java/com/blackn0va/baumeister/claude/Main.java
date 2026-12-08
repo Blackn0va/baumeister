@@ -32,7 +32,11 @@ import java.util.logging.Logger;
  * <pre>
  *   GET  /v1/stand   → Schlüssel da?, Monat, Verbrauch, Limit, Modelle
  *   POST /v1/frage   → {"modell","system","aufwand","verlauf":[{"rolle":"user|assistant","text"}]} → Antwort + Kosten
+ *   POST /v1/plan    → wie frage, dazu "max_token" und "schema" (JSON-Schema) → JSON-Antwort fürs Plugin (2026-12-08)
  * </pre>
+ * Zwei Zeichen: das des Dashboards (alles) und eines für das Baumeister-Plugin (zugang.plugin, nur stand und plan).
+ * Getrennt, damit das Plugin – es läuft als Teil des Minecraft-Servers – nie das Zeichen des Dashboards hält, und damit
+ * im Log steht, wer die Kosten verursacht hat.
  * Jede Anfrage braucht „Authorization: Bearer &lt;zugang&gt;“ (Vergleich in konstanter Zeit). Das Zeichen und der
  * API-Schlüssel kommen per systemd LoadCredential, nie aus der Konfiguration selbst.
  * Fail-closed: Adresse außerhalb von localhost oder fehlendes Zeichen = kein Start (Exit 78).
@@ -68,6 +72,10 @@ public final class Main {
             if (token.length() < 32) {
                 throw new IllegalArgumentException("Zugangszeichen zu kurz (mindestens 32 Zeichen)");
             }
+            Optional<String> pluginToken = secret(p.getProperty("zugang.plugin", "credential:plugin.token"), creds);
+            if (pluginToken.isPresent() && (pluginToken.get().length() < 32 || pluginToken.get().equals(token))) {
+                throw new IllegalArgumentException("Plugin-Zeichen zu kurz oder gleich dem des Dashboards");
+            }
             Optional<String> key = secret(p.getProperty("schlüssel", "credential:api.key"), creds);
             Budget budget = new Budget(Path.of(p.getProperty("verbrauch",
                     "/var/lib/baumeister-claude/verbrauch.properties").strip()), Clock.systemUTC(),
@@ -76,8 +84,9 @@ public final class Main {
             Optional<AnthropicClient> client = key.map(k -> AnthropicOkHttpClient.builder().apiKey(k)
                     .timeout(Duration.ofMinutes(10)).maxRetries(2).build());
             ClaudeService service = new ClaudeService(client, budget);
-            start(address, port, token, service);
-            LOG.info("claude | lauscht | adresse=" + address + " port=" + port + " schlüssel=" + key.isPresent());
+            start(address, port, token, pluginToken.orElse(null), service);
+            LOG.info("claude | lauscht | adresse=" + address + " port=" + port + " schlüssel=" + key.isPresent()
+                    + " plugin=" + pluginToken.isPresent());
         } catch (IOException | RuntimeException e) {
             LOG.severe("claude | konfig_fehler | grund=" + e);
             System.exit(EXIT_CONFIG);
@@ -85,13 +94,23 @@ public final class Main {
     }
 
     static HttpServer start(String address, int port, String token, ClaudeService service) throws IOException {
+        return start(address, port, token, null, service);
+    }
+
+    /** pluginToken: null = kein Plugin-Zugang. */
+    static HttpServer start(String address, int port, String token, String pluginToken, ClaudeService service)
+            throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(address, port), 16);
         server.setExecutor(Executors.newFixedThreadPool(4));
         byte[] expected = ("Bearer " + token).getBytes(StandardCharsets.UTF_8);
+        byte[] expectedPlugin = pluginToken == null ? null : ("Bearer " + pluginToken).getBytes(StandardCharsets.UTF_8);
         server.createContext("/", ex -> {
             try (ex) {
                 String auth = ex.getRequestHeaders().getFirst("Authorization");
-                if (auth == null || !MessageDigest.isEqual(auth.getBytes(StandardCharsets.UTF_8), expected)) {
+                byte[] given = auth == null ? new byte[0] : auth.getBytes(StandardCharsets.UTF_8);
+                boolean dashboard = auth != null && MessageDigest.isEqual(given, expected);
+                boolean plugin = auth != null && expectedPlugin != null && MessageDigest.isEqual(given, expectedPlugin);
+                if (!dashboard && !plugin) {
                     send(ex, 401, Map.of("ok", false, "fehler", "Kein gültiges Zugangszeichen."));
                     return;
                 }
@@ -100,7 +119,9 @@ public final class Main {
                     Map<String, Object> m = new LinkedHashMap<>(service.status());
                     m.put("ok", true);
                     send(ex, 200, m);
-                } else if (path.equals("/v1/frage") && ex.getRequestMethod().equals("POST")) {
+                } else if (path.equals("/v1/plan") && ex.getRequestMethod().equals("POST")) {
+                    plan(ex, service, plugin ? "plugin" : "dashboard");
+                } else if (path.equals("/v1/frage") && ex.getRequestMethod().equals("POST") && dashboard) {
                     ask(ex, service);
                 } else {
                     send(ex, 404, Map.of("ok", false, "fehler", "Unbekannt."));
@@ -140,6 +161,43 @@ public final class Main {
             }
             Map<String, Object> r = new LinkedHashMap<>(service.ask(str(o, "modell"), str(o, "system"), turns,
                     str(o, "aufwand")));
+            r.put("ok", true);
+            send(ex, 200, r);
+        } catch (Json.JsonException e) {
+            send(ex, 400, Map.of("ok", false, "fehler", "Ungültiges JSON: " + e.getMessage()));
+        } catch (ClaudeService.Failure f) {
+            send(ex, f.status, Map.of("ok", false, "fehler", f.getMessage()));
+        }
+    }
+
+    private static void plan(HttpExchange ex, ClaudeService service, String source) throws IOException {
+        byte[] body;
+        try (InputStream in = ex.getRequestBody()) {
+            body = in.readNBytes(MAX_BODY + 1);
+        }
+        if (body.length > MAX_BODY) {
+            send(ex, 413, Map.of("ok", false, "fehler", "Anfrage zu groß."));
+            return;
+        }
+        try {
+            if (!(Json.parse(new String(body, StandardCharsets.UTF_8), 32) instanceof Json.Obj o)) {
+                throw new ClaudeService.Failure(400, "JSON-Objekt erwartet.");
+            }
+            List<ClaudeService.Turn> turns = new ArrayList<>();
+            if (o.get("verlauf") instanceof Json.Arr arr) {
+                for (Json.Value v : arr.items()) {
+                    if (v instanceof Json.Obj t && t.get("rolle") instanceof Json.Str r
+                            && t.get("text") instanceof Json.Str s) {
+                        turns.add(new ClaudeService.Turn(r.value(), s.value()));
+                    } else {
+                        throw new ClaudeService.Failure(400, "Verlauf: je Eintrag rolle und text.");
+                    }
+                }
+            }
+            long max = o.get("max_token") instanceof Json.Num n ? n.exactLong().orElse(16_000) : 16_000;
+            LOG.info("claude | plan_anfrage | quelle=" + source + " max_token=" + max);
+            Map<String, Object> r = new LinkedHashMap<>(service.plan(str(o, "modell"), str(o, "system"), turns,
+                    str(o, "aufwand"), max, o.get("schema")));
             r.put("ok", true);
             send(ex, 200, r);
         } catch (Json.JsonException e) {

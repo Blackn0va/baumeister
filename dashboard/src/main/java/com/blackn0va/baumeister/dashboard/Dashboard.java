@@ -62,6 +62,7 @@ final class Dashboard {
     private final Speicher speicher;
     private final ServerEigenschaften eigenschaften;
     private final Fehlerbild fehlerbild;
+    private final BaumeisterLink baumeister;
 
     private final Cache<List<Map<String, String>>> services;
     private final Cache<Map<String, Object>> minecraft;
@@ -82,6 +83,7 @@ final class Dashboard {
         this.speicher = new Speicher(cfg.minecraftDir(), clock, helper, java.time.ZoneId.systemDefault());
         this.eigenschaften = new ServerEigenschaften(cfg.minecraftDir(), helper);
         this.fehlerbild = new Fehlerbild(cfg.minecraftDir());
+        this.baumeister = new BaumeisterLink(cfg.minecraftDir(), clock, this::rconCommand);
         this.services = new Cache<>(clock, Duration.ofSeconds(3), this::readServices);
         this.minecraft = new Cache<>(clock, Duration.ofSeconds(5), this::readMinecraft);
         this.packages = new Cache<>(clock, Duration.ofMinutes(10), this::readPackages);
@@ -121,6 +123,10 @@ final class Dashboard {
 
     Fehlerbild fehlerbild() {
         return fehlerbild;
+    }
+
+    BaumeisterLink baumeister() {
+        return baumeister;
     }
 
     /** API-Schlüssel an den Helfer; leer = entfernen. Der Schlüssel steht nie im Log und kommt nie zurück. */

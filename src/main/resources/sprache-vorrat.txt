@@ -146,6 +146,7 @@ V	Ja? Was kann ich für dich tun?
 V	Jetzt wird es Nacht – pass auf Monster auf.
 V	Kein Dorf in der Nähe. Schafe für Wolle und Tiere fürs Essen findest du auf Wiesen.
 V	Komm näher, dann mach ich sie dir auf.
+V	Koordinaten ungültig.
 V	Kreativmodus! Jetzt darf ich dir alles geben, was du brauchst.
 V	Langweilig. Mach was!
 V	Laut und deutlich. Leider.
@@ -175,6 +176,7 @@ V	Pass auf, du hast kaum noch Herzen!
 V	Prima – ich bin ja auch nicht diejenige, die gleich in Lava fällt.
 V	Reparieren darf ich hier nur für Spieler mit dem Recht baumeister.reparieren.
 V	Reparieren lassen darfst du leider nicht.
+V	Richtung n, o, s oder w.
 V	Sammel Vorrat: mindestens sechs Stück Essen.
 V	Sammel zwölf Enderperlen.
 V	Schade, war eine super Idee von mir.
@@ -192,6 +194,8 @@ V	Super gemacht!
 V	Türsteherin bin ich jetzt auch noch.
 V	Uiuiui, da hat aber jemand schlechte Laune. Willst du einen Keks?
 V	Und wieder tot. Rekordverdächtig.
+V	Vera ließ sich nicht rufen (Begleiter aus oder Welt gesperrt?).
+V	Vera wartet.
 V	Warp o. Limit
 V	Warum baut der Baumeister nie mit Sand? Weil ihm sonst alles zusammenrieselt.
 V	Warum hat der Creeper keine Freunde? Weil er bei jeder Umarmung explodiert.

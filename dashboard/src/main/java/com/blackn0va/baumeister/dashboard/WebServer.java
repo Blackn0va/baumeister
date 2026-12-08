@@ -359,6 +359,7 @@ final class WebServer {
                 case "fehlerbild/absturz" -> json(ex, 200, ok(Map.of("text", dash.fehlerbild().report(q.get("name")))));
                 case "fehlerbild/log" -> json(ex, 200, ok(dash.fehlerbild().patterns((int) longOf(q.get("tage"), 1),
                         java.time.LocalDate.now())));
+                case "baumeister" -> json(ex, 200, ok(dash.baumeister().status()));
                 case "aktivität" -> json(ex, 200, ok(ls().metriken.heatmap(java.time.ZoneId.systemDefault())));
                 default -> throw new Dashboard.UserError(404, "Unbekannte Route.");
             }
@@ -521,6 +522,12 @@ final class WebServer {
                 });
                 json(ex, 200, ok(dash.eigenschaften().save(f.get("stand"), changes, by)));
             }
+            case "baumeister/vera" -> json(ex, 200, Map.of("ok", true, "antwort", dash.baumeister().vera(
+                    f.get("spieler"), f.get("aktion"), f.get("text"), f.get("welt"), f.get("x"), f.get("y"), f.get("z"),
+                    by)));
+            case "baumeister/bauen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.baumeister().build(
+                    f.get("spieler"), f.get("welt"), f.get("x"), f.get("y"), f.get("z"), f.get("richtung"),
+                    f.get("auftrag"), by)));
             case "speicher/aufräumen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.speicher().cleanup(
                     f.getOrDefault("art", ""), (int) longOf(f.get("tage"), -1), by)));
             case "plugin/aktion" -> json(ex, 200, Map.of("ok", true, "antwort",

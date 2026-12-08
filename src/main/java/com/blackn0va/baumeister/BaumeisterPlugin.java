@@ -39,6 +39,8 @@ public final class BaumeisterPlugin extends JavaPlugin {
     private EarthService earth;
     private PlaceRegistry places;
     private Settings settings;
+    /** Claude-Einstellungen (claude.*), beim Laden gesetzt; für Statusdatei und Rahmen. */
+    private volatile ClaudeRoute.Config claudeConfig = ClaudeRoute.off();
     /** Stadtansicht im Baumeister-Host; null = abgeschaltet (gui.stadt-anzeige) oder keine Adresse. */
     private HostReporter hostReporter;
     private ResultReporter resultReporter;
@@ -162,6 +164,8 @@ public final class BaumeisterPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(chunkGuard, this);
         // Erst im ersten Tick: Dann haben alle Plugins (auch ein nach uns geladenes PlotSquared) ihre Handler.
         Bukkit.getScheduler().runTask(this, () -> chunkGuard.installAndLog("start"));
+        // Statusdatei fürs Server-Dashboard (Vera, laufender Bau, Claude) – alle 5 s, nur bei Änderung.
+        new DashboardStatus(this).start();
         loadCityWorld(false);
         terrain = new TerrainService(this);
         terrain.loadSaved();
@@ -324,8 +328,14 @@ public final class BaumeisterPlugin extends JavaPlugin {
         resultReporter = ResultReporter.from(getConfig(), s.llmUrl());
         BuildService old = service;
         String model = getConfig().getString("llm.modell", "lokal");
-        service = new BuildService(this, npc, s, new LlmClient(s, schema).withModel(model), systemPrompt,
-                loadModules());
+        // Claude API (claude.*, 2026-12-08): Ersatz oder Hauptweg für Baupläne, optional für Vera. Nie für Bewohner.
+        claudeConfig = ClaudeRoute.from(getConfig().getConfigurationSection("claude"));
+        ClaudeRoute claudeRoute = new ClaudeRoute(claudeConfig);
+        LOG.info(() -> "claude | konfiguriert | modus=" + claudeConfig.mode().name().toLowerCase(java.util.Locale.ROOT)
+                + " vera=" + claudeConfig.vera() + " modell=" + claudeConfig.model());
+        service = new BuildService(this, npc, s, new LlmClient(s, schema).withModel(model).withClaude(claudeRoute),
+                systemPrompt, loadModules());
+        service.claude(claudeConfig);
         service.useTemplates(templates);
         service.useSchematics(fileSchematics);
         // Rechenknoten (Vertrag v014): Freigabe der Baupläne und Verwaltung der Knotendatei.
@@ -358,7 +368,7 @@ public final class BaumeisterPlugin extends JavaPlugin {
             companion = new CompanionService(this);
         }
         companion.configure(cs, new LlmClient(s, companionSchema, "begleiter", cs.maxTokens(), LlmClient.RETRY_DELAYS_MS)
-                .withModel(getConfig().getString("llm.modell", "lokal")),
+                .withModel(getConfig().getString("llm.modell", "lokal")).withClaude(claudeRoute),
                 resource("begleiter-prompt.txt"), CompanionVoiceLink.from(getConfig(), s.llmUrl()));
         reopenVoice();
         // Stadtleben: eigener Client mit eigenem OutageLog wie beim Begleiter – ein Ausfall, den die Bewohner bemerken,
@@ -702,6 +712,10 @@ public final class BaumeisterPlugin extends JavaPlugin {
     /** Lag-Wächter (Leerlauf-Messung gebauter Bereiche); null vor onEnable. */
     LagWatch lagWatch() {
         return lagWatch;
+    }
+
+    ClaudeRoute.Config claudeConfig() {
+        return claudeConfig;
     }
 
     BuildService service() {

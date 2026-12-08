@@ -201,7 +201,7 @@ function wechsle(name) {
   if (name === 'plugin' && !einstellung.einträge.length) ladeEinstellungen();
   if (name === 'mods') ladeMods();
   if (name === 'knoten') ladeKnoten();
-  if (name === 'ki') ladeKi();
+  if (name === 'ki') { ladeKi(); ladeClaudeBaumeister(); }
   if (name === 'konto' || name === 'mcp') ladeKonto();
   if (name === 'konto') ladeSicherheit();
   if (name === 'mcp') ladeMcpHilfe();
@@ -1271,7 +1271,8 @@ const KARTENFARBEN = [null, [127, 178, 56], [247, 233, 163], [199, 199, 199], [2
 const HELLIGKEIT = [180, 220, 255, 135];
 
 const karte = { welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5,
-  spieler: [], ziehen: null, timer: null, folgen: '', spur: null, spurZeit: 0 };
+  spieler: [], ziehen: null, timer: null, folgen: '', spur: null, spurZeit: 0,
+  bm: null, platzieren: false, ziel: null };
 
 function regionBild(bytes) {
   const c = document.createElement('canvas');
@@ -1386,6 +1387,50 @@ function zeichneKarte() {
     ctx.fillStyle = '#fff';
     ctx.fillText(p.name, px + 9 * dpr, pz + 4 * dpr);
   }
+  // Baustelle und Vera aus Sicht des Plugins (dashboard-status.json, 2026-12-08)
+  const bm = karte.bm;
+  if (bm && bm.bau && bm.bau.welt === karte.welt) {
+    const px = (bm.bau.x - links) * s;
+    const pz = (bm.bau.z - oben) * s;
+    ctx.fillStyle = '#fbbf24';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.fillRect(px - 6 * dpr, pz - 6 * dpr, 12 * dpr, 12 * dpr);
+    ctx.strokeRect(px - 6 * dpr, pz - 6 * dpr, 12 * dpr, 12 * dpr);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillText('Baustelle ' + Math.round(100 * bm.bau.gesetzt / Math.max(1, bm.bau.gesamt)) + ' %', px + 10 * dpr, pz + 4 * dpr);
+  }
+  for (const v of (bm && bm.vera) || []) {
+    if (v.welt !== karte.welt || v.x == null) continue;
+    const px = (v.x - links) * s;
+    const pz = (v.z - oben) * s;
+    ctx.fillStyle = '#f472b6';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(px, pz - 8 * dpr);
+    ctx.lineTo(px + 7 * dpr, pz);
+    ctx.lineTo(px, pz + 8 * dpr);
+    ctx.lineTo(px - 7 * dpr, pz);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fbcfe8';
+    ctx.fillText(v.name + ' (' + v.besitzer + ')', px + 10 * dpr, pz + 4 * dpr);
+  }
+  if (karte.ziel && karte.ziel.welt === karte.welt) {
+    const px = (karte.ziel.x - links) * s;
+    const pz = (karte.ziel.z - oben) * s;
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 2 * dpr;
+    ctx.beginPath();
+    ctx.arc(px, pz, 10 * dpr, 0, Math.PI * 2);
+    ctx.moveTo(px - 14 * dpr, pz);
+    ctx.lineTo(px + 14 * dpr, pz);
+    ctx.moveTo(px, pz - 14 * dpr);
+    ctx.lineTo(px, pz + 14 * dpr);
+    ctx.stroke();
+  }
   // Maßstab und Mitte
   ctx.fillStyle = 'rgba(231,229,240,0.75)';
   ctx.fillText('x ' + Math.round(karte.x) + '  z ' + Math.round(karte.z) + '  · 1 Kästchen = ' + Math.round(64 / karte.zoom) + ' Blöcke', 10 * dpr, h - 10 * dpr);
@@ -1407,7 +1452,74 @@ async function ladeRegion(rx, rz) {
   }
 }
 
+async function ladeBaumeister() {
+  try { karte.bm = await api('baumeister'); } catch (e) { karte.bm = null; }
+  zeigeBaumeister();
+}
+
+// Panel „Baumeister & Vera“: wo steht sie, was tut sie, Knöpfe zum Steuern. Ohne Statusdatei: klarer Hinweis.
+function zeigeBaumeister() {
+  const bm = karte.bm;
+  const liste = $('bm-vera');
+  if (!liste) return;
+  if (!bm || !bm.vorhanden) {
+    $('bm-info').textContent = '';
+    liste.replaceChildren(el('li', { class: 'neben', text: 'Noch keine Daten vom Plugin (Baumeister mit Statusdatei ab 2026-12-08).' }));
+    $('bm-bau').textContent = '';
+    return;
+  }
+  const c = bm.claude || {};
+  $('bm-info').textContent = (bm.denkt ? 'denkt nach · ' : '') + 'Claude: ' + (c.modus || 'aus');
+  const vera = bm.vera || [];
+  liste.replaceChildren(...vera.map((v) => el('li', null,
+    el('span', { class: 'punkt ' + (v.online ? 'ok' : '') }),
+    el('strong', { text: v.name }), ' bei ' + v.besitzer + ' ',
+    el('small', { class: 'neben', text: v.tut + (v.x != null ? ' · ' + v.welt + ' ' + Math.round(v.x) + ' ' + Math.round(v.y) + ' ' + Math.round(v.z) : '') }),
+    el('span', { class: 'zustand' },
+      el('button', { class: 'klein leise', text: 'Karte', title: 'Auf der Karte zeigen', onclick: () => { if (v.x != null) zeigeSpieler({ name: v.name, welt: v.welt, x: Math.round(v.x), y: Math.round(v.y), z: Math.round(v.z) }, true); } }),
+      ...[['komm', 'Herholen'], ['warte', 'Warten'], ['folge', 'Folgen']].map(([a, txt]) => el('button', { class: 'klein', text: txt, onclick: (e) => aktion(e.target, async () => {
+        const r = await api('baumeister/vera', { spieler: v.besitzer, aktion: a }); setTimeout(ladeBaumeister, 800); return r.antwort;
+      }) })),
+      el('button', { class: 'klein', text: 'Sagen …', onclick: (e) => {
+        const f = el('form', { class: 'zeile' }, el('input', { maxlength: '200', placeholder: 'Was soll Vera sagen?' }), el('button', { type: 'submit', class: 'klein', text: 'Senden' }));
+        f.addEventListener('submit', (ev) => { ev.preventDefault(); const text = f.querySelector('input').value.trim(); if (!text) return;
+          aktion(ev.submitter, async () => { const r = await api('baumeister/vera', { spieler: v.besitzer, aktion: 'sag', text }); f.remove(); return r.antwort; }); });
+        e.target.closest('li').append(f);
+        f.querySelector('input').focus();
+      } })))));
+  if (!vera.length) liste.append(el('li', { class: 'neben', text: 'Vera ist gerade bei niemandem (im Spiel: /bm begleiter).' }));
+  $('bm-bau').textContent = bm.bau ? 'Bau läuft (' + bm.bau.besitzer + '): ' + bm.bau.gesetzt.toLocaleString('de-DE') + ' von ' + bm.bau.gesamt.toLocaleString('de-DE') + ' Blöcken' + (bm.bau.welt ? ' · ' + bm.bau.welt + ' ' + bm.bau.x + ' ' + bm.bau.z : '') : '';
+  // Wer baut: der Baumeister oder Vera eines Spielers, der online ist.
+  const wer = $('bm-wer');
+  const alt = wer.value;
+  wer.replaceChildren(el('option', { value: '', text: 'Baumeister (ohne Spieler)' }),
+    ...vera.filter((v) => v.online).map((v) => el('option', { value: v.besitzer, text: v.name + ' von ' + v.besitzer })));
+  if ([...wer.options].some((o) => o.value === alt)) wer.value = alt;
+}
+
+$('bm-platzieren').addEventListener('click', () => {
+  karte.platzieren = !karte.platzieren;
+  $('bm-platzieren').textContent = karte.platzieren ? 'Jetzt auf die Karte klicken …' : 'Bauauftrag auf der Karte …';
+  $('karte').classList.toggle('platzieren', karte.platzieren);
+});
+$('bm-abbrechen').addEventListener('click', () => { karte.ziel = null; $('bm-auftrag').hidden = true; zeichneKarte(); });
+$('bm-auftrag').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const z = karte.ziel;
+  const auftrag = $('bm-text').value.trim();
+  if (!z || !auftrag) { melde('Ort auf der Karte wählen und Auftrag eingeben.', true); return; }
+  aktion(ev.submitter, async () => {
+    const r = await api('baumeister/bauen', { spieler: $('bm-wer').value, welt: z.welt, x: z.x, y: 'boden', z: z.z, richtung: $('bm-richtung').value, auftrag });
+    $('bm-text').value = '';
+    $('bm-auftrag').hidden = true;
+    karte.ziel = null;
+    setTimeout(ladeBaumeister, 1500);
+    return r.antwort || 'Auftrag erteilt.';
+  });
+});
+
 async function ladeSpielerPositionen() {
+  ladeBaumeister();
   try {
     const d = await api('karte/spieler');
     karte.spieler = d.spieler;
@@ -1451,17 +1563,35 @@ function zeigeSpieler(p, zoomen) {
 (() => {
   const c = $('karte');
   c.addEventListener('pointerdown', (e) => {
-    karte.ziehen = { x: e.clientX, y: e.clientY, kx: karte.x, kz: karte.z };
+    karte.ziehen = { x: e.clientX, y: e.clientY, kx: karte.x, kz: karte.z, bewegt: false };
     c.setPointerCapture(e.pointerId);
     karte.folgen = ''; // Wer selbst schiebt, will nicht mehr verfolgen.
   });
   c.addEventListener('pointermove', (e) => {
     if (!karte.ziehen) return;
+    if (Math.abs(e.clientX - karte.ziehen.x) + Math.abs(e.clientY - karte.ziehen.y) > 4) karte.ziehen.bewegt = true;
     karte.x = karte.ziehen.kx - (e.clientX - karte.ziehen.x) / karte.zoom;
     karte.z = karte.ziehen.kz - (e.clientY - karte.ziehen.y) / karte.zoom;
     zeichneKarte();
   });
-  c.addEventListener('pointerup', () => { karte.ziehen = null; });
+  c.addEventListener('pointerup', (e) => {
+    const z = karte.ziehen;
+    karte.ziehen = null;
+    // Klick ohne Ziehen im Platzier-Modus: Ort für den Bauauftrag (Bildschirm → Weltkoordinaten).
+    if (z && !z.bewegt && karte.platzieren) {
+      const r = c.getBoundingClientRect();
+      const x = Math.round(karte.x + (e.clientX - r.left - r.width / 2) / karte.zoom);
+      const zz = Math.round(karte.z + (e.clientY - r.top - r.height / 2) / karte.zoom);
+      karte.ziel = { welt: karte.welt, x, z: zz };
+      karte.platzieren = false;
+      $('karte').classList.remove('platzieren');
+      $('bm-platzieren').textContent = 'Anderen Ort wählen …';
+      $('bm-ort').textContent = 'Ort: ' + karte.welt + ' · x ' + x + ' · z ' + zz + ' (Höhe: oberster Block)';
+      $('bm-auftrag').hidden = false;
+      $('bm-text').focus();
+      zeichneKarte();
+    }
+  });
   c.addEventListener('wheel', (e) => {
     e.preventDefault();
     const r = c.getBoundingClientRect();
@@ -1895,6 +2025,47 @@ $('plugin-formular').addEventListener('submit', async (ev) => {
   const v = Number($('plugin-vorlauf').value);
   if (!await frage('Plugin einspielen?', text + '\n\n' + (v < 0 ? 'Ohne Neustart – wirkt beim nächsten.' : 'Danach Neustart in ' + v + ' s mit Ansage.'), 'Einspielen')) return;
   aktion(ev.submitter, async () => { const r = await api('plugins/einspielen', { id, vorlauf: v }); ladePlugins(); ladeÜbersicht(); return r.antwort; });
+});
+
+// ---------------------------------------------------------------- Claude für den Baumeister (KI-Seite, 2026-12-08)
+
+const CL_FELDER = { 'cl-modus': 'claude.modus', 'cl-vera': 'claude.vera', 'cl-modell': 'claude.modell', 'cl-aufwand': 'claude.aufwand',
+  'cl-schritte': 'claude.max-schritte', 'cl-bloecke': 'claude.max-blöcke', 'cl-ausdehnung': 'claude.max-ausdehnung', 'cl-tokens': 'claude.max-tokens' };
+const cl = { stand: '', werte: {} };
+
+async function ladeClaudeBaumeister() {
+  let d;
+  let bm;
+  try { [d, bm] = await Promise.all([api('plugin/einstellungen'), api('baumeister').catch(() => null)]); } catch (e) { return; }
+  cl.stand = d.stand;
+  cl.werte = {};
+  for (const e of d['einträge']) if (e.pfad.startsWith('claude.')) cl.werte[e.pfad] = e.wert;
+  const fehlt = !('claude.modus' in cl.werte);
+  for (const [id, pfad] of Object.entries(CL_FELDER)) {
+    const f = $(id);
+    f.disabled = fehlt;
+    if (fehlt) continue;
+    if (f.type === 'checkbox') f.checked = cl.werte[pfad] === 'true'; else f.value = cl.werte[pfad];
+  }
+  $('cl-speichern').disabled = fehlt;
+  const c = bm && bm.claude;
+  $('cl-stand').textContent = fehlt ? 'In config.yml des Plugins fehlt der Abschnitt claude (Plugin ab 2026-12-08).'
+    : c ? 'Seit dem letzten Serverstart: ' + c['aufträge'] + ' Aufträge an Claude, ' + zahl(c.kosten_eur, 2) + ' €'
+      + (c.zuletzt_ok_ms ? ' · zuletzt ' + zeit(c.zuletzt_ok_ms) : '') + (c.letzter_fehler ? ' · letzter Fehler: ' + c.letzter_fehler : '') : '';
+}
+
+$('cl-speichern').addEventListener('click', async (ev) => {
+  const felder = { stand: cl.stand };
+  let n = 0;
+  for (const [id, pfad] of Object.entries(CL_FELDER)) {
+    const f = $(id);
+    const v = f.type === 'checkbox' ? (f.checked ? 'true' : 'false') : String(f.value).trim();
+    if (v !== cl.werte[pfad]) { felder['w.' + pfad] = v; n++; }
+  }
+  if (!n) { melde('Keine Änderung.'); return; }
+  if (felder['w.claude.modus'] && felder['w.claude.modus'] !== 'aus' && !await frage('Claude für den Baumeister einschalten?',
+    'Baupläne' + ($('cl-vera').checked ? ' und Vera' : '') + ' laufen dann ' + (felder['w.claude.modus'] === 'immer' ? 'immer' : 'ohne lokales Modell') + ' über die Claude API und kosten aus dem Monatsbudget.', 'Einschalten')) return;
+  aktion(ev.target, async () => { const r = await api('plugin/einstellungen', felder); await ladeClaudeBaumeister(); return r.antwort || 'Gespeichert.'; });
 });
 
 // ---------------------------------------------------------------- Aktivität (Übersicht)

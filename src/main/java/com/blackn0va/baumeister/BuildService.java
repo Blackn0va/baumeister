@@ -94,6 +94,12 @@ final class BuildService {
     private volatile boolean nodesAllowed = true;
     private final String systemPrompt;
     private final PlanCompiler compiler;
+    /**
+     * Pläne von Claude (2026-12-08): eigener Compiler und Rahmen aus claude.max-blöcke/-ausdehnung/-schritte, damit
+     * „riesige Dinge“ durchgehen. null = Claude aus; dann gelten für alle Antworten compiler und Bounds.DEFAULT.
+     */
+    private volatile PlanCompiler claudeCompiler;
+    private volatile com.blackn0va.baumeister.plan.PlanParser.Bounds claudeBounds;
     private final ModuleLibrary modules;
     private final Deque<UndoRecord> undo = new ArrayDeque<>();
     /**
@@ -1021,10 +1027,16 @@ final class BuildService {
         // Die Prüfkette (Auftrag, Anbau-Ausrichtung, PlanLinter, Überbau-Schutz) steht in PlanReview, damit sie ohne
         // Server testbar ist; hier wird nur ausgeführt. Ein sauberer Plan kostet keinen weiteren LLM-Aufruf.
         // Plot-Modus: Überbau erst auf dem fertigen Plotplan (startJob), hier aber die Grundfläche gegen den Plot.
-        PlanReview.Verdict verdict = new PlanReview(compiler, modules, new PlanReview.Context(prompt, hints,
+        boolean byClaude = ClaudeRoute.COMPUTED_BY.equals(reply.computedBy()) && claudeCompiler != null;
+        if (byClaude && attempt == 0) {
+            Texts.info(r.sender(), "Der Plan kommt von Claude (Claude API).");
+        }
+        PlanReview.Verdict verdict = new PlanReview(byClaude ? claudeCompiler : compiler, modules,
+                new PlanReview.Context(prompt, hints,
                 r.survey(), r.memory() != null, pf != null ? Integer.MAX_VALUE : settings.maxOverbuild(),
                 settings.repairAttempts(), settings.lintMode(), targetHeight, pf == null ? 0 : pf.width(),
-                pf == null ? 0 : pf.depth()))
+                pf == null ? 0 : pf.depth()),
+                byClaude ? claudeBounds : com.blackn0va.baumeister.plan.PlanParser.Bounds.DEFAULT)
                 .judge(reply.content(), attempt);
         if (verdict instanceof PlanReview.Repair rep) {
             reportOutcome(reply, NodeLedger.Outcome.REPAIRED, r);
@@ -2785,6 +2797,25 @@ final class BuildService {
             undoQueue.clear();
         }
         comfort.shutdown();
+    }
+
+    /** Denkt der Baumeister gerade (Anfrage an ein Modell läuft)? Für die Statusdatei des Dashboards. */
+    boolean isThinking() {
+        return thinking;
+    }
+
+    /** Rahmen für Pläne von Claude setzen (BaumeisterPlugin.load); Modus aus = null. */
+    void claude(ClaudeRoute.Config c) {
+        if (c == null || c.mode() == ClaudeRoute.Mode.AUS) {
+            claudeCompiler = null;
+            claudeBounds = null;
+            return;
+        }
+        claudeCompiler = new PlanCompiler(new BukkitBlockCatalog(), settings.fallbackBlock(),
+                new PlanCompiler.Limits(c.maxBlocks(), c.maxExtent(),
+                        Math.clamp(plugin.getConfig().getInt("schematics.max-blöcke", 1_000_000), 1, 4_000_000),
+                        Math.clamp(plugin.getConfig().getInt("schematics.max-ausdehnung", 384), 4, 512)), modules);
+        claudeBounds = new com.blackn0va.baumeister.plan.PlanParser.Bounds(c.maxSteps(), ClaudeRoute.coordLimit(c));
     }
 
     /** Laufender Bau oder null – für den Fortschrittsbalken (ProgressBarTask). */

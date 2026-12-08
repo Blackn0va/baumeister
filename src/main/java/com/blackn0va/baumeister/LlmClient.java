@@ -92,6 +92,8 @@ final class LlmClient {
     private final OutageLog outage = new OutageLog(System::nanoTime);
     /** llm.modell – für Ollama der echte Name (qwen2.5:7b), für llama-server und die App egal („lokal“). */
     private String model = "lokal";
+    /** Claude API (claude.*), null = aus. Nur für Baumeister und Vera gesetzt, nie für Bewohner (TownLife). */
+    private volatile ClaudeRoute claude;
 
     LlmClient(Settings settings, JsonObject schema) {
         this(settings, schema, RETRY_DELAYS_MS);
@@ -139,6 +141,12 @@ final class LlmClient {
         return model;
     }
 
+    /** Claude-Weg setzen (BaumeisterPlugin.load); null oder Modus aus = nur lokal. */
+    LlmClient withClaude(ClaudeRoute route) {
+        this.claude = route;
+        return this;
+    }
+
     /** HTTP-Frist je Anfrage (TownLifeTest prüft sie am Bewohner-Client). */
     java.time.Duration timeout() {
         return settings.llmTimeout();
@@ -173,6 +181,52 @@ final class LlmClient {
      * andere bleiben bei der eigenen App.
      */
     CompletableFuture<Reply> complete(List<JsonObject> messages, boolean openToNodes) {
+        ClaudeRoute c = claude;
+        if (c == null || !c.config().uses(schemaName)) {
+            return completeLocal(messages, openToNodes);
+        }
+        if (c.config().mode() == ClaudeRoute.Mode.IMMER) {
+            return c.complete(messages, schema, schemaName);
+        }
+        // Ersatz (2026-12-08): Ist der Host schon als weg bekannt, gleich Claude – sonst wartete jeder Auftrag erst den
+        // gescheiterten lokalen Versuch ab. Sonst lokal zuerst und Claude nur, wenn der Host nicht erreichbar ist
+        // (hostMissing). Rechnet das lokale Modell und scheitert inhaltlich oder an der Zeit, bleibt es dabei –
+        // das wäre kein fehlendes Modell, und Claude soll dann nicht still Geld kosten.
+        if (outage.down()) {
+            LOG.info(() -> "llm | claude_ersatz | grund=host_weg_bekannt schema=" + schemaName);
+            return c.complete(messages, schema, schemaName);
+        }
+        return completeLocal(messages, openToNodes).handle((r, err) -> {
+            if (err == null) {
+                return CompletableFuture.completedFuture(r);
+            }
+            if (!hostMissing(err)) {
+                return CompletableFuture.<Reply>failedFuture(err);
+            }
+            LOG.info(() -> "llm | claude_ersatz | grund=" + root(err).getClass().getSimpleName() + " schema="
+                    + schemaName);
+            return c.complete(messages, schema, schemaName);
+        }).thenCompose(f -> f);
+    }
+
+    /**
+     * Fehlt das lokale Modell (statt dass es etwas Falsches oder zu langsam geliefert hat)? Verbindung verweigert,
+     * Host als weg bekannt, Verbindung zurückgesetzt (Relay ohne App), 502/503/504 nach allen Versuchen. Nicht:
+     * Zeitüberschreitung (Modell rechnete), 400 (Anfrage selbst kaputt). Rein, testbar.
+     */
+    static boolean hostMissing(Throwable t) {
+        Throwable c = root(t);
+        if (c instanceof java.net.http.HttpTimeoutException) {
+            return false;
+        }
+        if (c instanceof LlmException e) {
+            return e.getMessage().equals("llm_http_502") || e.getMessage().equals("llm_http_503")
+                    || e.getMessage().equals("llm_http_504");
+        }
+        return c instanceof IOException;
+    }
+
+    private CompletableFuture<Reply> completeLocal(List<JsonObject> messages, boolean openToNodes) {
         boolean known = outage.down();
         return tracked(send(request(messages, maxTokens, openToNodes), 0, known ? 0 : retryDelaysMs.length), known)
                 .thenCompose(a -> {
@@ -416,6 +470,14 @@ final class LlmClient {
         }
         if (cause instanceof java.net.http.HttpTimeoutException) {
             return "Das LLM hat zu lange gebraucht.";
+        }
+        if (cause instanceof LlmException && cause.getMessage().startsWith("claude_")) {
+            return switch (cause.getMessage()) {
+                case "claude_zeichen_fehlt" -> "Claude ist eingeschaltet, aber das Zeichen der Claude-Anbindung fehlt.";
+                case "claude_http_402" -> "Claude: Das Monatsbudget ist aufgebraucht.";
+                case "claude_http_503" -> "Claude: Kein API-Schlüssel hinterlegt (Dashboard → KI).";
+                default -> "Claude hat einen Fehler gemeldet (" + cause.getMessage() + ").";
+            };
         }
         if (cause instanceof LlmException) {
             return "Das LLM hat einen Fehler gemeldet (" + cause.getMessage() + ").";

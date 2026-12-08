@@ -320,7 +320,26 @@ final class McpEndpoint {
         t.add(new Tool("server_eigenschaften", "server.properties", "Einträge aus server.properties; Geheimnisse ohne "
                 + "Wert, änderbare mit Typ, Grenzen und Erklärung.", schema(), 0, 'L',
                 (a, c) -> dash.eigenschaften().read()));
+        t.add(new Tool("baumeister_status", "Baumeister und Vera", "Aus Sicht des Plugins: wo Vera steht (je Spieler, "
+                + "Welt und Koordinaten, was sie tut), laufender Bau mit Fortschritt, ob der Baumeister nachdenkt, "
+                + "Claude-Stand (Modus, Aufträge, letzter Fehler).", schema(), 0, 'L',
+                (a, c) -> dash.baumeister().status()));
         // ------------------------------------------------ verwalten
+        t.add(new Tool("vera_steuern", "Vera steuern", "Vera eines Spielers: komm (zum Spieler), warte, folge, sag "
+                + "(Text im Chat), geh (an einen Ort und dort warten). Der Spieler muss online sein.",
+                schema("spieler", "string", "Spielername (Besitzer)", "aktion", "string", "komm, warte, folge, sag, geh",
+                        "text?", "string", "bei sag", "welt?", "string", "bei geh", "x?", "integer", "bei geh",
+                        "y?", "string", "bei geh: Zahl oder boden", "z?", "integer", "bei geh"), 1, 'S',
+                (a, c) -> dash.baumeister().vera(a.s("spieler"), a.s("aktion"), a.s("text"), a.s("welt"),
+                        num(a, "x"), a.s("y"), num(a, "z"), c.by())));
+        t.add(new Tool("baumeister_bauen", "Bauauftrag an einem Ort", "Bauauftrag an Koordinaten – mit Vera eines "
+                + "Spielers (läuft in seinem Namen) oder ohne Spieler über den Baumeister. Mit Claude (claude.modus) "
+                + "gehen auch sehr große Bauten.", schema("welt", "string", "Weltname wie auf der Karte", "x", "integer",
+                "x", "y?", "string", "Zahl oder boden (Vorgabe)", "z", "integer", "z", "richtung", "string",
+                "Blickrichtung der Vorderseite: n, o, s, w", "auftrag", "string", "was gebaut werden soll",
+                "spieler?", "string", "Vera dieses Spielers baut (sonst der Baumeister)"), 1, 'S',
+                (a, c) -> dash.baumeister().build(a.s("spieler"), a.s("welt"), num(a, "x"), a.s("y"), num(a, "z"),
+                        a.s("richtung"), a.s("auftrag"), c.by())));
         t.add(new Tool("zeitplan_setzen", "Zeitplan-Eintrag", "Ansage oder Konsolenbefehl täglich zu einer Uhrzeit oder "
                 + "alle N Minuten. Ohne nr neu anlegen, mit nr ändern. stop/restart/reload sind gesperrt.",
                 schema("nr?", "string", "Nummer eines bestehenden Eintrags", "art?", "string", "ansage oder befehl",
@@ -468,6 +487,12 @@ final class McpEndpoint {
         } catch (java.time.format.DateTimeParseException e) {
             throw new Dashboard.UserError(400, "Datum als JJJJ-MM-TT.");
         }
+    }
+
+    /** Ganzzahl-Argument als Text (für die gemeinsame Prüfung in BaumeisterLink); fehlt = null. */
+    private static String num(Args a, String k) {
+        long v = a.n(k, Long.MIN_VALUE);
+        return v == Long.MIN_VALUE ? a.s(k) : Long.toString(v);
     }
 
     private static String nz(String s) {

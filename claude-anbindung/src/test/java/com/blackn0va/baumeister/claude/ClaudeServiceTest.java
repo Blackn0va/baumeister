@@ -83,6 +83,73 @@ class ClaudeServiceTest {
     }
 
     @Test
+    void schemaLosesWhatStructuredOutputsDoesNotKnow() throws Exception {
+        Json.Value schema = Json.parse("{\"type\":\"object\",\"properties\":{\"steps\":{\"type\":\"array\","
+                + "\"minItems\":1,\"maxItems\":60,\"items\":{\"type\":\"object\",\"properties\":{\"r\":{\"type\":"
+                + "\"integer\",\"minimum\":1,\"maximum\":24},\"b\":{\"type\":\"string\",\"maxLength\":80}}}},"
+                + "\"v\":{\"type\":\"array\",\"minItems\":3,\"maxItems\":3}},\"required\":[\"steps\"],"
+                + "\"additionalProperties\":false}", 16);
+        String out = Json.write(ClaudeService.sanitize(schema));
+        for (String gone : List.of("maximum", "minimum", "maxLength", "maxItems", "\"minItems\":3")) {
+            assertTrue(!out.contains(gone), gone + " in " + out);
+        }
+        assertTrue(out.contains("\"minItems\":1"), "minItems 0/1 bleibt: " + out);
+        assertTrue(out.contains("\"additionalProperties\":false,\"type\"") || out.split("additionalProperties")
+                .length - 1 >= 2, "auch das innere Objekt bekommt additionalProperties:false: " + out);
+    }
+
+    @Test
+    void pluginTokenMayOnlyPlanAndNeverAsk() throws Exception {
+        Budget b = new Budget(dir.resolve("v"), at("2026-12-06T12:00:00Z"), 1.0, 1.0);
+        String token = "d".repeat(40);
+        String plugin = "p".repeat(40);
+        var server = Main.start("127.0.0.1", 0, token, plugin, new ClaudeService(Optional.empty(), b, true));
+        try {
+            HttpClient c = HttpClient.newHttpClient();
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            String body = "{\"verlauf\":[{\"rolle\":\"user\",\"text\":\"bau\"}],\"schema\":{\"type\":\"object\"}}";
+            HttpResponse<String> frage = c.send(HttpRequest.newBuilder(URI.create(base + "/v1/frage"))
+                    .header("Authorization", "Bearer " + plugin).POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, frage.statusCode(), "Plugin darf nicht frei fragen");
+            HttpResponse<String> plan = c.send(HttpRequest.newBuilder(URI.create(base + "/v1/plan"))
+                    .header("Authorization", "Bearer " + plugin).POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(503, plan.statusCode(), "Plan erreicht den Dienst (kein Schlüssel hinterlegt): "
+                    + plan.body());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void planStreamsAndFallsBackToSchemaInPromptOnce() throws Exception {
+        Budget b = new Budget(dir.resolve("v"), at("2026-12-06T12:00:00Z"), 100, 1.0);
+        AtomicInteger calls = new AtomicInteger();
+        ClaudeService.Api api = new ClaudeService.Api() {
+            @Override
+            public com.anthropic.models.messages.Message create(com.anthropic.models.messages.MessageCreateParams p) {
+                throw new IllegalStateException("Pläne gehen gestreamt");
+            }
+
+            @Override
+            public com.anthropic.models.messages.Message stream(com.anthropic.models.messages.MessageCreateParams p) {
+                calls.incrementAndGet();
+                throw new IllegalStateException(p.outputConfig().flatMap(o -> o.format()).isPresent()
+                        ? "mit_format" : "ohne_format");
+            }
+        };
+        ClaudeService s = new ClaudeService(Optional.of(api), b, true);
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> s.plan(null, "sys",
+                List.of(new ClaudeService.Turn("user", "bau")), "high", 32_000,
+                Json.parse("{\"type\":\"object\",\"properties\":{}}", 4)));
+        assertEquals("mit_format", e.getMessage(), "erst mit Structured Outputs");
+        assertEquals(1, calls.get());
+        assertEquals(400, assertThrows(ClaudeService.Failure.class, () -> s.plan(null, null,
+                List.of(new ClaudeService.Turn("user", "x")), "ultra", 1, null)).status);
+    }
+
+    @Test
     void httpNeedsTheBearerToken() throws Exception {
         Budget b = new Budget(dir.resolve("v"), at("2026-12-06T12:00:00Z"), 1.0, 1.0);
         String token = "x".repeat(40);

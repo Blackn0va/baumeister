@@ -113,6 +113,8 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             new Sub("spawn", true, List.of()),
             new Sub("entfernen", true, List.of("remove")),
             new Sub("bauenbei", true, List.of()),
+            // Vera fernsteuern (2026-12-08, für das Server-Dashboard): /bm vera <spieler> komm|warte|folge|sag|geh|bau.
+            new Sub("vera", true, List.of()),
             // Portale (2026-11-15): entzündet einen leeren Obsidianrahmen und führt zu Warp, Welt oder Spawn.
             new Sub("portal", true, List.of()),
             // Frischen Server einrichten (2026-11-15): Lobby, Weltspawn, Portale, Burgen per Klick.
@@ -331,6 +333,12 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
                 }
             }
             case "bauenbei" -> buildAt(sender, label, args);
+            case "vera" -> {
+                if (requireAdmin(sender)) {
+                    Texts.info(sender, plugin.companion() == null ? "Begleiter nicht geladen."
+                            : plugin.companion().remote(args));
+                }
+            }
             case "portal" -> {
                 if (requireAdmin(sender) && plugin.portals() != null) {
                     plugin.portals().command(sender, label, args);
@@ -616,8 +624,10 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
         }
         if (has.test("baumeister.admin")) {
             out.add(bm + " bauteil <name> <vorne n|o|s|w> <beschreibung> – WorldEdit-Auswahl als Bauteil");
-            out.add(bm + " spawn [skin-spieler] · entfernen · neuladen · bauenbei <welt> <x> <y> <z> <n|o|s|w> "
+            out.add(bm + " spawn [skin-spieler] · entfernen · neuladen · bauenbei <welt> <x> <y|boden> <z> <n|o|s|w> "
                     + "<auftrag>");
+            out.add(bm + " vera <spieler> komm|warte|folge · sag <text> · geh/bau <welt> <x> <y|boden> <z> … – Vera "
+                    + "fernsteuern (Server-Dashboard)");
             out.add(bm + " portal <warp|welt|spawn> [Anzeige] – leeren Obsidianrahmen entzünden und "
                     + "verbinden (in ihm stehen oder hindurchschauen) · portal entfernen · portal liste");
             out.add(bm + " einrichten – frischen Server Schritt für Schritt: Lobby, Weltspawn, Portale, "
@@ -846,8 +856,9 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
         Cardinal facing;
         try {
             x = Integer.parseInt(args[2]);
-            y = Integer.parseInt(args[3]);
             z = Integer.parseInt(args[4]);
+            // „boden“ (2026-12-08, Dashboard-Karte ohne Höhe): auf dem obersten Block.
+            y = args[3].equalsIgnoreCase("boden") ? world.getHighestBlockYAt(x, z) + 1 : Integer.parseInt(args[3]);
             facing = Cardinal.parse(args[5]);
         } catch (IllegalArgumentException e) {
             Texts.info(sender, "Koordinaten oder Richtung ungültig: " + e.getMessage());

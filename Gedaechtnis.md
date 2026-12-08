@@ -1282,6 +1282,9 @@ Stand: 2026-11-22
   in llama sofort ab („cancel task“). Host weg → alle fort nach 7 s (Spigot) / 24 s (Paper). dev01 nicht gemessen.
 
 ## Fallen
+- Claude Structured Outputs nimmt das Bauplan-Schema nicht an („Schema is too complex.“, gemessen 2026-12-08) – auch
+  nach Entfernen von minimum/maximum/maxLength/maxItems. Pläne laufen über „Schema im System-Prompt“ (ClaudeService.plan).
+- Gegenproben mit „mvn clean test“ löschen das gebaute JAR – vor dem Deploy immer neu bauen.
 - Mannequin ist kein Mob: `setChestplateDropChance` u. ä. werfen (T-020: 31 verwaiste Mannequins in 2 min). Bewohner
   zuerst eintragen, dann einkleiden. Wackeln auf der Stelle zählt bei CompanionWalk als Bewegung – Stadtleben misst
   Annäherung ans Teilziel (town/Progress), sonst hängt ein Bewohner minutenlang mit Tausenden Wegsuchen (Paper, Greta).

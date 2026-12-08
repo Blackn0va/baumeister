@@ -12,14 +12,18 @@ After=network-online.target
 Type=simple
 User=baumeister-claude
 Group=baumeister-claude
-# Heap 96 MiB: Das SDK bringt OkHttp, Jackson und Kotlin mit; Antworten sind höchstens 16 000 Token.
-ExecStart=/opt/temurin-25-jre/bin/java -Xms32m -Xmx96m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 \
+# Heap 160 MiB: Das SDK bringt OkHttp, Jackson und Kotlin mit; Baupläne fürs Plugin bis 64 000 Token (gestreamt,
+# Ereignisse werden zur ganzen Nachricht gesammelt). Vorher 96 MiB für höchstens 16 000 Token.
+ExecStart=/opt/temurin-25-jre/bin/java -Xms32m -Xmx160m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 \
     -XX:-UsePerfData -XX:+ExitOnOutOfMemoryError -XX:MaxMetaspaceSize=96m \
     -jar /opt/baumeister-claude/baumeister-claude.jar --konfig /etc/baumeister-claude/claude.properties
 Environment=MALLOC_ARENA_MAX=2
 # Beide Dateien gibt es immer (einrichten.sh legt api.key leer an): LoadCredential scheitert sonst am Start.
 LoadCredential=api.key:/etc/baumeister-claude/api.key
 LoadCredential=zugang.token:/etc/baumeister-dashboard/claude.token
+# Zeichen des Baumeister-Plugins (2026-12-08): nur /v1/stand und /v1/plan. Das Plugin liest dieselbe Datei
+# (claude.zugang-datei in config.yml); Minecraft läuft als root. einrichten.sh legt sie an.
+LoadCredential=plugin.token:/etc/baumeister-claude/plugin.token
 StateDirectory=baumeister-claude
 StateDirectoryMode=0700
 UMask=0077
@@ -54,7 +58,7 @@ SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native
 SocketBindAllow=tcp:18090
 SocketBindDeny=any
-MemoryMax=256M
+MemoryMax=320M
 TasksMax=128
 
 [Install]
