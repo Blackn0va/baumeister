@@ -72,6 +72,42 @@ final class Fehlerbild {
     }
 
     /** Kurzer, stabiler Schlüssel eines Musters (Stufe, Quelle, Muster). */
+    /**
+     * Bekannt und gewollt (2026-12-09): Muster, die das Fehlerbild von selbst als quittiert führt – mit Grund. Eng
+     * gefasst (Quelle UND Text), damit nichts Neues darunter verschwindet. Vorher stand Papers Update-Hinweis nach jedem
+     * Neustart wieder oben (sieben WARN-Zeilen samt Sternchenrahmen), obwohl die Entscheidung „auf 26.2 bleiben“ steht.
+     * Wer hier etwas einträgt, schreibt den Grund dazu; wer die Entscheidung ändert, nimmt den Eintrag heraus.
+     */
+    record Bekannt(String quelle, Pattern muster, String grund) {
+    }
+
+    static final String GRUND_26_2 = "Bewusst auf Paper 26.2: CoreProtect gibt es für 26.3 noch nicht, und die "
+            + "Client-Mod ist 26.2 (Entscheidung 2026-12-09).";
+    static final List<Bekannt> BEKANNT = List.of(
+            new Bekannt("Paper Async Task Handler Thread - #", Pattern.compile("\\*{20,}"), GRUND_26_2),
+            new Bekannt("Paper Async Task Handler Thread - #",
+                    Pattern.compile("You are running the latest build for your Minecraft version \\(#\\)"), GRUND_26_2),
+            new Bekannt("Paper Async Task Handler Thread - #",
+                    Pattern.compile("However, you are # releases? behind the latest stable release \\(#\\)!"),
+                    GRUND_26_2),
+            new Bekannt("Paper Async Task Handler Thread - #",
+                    Pattern.compile("It is recommended that you update as soon as possible"), GRUND_26_2),
+            new Bekannt("Paper Async Task Handler Thread - #", Pattern.compile("https://papermc\\.io/downloads/paper"),
+                    GRUND_26_2));
+
+    /** Grund, wenn das Muster bekannt und gewollt ist; sonst null. Rein, testbar. */
+    static String bekannt(String level, String source, String pattern) {
+        if (!"WARN".equals(level)) {
+            return null;  // ERROR und FATAL sind nie „gewollt“
+        }
+        for (Bekannt b : BEKANNT) {
+            if (b.quelle().equals(source) && b.muster().matcher(pattern).matches()) {
+                return b.grund();
+            }
+        }
+        return null;
+    }
+
     static String key(String level, String source, String pattern) {
         try {
             byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest((level + "|" + source + "|" + pattern)
@@ -253,6 +289,11 @@ final class Fehlerbild {
             String[] a = acks.get(k);
             // „letztes“ und Quittungszeit haben dasselbe Format JJJJ-MM-TT HH:MM:SS – als Text vergleichbar.
             boolean quiet = a != null && String.valueOf(g.get("letztes")).compareTo(a[1]) <= 0;
+            String known = bekannt((String) g.get("stufe"), (String) g.get("quelle"), (String) g.get("muster"));
+            if (known != null) {
+                quiet = true;
+                g.put("bekannt", known);
+            }
             g.put("quittiert", quiet);
             if (a != null) {
                 g.put("quittiert_am", a[1]);

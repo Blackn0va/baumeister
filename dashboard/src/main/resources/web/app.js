@@ -1998,9 +1998,11 @@ async function ladeFehlerbild() {
   $('fb-muster').replaceChildren(...zeigen.map((m) => el('tr', { class: m.quittiert ? 'quittiert' : '' },
     el('td', { class: 'rechts' }, el('strong', { text: m.anzahl.toLocaleString('de-DE') })),
     el('td', null, el('span', { class: 'marke-status ' + (m.stufe === 'WARN' ? 'warn' : 'fehler'), text: m.stufe })),
-    el('td', null, el('div', { text: m.beispiel }), el('small', { class: 'neben', text: m.quelle + (m.anzahl > 1 ? ' · Muster: ' + m.muster : '') })),
+    el('td', null, el('div', { text: m.beispiel }), el('small', { class: 'neben', text: m.quelle + (m.anzahl > 1 ? ' · Muster: ' + m.muster : '') + (m.bekannt ? ' · ' + m.bekannt : '') })),
     el('td', { class: 'neben', text: m.letztes + (m.anzahl > 1 ? ' (seit ' + m.erstes + ')' : '')
       + (m.quittiert_am && !m.quittiert ? ' · nach Quittung (' + m.quittiert_am + ') wieder aufgetreten' : '') }),
+    // Bekannt und gewollt (Fehlerbild.BEKANNT): kein Knopf, nur der Grund – zurücknehmen hieße die Entscheidung ändern.
+    m.bekannt ? el('td', { class: 'rechts' }, el('small', { class: 'neben', text: 'bekannt', title: m.bekannt })) :
     el('td', { class: 'rechts' }, el('button', { class: 'klein leise', text: m.quittiert ? 'Zurücknehmen' : 'Quittieren',
       onclick: (e) => aktion(e.target, async () => {
         await api('fehlerbild/quittieren', { 'schlüssel': m['schlüssel'], muster: m.muster, an: m.quittiert ? 'nein' : 'ja' });

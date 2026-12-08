@@ -161,6 +161,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   in die Kiste an der Feldmitte. Behälter und Redstone fassen sie nie an.
 
 ### Geändert
+- Fehlerbild: Papers Update-Hinweis („2 releases behind … 26.3“ samt Sternchenrahmen) gilt als **bekannt und
+  gewollt** (Entscheidung, auf 26.2 zu bleiben) und ist von selbst ausgeblendet, mit Grund statt Quittier-Knopf. Nur
+  WARN aus Papers Update-Thread mit genau diesem Text; ERROR und andere Quellen nie.
 - Der Root-Helfer des Dashboards gibt jeder Datei, die er schreibt (config.yml, server.properties, Plugin-Jars), den
   Besitzer ihres Ordners. So kann der Minecraft-Server unter einem eigenen Benutzer statt als root laufen.
 - Das Dashboard lädt schneller: app.js kommt gzip-komprimiert (89 KB → 25 KB), feste Dateien werden per ETag nur
