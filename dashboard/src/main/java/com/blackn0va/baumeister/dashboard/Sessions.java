@@ -6,8 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,20 +33,44 @@ final class Sessions {
         final String csrf;
         final String address;
         final Instant created;
+        /** passwort, schlüssel oder gerät (2026-12-08, Anzeige und Bestätigungspflicht). */
+        final String method;
         private volatile Instant lastSeen;
+        private volatile Instant confirmedUntil;
 
-        Session(String id, String csrf, String address, Instant created) {
+        Session(String id, String csrf, String address, Instant created, String method, Instant confirmedUntil) {
             this.id = id;
             this.csrf = csrf;
             this.address = address;
             this.created = created;
+            this.method = method;
             this.lastSeen = created;
+            this.confirmedUntil = confirmedUntil;
         }
 
         Instant lastSeen() {
             return lastSeen;
         }
+
+        boolean confirmed(Instant now) {
+            return now.isBefore(confirmedUntil);
+        }
+
+        void confirm(Instant until) {
+            confirmedUntil = until;
+        }
+
+        Instant confirmedUntil() {
+            return confirmedUntil;
+        }
     }
+
+    /**
+     * Wie lange eine Anmeldung oder Bestätigung für heikle Aktionen reicht (2026-12-08, ASVS V3.7.1:
+     * Re-Authentifizierung vor sensiblen Aktionen). 15 min: lang genug für einen Deploy, kurz genug, dass ein offen
+     * gelassener Tab oder ein gemerktes Gerät nicht ohne Passwort/Schlüssel Plugins einspielt.
+     */
+    static final Duration CONFIRM = Duration.ofMinutes(15);
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -61,6 +88,14 @@ final class Sessions {
     }
 
     Session create(String address) {
+        return create(address, "passwort");
+    }
+
+    /**
+     * Neue Sitzung. Passwort und Schlüssel gelten {@link #CONFIRM} lang als frische Bestätigung; ein gemerktes Gerät
+     * nicht – sonst wäre ein mitgenommenes Notebook ein Freibrief für Deploys.
+     */
+    Session create(String address, String method) {
         purge();
         // Höchstens max gleichzeitig: Die älteste fliegt. Sonst wüchse die Map mit jeder Anmeldung ohne Abmeldung.
         while (byHash.size() >= max) {
@@ -68,9 +103,44 @@ final class Sessions {
                     .min(Comparator.comparing(e -> e.getValue().created))
                     .ifPresent(e -> byHash.remove(e.getKey()));
         }
-        Session s = new Session(token(), token(), address, clock.instant());
+        Instant now = clock.instant();
+        Session s = new Session(token(), token(), address, now, method, method.equals("gerät") ? Instant.MIN
+                : now.plus(CONFIRM));
         byHash.put(hash(s.id), s);
         return s;
+    }
+
+    Clock clock() {
+        return clock;
+    }
+
+    /** Alle gültigen Sitzungen für „Konto → Sitzungen“; Kennung nach außen nur als Kurzform des Hashes. */
+    List<Map<String, Object>> list(Session current) {
+        purge();
+        List<Map<String, Object>> out = new ArrayList<>();
+        byHash.forEach((h, s) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("kennung", shortId(h));
+            m.put("adresse", s.address);
+            m.put("art", s.method);
+            m.put("seit_ms", s.created.toEpochMilli());
+            m.put("aktiv_ms", s.lastSeen.toEpochMilli());
+            m.put("diese", s == current);
+            out.add(m);
+        });
+        out.sort(Comparator.comparing((Map<String, Object> m) -> (Long) m.get("aktiv_ms")).reversed());
+        return out;
+    }
+
+    /** Eine andere Sitzung beenden (Kurzkennung aus {@link #list}); die eigene geht über Abmelden. */
+    boolean removeShort(String shortId, Session current) {
+        return shortId != null && byHash.entrySet().removeIf(e -> shortId(e.getKey()).equals(shortId)
+                && e.getValue() != current);
+    }
+
+    private static String shortId(String hash) {
+        // Kurzform eines Hashes, nicht der Kennung: Daraus lässt sich kein Cookie bauen.
+        return hash.replaceAll("[^A-Za-z0-9]", "").substring(0, 12);
     }
 
     /** Gültige Sitzung zur Kennung aus dem Cookie; verlängert den Leerlauf. Abgelaufene werden entfernt. */

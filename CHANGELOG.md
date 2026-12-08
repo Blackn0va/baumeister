@@ -5,6 +5,10 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Dashboard-Anmeldung mit YubiKey (FIDO2/WebAuthn):** Sicherheitsschlüssel registrieren und ohne Passwort anmelden
+  (PIN + Berührung), auf Wunsch nur noch mit Schlüssel. Heikle Aktionen (Deploy, server.properties, Aufräumen,
+  Updates, Zugänge) verlangen eine Bestätigung aus den letzten 15 Minuten. Dazu Sitzungsliste mit Beenden und ein
+  Anmeldeprotokoll; Fehlversuche erscheinen im Live-Feed. Prüfung ohne Bibliothek (CBOR, COSE ES256/EdDSA/RS256).
 - **Dashboard-Pflege:** Seite System → Speicher (Bereiche, Welt je Dimension, die 15 größten Dateien, freier Platz)
   mit Aufräumen alter Logs und Plugin-Sicherungen (Mindestalter 7 Tage, die neueste Sicherung bleibt); Minecraft →
   Fehlerbild (Warnungen und Fehler aus dem Log zu Mustern gebündelt, Absturzberichte lesen); Minecraft →

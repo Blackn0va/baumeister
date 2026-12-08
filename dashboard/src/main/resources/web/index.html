@@ -14,10 +14,14 @@
 <section id="anmeldung" class="login" hidden>
   <form id="anmeldeformular" class="karte login-karte" autocomplete="on">
     <div class="marke"><img src="/favicon.svg" alt=""> <span>Server-Dashboard</span></div>
-    <label for="passwort">Passwort</label>
-    <input id="passwort" name="passwort" type="password" autocomplete="current-password" required maxlength="128">
+    <div id="anmelde-passwort" class="stapel">
+      <label for="passwort">Passwort</label>
+      <input id="passwort" name="passwort" type="password" autocomplete="current-password" maxlength="128">
+    </div>
     <label class="schalter"><input id="merken" type="checkbox"> Dieses Gerät 90 Tage merken</label>
-    <button type="submit" class="primär">Anmelden</button>
+    <button type="submit" id="anmelden-knopf" class="primär">Anmelden</button>
+    <button type="button" id="anmelden-schlüssel" class="schlüssel-knopf" hidden>Mit Sicherheitsschlüssel (YubiKey) anmelden</button>
+    <p id="anmelde-hinweis" class="neben" hidden></p>
     <p id="anmeldefehler" class="fehler" role="alert"></p>
   </form>
 </section>
@@ -776,6 +780,32 @@
 
     <!-- ======================================================== Konto -->
     <section data-seite="konto" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Sicherheitsschlüssel <small class="neben">FIDO2 / WebAuthn – YubiKey mit PIN und Berührung</small></h2>
+        <p id="fido-hinweis" class="hinweis" hidden></p>
+        <ul id="fido-liste" class="dienstliste"></ul>
+        <form id="fido-formular" class="zeile">
+          <input id="fido-name" maxlength="40" placeholder="Name, z. B. YubiKey 5 NFC (Schlüsselbund)" class="filter">
+          <button type="submit" class="primär">Schlüssel hinzufügen</button>
+        </form>
+        <label class="schalter"><input id="fido-nur" type="checkbox"> Nur noch mit Schlüssel anmelden (Passwort-Anmeldung und gemerkte Geräte sperren)</label>
+        <p class="neben">Mindestens zwei Schlüssel registrieren (einen als Ersatz). Heikle Aktionen – Plugins einspielen,
+          server.properties, Aufräumen, Pakete, Zugänge – verlangen 15 Minuten nach der Anmeldung eine Bestätigung mit Schlüssel oder Passwort.</p>
+      </article>
+      <article class="karte breit">
+        <h2>Sitzungen</h2>
+        <table class="tabelle">
+          <thead><tr><th>Adresse</th><th>Art</th><th>Seit</th><th>Zuletzt aktiv</th><th class="rechts"></th></tr></thead>
+          <tbody id="sitzungen"></tbody>
+        </table>
+      </article>
+      <article class="karte breit">
+        <h2>Anmeldeprotokoll <small class="neben" id="anm-info"></small></h2>
+        <table class="tabelle">
+          <thead><tr><th>Zeit</th><th>Adresse</th><th>Art</th><th>Ergebnis</th></tr></thead>
+          <tbody id="anmeldungen"></tbody>
+        </table>
+      </article>
       <article class="karte">
         <h2>Passwort ändern</h2>
         <form id="passwortformular" class="stapel">
@@ -802,6 +832,23 @@
     </section>
   </main>
 </div>
+
+<dialog id="bestätigung">
+  <form method="dialog" class="stapel" id="bestätigung-formular">
+    <h2>Bestätigen</h2>
+    <p class="neben">Diese Aktion ist heikel. Bitte kurz bestätigen – danach 15 Minuten nicht mehr.</p>
+    <button type="button" id="bestätigen-schlüssel" class="schlüssel-knopf" hidden>Mit Sicherheitsschlüssel bestätigen</button>
+    <div id="bestätigen-pw" class="stapel">
+      <label for="bestätigen-passwort">Passwort</label>
+      <input id="bestätigen-passwort" type="password" autocomplete="current-password" maxlength="128">
+    </div>
+    <p id="bestätigen-fehler" class="fehler" role="alert"></p>
+    <div class="zeile rechts">
+      <button value="nein" class="leise" formnovalidate>Abbrechen</button>
+      <button type="submit" id="bestätigen-ok" class="primär">Bestätigen</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="frage">
   <form method="dialog" class="stapel">

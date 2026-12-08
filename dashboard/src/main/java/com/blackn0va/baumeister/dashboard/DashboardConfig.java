@@ -45,13 +45,14 @@ record DashboardConfig(
         Duration sessionMax,
         String claudeUrl,
         String claudeToken,
-        String relayLocal) {
+        String relayLocal,
+        String fidoName) {
 
     static final Pattern UNIT = Pattern.compile("[a-z0-9][a-z0-9@._-]{0,80}\\.(service|timer|socket)");
     private static final List<String> KEYS = List.of("adresse", "port", "tls", "tls.schlüssel", "tls.passwort",
             "zugang", "minecraft.ordner", "minecraft.port", "rcon.port", "rcon.passwort", "helfer", "relay.status",
             "dienste", "platten", "sitzung.leerlauf.minuten", "sitzung.höchstens.stunden", "claude.adresse",
-            "claude.zugang", "relay.lokal");
+            "claude.zugang", "relay.lokal", "fido.name");
 
     static DashboardConfig load(Path file) throws IOException {
         Properties p = new Properties();
@@ -115,7 +116,35 @@ record DashboardConfig(
                 Duration.ofHours(intIn(p, "sitzung.höchstens.stunden", 12, 1, 72)),
                 loopbackUrl(p.getProperty("claude.adresse", "http://127.0.0.1:18090")),
                 optionalSecret(p.getProperty("claude.zugang", ""), credentialsDir),
-                loopbackUrl(p.getProperty("relay.lokal", "http://127.0.0.1:18080")));
+                loopbackUrl(p.getProperty("relay.lokal", "http://127.0.0.1:18080")),
+                fidoName(p.getProperty("fido.name")));
+    }
+
+    /**
+     * Name, unter dem das Dashboard für Sicherheitsschlüssel (WebAuthn) erreichbar ist – die RP-ID (2026-12-08).
+     * Ohne Angabe der Rechnername (dev01). Keine IP: Browser verweigern WebAuthn auf IP-Adressen. Leer = aus.
+     * Wer den Namen später ändert, macht alle registrierten Schlüssel unbrauchbar (sie sind an den Namen gebunden).
+     */
+    static String fidoName(String configured) {
+        String n = configured;
+        if (n == null) {
+            try {
+                n = java.net.InetAddress.getLocalHost().getHostName();
+            } catch (java.net.UnknownHostException e) {
+                return "";
+            }
+        }
+        n = n.strip().toLowerCase(java.util.Locale.ROOT);
+        if (n.isEmpty()) {
+            return "";
+        }
+        if (!Fido.RP_ID.matcher(n).matches() || n.matches("[0-9.]+")) {
+            if (configured == null) {
+                return ""; // Rechnername taugt nicht (z. B. IP): Schlüssel aus, statt den Start zu verhindern
+            }
+            throw new IllegalArgumentException("fido.name muss ein Rechnername sein (keine IP): " + configured);
+        }
+        return n;
     }
 
     /**

@@ -41,7 +41,8 @@ class WebServerTest {
         Files.writeString(access, Passwords.hash(PASSWORD.toCharArray(), Passwords.MIN_ITERATIONS) + "\n");
         DashboardConfig cfg = new DashboardConfig("127.0.0.1", 0, false, null, null, access, dir, 1, 1, "",
                 dir.resolve("helfer.sock"), dir.resolve("relay-status"), List.of("minecraft.service"), List.of(dir),
-                Duration.ofMinutes(30), Duration.ofHours(12), "http://127.0.0.1:1", "", "http://127.0.0.1:1");
+                Duration.ofMinutes(30), Duration.ofHours(12), "http://127.0.0.1:1", "", "http://127.0.0.1:1",
+                "localhost");
         helper = new ActionsTest.RecordingHelper();
         Commands.Local local = (argv, timeout) -> new Commands.Result(0, "Id=minecraft.service\nActiveState=active\n");
         Clock clock = Clock.systemUTC();
@@ -247,7 +248,7 @@ class WebServerTest {
         DashboardConfig cfg = new DashboardConfig("127.0.0.1", 0, false, null, null, dir.resolve("zugang"), dir, 1, 1,
                 "", dir.resolve("helfer.sock"), dir.resolve("relay-status"), List.of("minecraft.service"),
                 List.of(dir), Duration.ofMinutes(30), Duration.ofHours(12), "http://127.0.0.1:1", "",
-                "http://127.0.0.1:1");
+                "http://127.0.0.1:1", "localhost");
         Dashboard dash = new Dashboard(cfg, clock, (argv, t) -> new Commands.Result(0, ""), helper,
                 new Rcon("127.0.0.1", 1, "", Duration.ofSeconds(1)), new HostStats(dir, dir, List.of(dir)));
         web = new WebServer(cfg, dash, new Sessions(clock, cfg.sessionIdle(), cfg.sessionMax(), 20),

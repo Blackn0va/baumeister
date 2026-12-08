@@ -313,3 +313,9 @@ input.zahl { width: 5rem; }
 .großwert.klein-groß { font-size: 1.6rem; }
 .aufräumen { display: flex; flex-direction: column; gap: 1rem; }
 .einstellung input.breit { font-family: ui-monospace, Consolas, monospace; }
+
+/* ---------------------------------------------------------------- Sicherheitsschlüssel (2026-12-08) */
+.schlüssel-knopf { background: #2a2140; border: 1px solid var(--akzent); color: #e9e3ff; font-weight: 600; }
+.schlüssel-knopf:hover { background: #352a52; }
+#anmelde-hinweis a, #fido-hinweis a { color: #c4b5fd; }
+#bestätigung { max-width: 26rem; }

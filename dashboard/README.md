@@ -26,7 +26,19 @@ Ein kleiner Java-Dienst (nur JDK, keine Bibliothek) mit Weboberfläche auf `http
 | server.properties | 24 freigegebene Werte (MOTD, Spielerzahl, Schwierigkeit, Sichtweite, Whitelist …) mit Typ und Grenzen, Sicherung je Änderung; Geheimnisse ohne Wert; RCON, Ports, online-mode, level-name gesperrt – auch im Helfer |
 | Strg+K | Befehlspalette: jede Seite, Spieler auf der Karte, neue Notiz/Aufgabe, Upload, Claude fragen, Sicherheit prüfen |
 | Werkstatt | **Notizen** je Projekt (Projektgedächtnis, Markdown, Suche, alte Fassungen bleiben), **Aufgaben** als Board (offen/läuft/erledigt, Priorität), **Ablage** für Builds und Releases (Upload, SHA-256, Links 1 h, bis 512 MiB je Datei, 10 GiB gesamt), **Erreichbarkeit** eigener Dienste (Status, ms, TLS-Tage; ab Werk leer) |
-| Konto | Passwort ändern (beendet alle anderen Anmeldungen und gemerkten Geräte), gemerkte Geräte, MCP-Zugänge, Test-Center (Sicherheit, Datenbanken, API-Tester) |
+| Konto | **Sicherheitsschlüssel** (YubiKey, FIDO2/WebAuthn: registrieren, entfernen, „nur noch mit Schlüssel“), **Sitzungen** (alle aktiven, einzeln beenden), **Anmeldeprotokoll** (letzte 300 Versuche mit Art und Ergebnis, Fehlversuche 24 h), Passwort ändern (beendet alle anderen Anmeldungen und gemerkten Geräte), gemerkte Geräte, MCP-Zugänge, Test-Center |
+
+**Anmeldung mit YubiKey:** unter `https://dev01:8443/` (Name statt IP – Browser verweigern WebAuthn auf IP-Adressen
+und bei Zertifikatsfehlern). Einmal das Zertifikat vertrauen (PowerShell, Windows fragt nach; Chrome und Edge):
+`curl.exe -k -o $env:TEMP\dev01.pem https://dev01:8443/zertifikat.pem` und
+`Import-Certificate -FilePath $env:TEMP\dev01.pem -CertStoreLocation Cert:\CurrentUser\Root`. Dann unter Konto →
+Sicherheitsschlüssel einen (besser zwei) YubiKey registrieren; verlangt wird immer PIN + Berührung. Optional „nur noch
+mit Schlüssel“: Passwort-Anmeldung und gemerkte Geräte sind dann gesperrt. Der Name kommt aus `fido.name` (ohne Angabe
+der Rechnername); wer ihn ändert, macht alle Schlüssel ungültig.
+
+**Bestätigung heikler Aktionen:** Plugins einspielen/zurückholen, server.properties, Aufräumen, Updates einspielen,
+Rechner-Neustart, Plugin-Einstellungen, Automatik, MCP-Zugänge, Schlüssel und Passwort verlangen eine Anmeldung oder
+Bestätigung (Schlüssel oder Passwort) aus den letzten 15 Minuten. Ein gemerktes Gerät muss also erst bestätigen.
 
 **Einfacher Login:** „Dieses Gerät 90 Tage merken“ – das Gerät meldet sich danach ohne Passwort an. Das Zeichen wird bei
 jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das Gerät abgemeldet.
@@ -113,10 +125,15 @@ printf '%s\n' 'neues-langes-passwort' | /opt/temurin-25-jre/bin/java -jar /opt/b
   > /var/lib/baumeister-dashboard/zugang
 ```
 
+## Alle Schlüssel verloren
+
+Bei „nur noch mit Schlüssel“ als root `rm /var/lib/baumeister-dashboard/fido.json` und den Dienst neu starten – danach
+gilt wieder das Passwort (und es gibt keine registrierten Schlüssel mehr).
+
 ## Entwicklung
 
 ```bash
-mvn -f dashboard/pom.xml test     # 89 Tests, darunter HTTP Ende zu Ende und der Helfer im Probelauf (bash nötig)
+mvn -f dashboard/pom.xml test     # 99 Tests, darunter HTTP Ende zu Ende und der Helfer im Probelauf (bash nötig)
 ```
 
 Lokal ansehen: `dashboard.properties` mit `adresse=127.0.0.1`, `tls=nein`, `zugang=<datei>`, dann

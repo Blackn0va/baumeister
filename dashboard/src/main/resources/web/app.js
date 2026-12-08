@@ -41,7 +41,7 @@ class Fehler extends Error {
   constructor(status, text) { super(text); this.status = status; }
 }
 
-async function api(pfad, felder) {
+async function api(pfad, felder, wiederholt) {
   const opt = { credentials: 'same-origin', headers: {} };
   if (felder) {
     opt.method = 'POST';
@@ -62,6 +62,11 @@ async function api(pfad, felder) {
   if (antwort.status === 401 && pfad !== 'anmelden') {
     zeigeAnmeldung();
     throw new Fehler(401, 'Nicht angemeldet.');
+  }
+  // 428 = heikle Aktion ohne frische Bestätigung: einmal Passwort/Schlüssel abfragen und die Anfrage wiederholen.
+  if (antwort.status === 428 && !wiederholt) {
+    if (await bestätige()) return api(pfad, felder, true);
+    throw new Fehler(428, 'Nicht bestätigt – Aktion abgebrochen.');
   }
   if (!antwort.ok || daten.ok === false) {
     throw new Fehler(antwort.status, daten.fehler || ('Fehler ' + antwort.status));
@@ -130,6 +135,7 @@ async function zeigeApp() {
 
 $('anmeldeformular').addEventListener('submit', async (ev) => {
   ev.preventDefault();
+  if (!$('passwort').value) { $('anmeldefehler').textContent = 'Passwort eingeben.'; return; }
   const knopf = ev.submitter;
   knopf.disabled = true;
   $('anmeldefehler').textContent = '';
@@ -197,6 +203,7 @@ function wechsle(name) {
   if (name === 'knoten') ladeKnoten();
   if (name === 'ki') ladeKi();
   if (name === 'konto' || name === 'mcp') ladeKonto();
+  if (name === 'konto') ladeSicherheit();
   if (name === 'mcp') ladeMcpHilfe();
   if (name === 'leitstand') starteLeitstand();
   if (name === 'spielerbuch') ladeSpielerbuch();
@@ -2073,6 +2080,198 @@ async function ladeFehlerbild() {
 $('fb-tage').addEventListener('change', ladeFehlerbild);
 $('fb-laden').addEventListener('click', (e) => aktion(e.target, ladeFehlerbild));
 
+// ---------------------------------------------------------------- Sicherheitsschlüssel (WebAuthn, 2026-12-08)
+
+// Binärwerte reisen als Base64url (Server) und als ArrayBuffer (Browser-API).
+function b64uZuPuffer(s) {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0)).buffer;
+}
+function pufferZuB64u(buf) {
+  let s = '';
+  for (const x of new Uint8Array(buf)) s += String.fromCharCode(x);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// WebAuthn geht nur über den Namen (keine IP) und nur, wenn der Browser dem Zertifikat vertraut. Statt eines
+// rätselhaften Browserfehlers sagt die Seite, was zu tun ist.
+function fidoProblem(name) {
+  if (!name) return 'Sicherheitsschlüssel sind auf dem Server nicht eingerichtet (fido.name).';
+  if (!window.PublicKeyCredential) return 'Dieser Browser kann keine Sicherheitsschlüssel (WebAuthn).';
+  if (location.hostname !== name) return 'Sicherheitsschlüssel gehen nur über ' + location.protocol + '//' + name + (location.port ? ':' + location.port : '') + '/ – nicht über die IP-Adresse.';
+  if (!window.isSecureContext) return 'Der Browser vertraut dem Zertifikat nicht – erst das Zertifikat installieren (Konto → Sicherheitsschlüssel).';
+  return '';
+}
+
+function holeOptionen(o) {
+  return {
+    challenge: b64uZuPuffer(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: o.userVerification,
+    allowCredentials: o.allowCredentials.map((c) => ({ type: c.type, id: b64uZuPuffer(c.id) })),
+  };
+}
+
+function assertionFelder(c) {
+  return {
+    id: pufferZuB64u(c.rawId), clientData: pufferZuB64u(c.response.clientDataJSON),
+    authData: pufferZuB64u(c.response.authenticatorData), signatur: pufferZuB64u(c.response.signature),
+  };
+}
+
+function schlüsselFehler(e) {
+  if (e && e.name === 'NotAllowedError') return 'Abgebrochen oder Zeit abgelaufen.';
+  if (e && e.name === 'SecurityError') return 'Der Browser lehnt ab (Name oder Zertifikat) – Hinweis unter Konto beachten.';
+  if (e && e.name === 'InvalidStateError') return 'Dieser Schlüssel ist schon registriert.';
+  return e && e.message ? e.message : String(e);
+}
+
+function richteAnmeldungEin(s) {
+  const problem = fidoProblem(s.fido_name);
+  $('anmelden-schlüssel').hidden = !s['schlüssel'];
+  $('anmelde-passwort').hidden = !!s.nur_schlüssel;
+  $('anmelden-knopf').hidden = !!s.nur_schlüssel;
+  const h = $('anmelde-hinweis');
+  h.hidden = !(s['schlüssel'] && problem);
+  h.replaceChildren();
+  if (s['schlüssel'] && problem) {
+    h.append(problem + ' ');
+    if (s.fido_name && location.hostname !== s.fido_name) {
+      const ziel = location.protocol + '//' + s.fido_name + (location.port ? ':' + location.port : '') + '/';
+      h.append(el('a', { href: ziel, text: 'Zu ' + ziel }));
+    }
+  }
+}
+
+$('anmelden-schlüssel').addEventListener('click', async (ev) => {
+  const knopf = ev.target;
+  knopf.disabled = true;
+  $('anmeldefehler').textContent = '';
+  try {
+    const p = fidoProblem((zustand.fido || {}).fido_name);
+    if (p) throw new Error(p);
+    const start = await api('fido/anmelden-start', {});
+    const c = await navigator.credentials.get({ publicKey: holeOptionen(start.optionen) });
+    const r = await api('fido/anmelden', { ...assertionFelder(c), merken: $('merken').checked ? 'ja' : 'nein' });
+    zustand.csrf = r.csrf;
+    zeigeApp();
+  } catch (e) {
+    $('anmeldefehler').textContent = e instanceof Fehler ? e.message : schlüsselFehler(e);
+  } finally {
+    knopf.disabled = false;
+  }
+});
+
+// Bestätigung für heikle Aktionen: Schlüssel (wenn registriert und möglich) oder Passwort. Liefert true/false.
+let bestätigungLäuft = null;
+function bestätige() {
+  if (bestätigungLäuft) return bestätigungLäuft;
+  bestätigungLäuft = new Promise((fertig) => {
+    const d = $('bestätigung');
+    const s = zustand.fido || {};
+    const mitSchlüssel = s['schlüssel'] && !fidoProblem(s.fido_name);
+    $('bestätigen-schlüssel').hidden = !mitSchlüssel;
+    $('bestätigen-pw').hidden = !!s.nur_schlüssel;
+    $('bestätigen-ok').hidden = !!s.nur_schlüssel;
+    $('bestätigen-fehler').textContent = s.nur_schlüssel && !mitSchlüssel ? fidoProblem(s.fido_name) : '';
+    $('bestätigen-passwort').value = '';
+    let ergebnis = false;
+    const ende = () => { d.removeEventListener('close', ende); bestätigungLäuft = null; fertig(ergebnis); };
+    d.addEventListener('close', ende);
+    $('bestätigung-formular').onsubmit = async (ev) => {
+      if (ev.submitter && ev.submitter.value === 'nein') return;
+      ev.preventDefault();
+      try {
+        await api('bestätigen', { passwort: $('bestätigen-passwort').value }, true);
+        ergebnis = true;
+        d.close();
+      } catch (e) { $('bestätigen-fehler').textContent = e.message; }
+    };
+    $('bestätigen-schlüssel').onclick = async () => {
+      try {
+        const start = await api('fido/bestätigen-start', {}, true);
+        const c = await navigator.credentials.get({ publicKey: holeOptionen(start.optionen) });
+        await api('fido/bestätigen', assertionFelder(c), true);
+        ergebnis = true;
+        d.close();
+      } catch (e) { $('bestätigen-fehler').textContent = e instanceof Fehler ? e.message : schlüsselFehler(e); }
+    };
+    d.showModal();
+    if (mitSchlüssel) $('bestätigen-schlüssel').focus(); else $('bestätigen-passwort').focus();
+  });
+  return bestätigungLäuft;
+}
+
+async function ladeSicherheit() {
+  let d;
+  try { d = await api('sicherheit'); } catch (e) { return; }
+  const f = d.fido;
+  zustand.fido = { ...(zustand.fido || {}), 'schlüssel': f['schlüssel'].length > 0, nur_schlüssel: f.nur_schlüssel, fido_name: f.name };
+  const problem = fidoProblem(f.name);
+  const hinweis = $('fido-hinweis');
+  hinweis.hidden = !problem;
+  hinweis.replaceChildren();
+  if (problem) {
+    hinweis.append(problem);
+    if (f.verfügbar) {
+      hinweis.append(el('br'), 'Einmalig auf diesem PC in PowerShell (Windows fragt einmal nach; gilt für Chrome und Edge), danach ', el('a', { href: f.adresse + '/', text: f.adresse }), ' öffnen:',
+        el('pre', { class: 'log kurz', text: 'curl.exe -k -o $env:TEMP\\dev01.pem ' + f.adresse + '/zertifikat.pem\n'
+          + 'Import-Certificate -FilePath $env:TEMP\\dev01.pem -CertStoreLocation Cert:\\CurrentUser\\Root' }));
+    }
+  }
+  $('fido-formular').hidden = !!problem;
+  $('fido-liste').replaceChildren(...f['schlüssel'].map((k) => el('li', null, el('span', { class: 'punkt ok' }),
+    el('strong', { text: k.name }), ' ', el('small', { class: 'neben', text: k.algorithmus + ' · seit ' + zeit(k.erstellt_ms) + ' · zuletzt ' + (k.zuletzt_ms ? zeit(k.zuletzt_ms) : 'nie') }),
+    el('span', { class: 'zustand' }, el('button', { class: 'klein gefahr', text: 'Entfernen', onclick: async (e) => {
+      if (!await frage('Schlüssel „' + k.name + '“ entfernen?', 'Mit ihm kann man sich danach nicht mehr anmelden.', 'Entfernen')) return;
+      aktion(e.target, async () => { await api('fido/entfernen', { id: k.id }); ladeSicherheit(); return 'Entfernt.'; });
+    } })))));
+  if (!f['schlüssel'].length) $('fido-liste').append(el('li', { class: 'neben', text: 'Noch kein Schlüssel registriert.' }));
+  $('fido-nur').checked = f.nur_schlüssel;
+  $('fido-nur').disabled = !f['schlüssel'].length;
+  $('sitzungen').replaceChildren(...d.sitzungen.map((s) => el('tr', null,
+    el('td', { text: s.adresse + (s.diese ? ' (diese)' : '') }), el('td', { text: s.art }), el('td', { text: zeit(s.seit_ms) }),
+    el('td', { text: zeit(s.aktiv_ms) }),
+    el('td', { class: 'rechts' }, s.diese ? null : el('button', { class: 'klein gefahr', text: 'Beenden', onclick: (e) => aktion(e.target, async () => {
+      await api('sitzungen/beenden', { kennung: s.kennung }); ladeSicherheit(); return 'Sitzung beendet.';
+    }) })))));
+  const a = d.anmeldungen;
+  $('anm-info').textContent = a['fehlversuche_24h'] ? a['fehlversuche_24h'] + ' Fehlversuche in 24 h' : 'keine Fehlversuche in 24 h';
+  $('anmeldungen').replaceChildren(...a['einträge'].map((x) => el('tr', null,
+    el('td', { text: zeit(x.zeit_ms) }), el('td', { text: x.adresse }), el('td', { text: x.art }),
+    el('td', null, el('span', { class: 'marke-status ' + (x.ok ? 'ok' : 'fehler'), text: x.ok ? 'ok' : 'abgelehnt' }),
+      x.grund ? el('small', { class: 'neben', text: ' ' + x.grund }) : null))));
+}
+
+$('fido-formular').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const name = $('fido-name').value.trim();
+  if (!name) { melde('Bitte einen Namen für den Schlüssel eingeben.', true); return; }
+  aktion(ev.submitter, async () => {
+    const start = await api('fido/registrieren-start', {});
+    const o = start.optionen;
+    let c;
+    try {
+      c = await navigator.credentials.create({ publicKey: {
+        challenge: b64uZuPuffer(o.challenge), rp: o.rp, timeout: o.timeout, attestation: o.attestation,
+        user: { id: b64uZuPuffer(o.user.id), name: o.user.name, displayName: o.user.displayName },
+        pubKeyCredParams: o.pubKeyCredParams, authenticatorSelection: o.authenticatorSelection,
+        excludeCredentials: o.excludeCredentials.map((x) => ({ type: x.type, id: b64uZuPuffer(x.id) })),
+      } });
+    } catch (e) { throw new Error(schlüsselFehler(e)); }
+    await api('fido/registrieren', { name, id: pufferZuB64u(c.rawId), clientData: pufferZuB64u(c.response.clientDataJSON),
+      attestation: pufferZuB64u(c.response.attestationObject) });
+    $('fido-name').value = '';
+    ladeSicherheit();
+    return 'Schlüssel registriert.';
+  });
+});
+
+$('fido-nur').addEventListener('change', async (ev) => {
+  const an = ev.target.checked;
+  if (an && !await frage('Nur noch mit Schlüssel anmelden?', 'Passwort-Anmeldung und alle gemerkten Geräte werden gesperrt. Ohne Schlüssel hilft dann nur root auf dem Server (fido.json löschen). Mindestens zwei Schlüssel registrieren!', 'Sperren')) { ev.target.checked = false; return; }
+  aktion(ev.target, async () => { await api('fido/nur-schlüssel', { an: an ? 'ja' : 'nein' }); ladeSicherheit(); return an ? 'Nur noch mit Schlüssel.' : 'Passwort wieder erlaubt.'; })
+    .then(() => ladeSicherheit());
+});
+
 $('palette-knopf').addEventListener('click', öffnePalette);
 
 // ---------------------------------------------------------------- Start
@@ -2080,6 +2279,8 @@ $('palette-knopf').addEventListener('click', öffnePalette);
 (async () => {
   try {
     const s = await api('sitzung');
+    zustand.fido = s;
+    richteAnmeldungEin(s);
     if (s.angemeldet) { zustand.csrf = s.csrf; zeigeApp(); return; }
     // Gemerktes Gerät: ohne Passwort hinein (das Cookie ist HttpOnly, also einfach versuchen).
     try {

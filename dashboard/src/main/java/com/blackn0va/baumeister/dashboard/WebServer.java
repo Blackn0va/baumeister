@@ -77,6 +77,8 @@ final class WebServer {
     private volatile Leitstand leitstand;
     private volatile Automatik automatik;
     private final Semaphore verifying = new Semaphore(1);
+    private final Fido fido;
+    private final Anmeldungen anmeldungen;
     private final Map<String, byte[]> resources = new HashMap<>();
     private final Map<String, byte[]> gzipped = new HashMap<>();
     private final Map<String, String> etags = new HashMap<>();
@@ -103,6 +105,9 @@ final class WebServer {
         this.shop = shop;
         this.mcp = new McpEndpoint(dash, shop);
         this.mcp.tests(tests);
+        Path state = cfg.accessFile().toAbsolutePath().getParent();
+        this.fido = new Fido(state.resolve("fido.json"), sessions.clock(), cfg.fidoName(), this::expectedOrigin);
+        this.anmeldungen = new Anmeldungen(state.resolve("anmeldungen.txt"), sessions.clock());
         for (String[] r : STATIC.values()) {
             try (InputStream in = WebServer.class.getResourceAsStream(r[0])) {
                 if (in == null) {
@@ -251,12 +256,21 @@ final class WebServer {
             deviceLogin(ex, address);
             return;
         }
+        if (route.equals("fido/anmelden-start") || route.equals("fido/anmelden")) {
+            requirePost(ex, method);
+            fidoLogin(ex, route, address);
+            return;
+        }
         Optional<Sessions.Session> s = session(ex);
         if (route.equals("sitzung")) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("ok", true);
             m.put("angemeldet", s.isPresent());
             s.ifPresent(x -> m.put("csrf", x.csrf));
+            // Für die Anmeldeseite: gibt es Schlüssel, ist das Passwort gesperrt, unter welchem Namen geht WebAuthn.
+            m.put("schlüssel", fido.available() && fido.hasKeys());
+            m.put("nur_schlüssel", fido.keyOnly());
+            m.put("fido_name", fido.rpId());
             json(ex, 200, m);
             return;
         }
@@ -338,6 +352,7 @@ final class WebServer {
                     json(ex, 200, ok(m));
                 }
                 case "pakete" -> json(ex, 200, ok(dash.packages(false)));
+                case "sicherheit" -> json(ex, 200, ok(security(session)));
                 case "speicher" -> json(ex, 200, ok(dash.speicher().scan("ja".equals(q.get("neu")))));
                 case "eigenschaften" -> json(ex, 200, ok(dash.eigenschaften().read()));
                 case "fehlerbild/abstürze" -> json(ex, 200, ok(Map.of("berichte", dash.fehlerbild().reports())));
@@ -352,6 +367,10 @@ final class WebServer {
         requirePost(ex, method);
         requireCsrf(ex, session);
         Map<String, String> f = form(ex);
+        if (needsConfirmation(route, f) && !session.confirmed(sessions.clock().instant())) {
+            // 428: Die Seite fragt Passwort oder Schlüssel ab (POST bestätigen) und wiederholt die Anfrage.
+            throw new Dashboard.UserError(428, "Bitte bestätigen (Passwort oder Sicherheitsschlüssel) – heikle Aktion.");
+        }
         Leitstand l = leitstand;
         if (l != null && !route.equals("abmelden") && !route.equals("ki/schlüssel")) {
             // Aktionen im Dashboard als Ereignis (ohne Feldinhalte: dort können Passwörter, Notizen, Schlüssel stehen).
@@ -428,6 +447,42 @@ final class WebServer {
                         false);
                 json(ex, 200, ok(r));
             }
+            case "bestätigen" -> confirmWithPassword(ex, session, f, address);
+            case "fido/bestätigen-start" -> json(ex, 200, ok(Map.of("optionen", fido.startAssertion("bestätigen",
+                    session.id))));
+            case "fido/bestätigen" -> {
+                fido.finishAssertion("bestätigen", session.id, f.get("id"), f.get("clientData"), f.get("authData"),
+                        f.get("signatur"));
+                session.confirm(sessions.clock().instant().plus(Sessions.CONFIRM));
+                anmeldungen.add(address, "bestätigung-schlüssel", true, "");
+                json(ex, 200, ok(Map.of("bestätigt_bis_ms", session.confirmedUntil().toEpochMilli())));
+            }
+            case "fido/registrieren-start" -> json(ex, 200, ok(Map.of("optionen", fido.startRegistration(session.id))));
+            case "fido/registrieren" -> {
+                Map<String, Object> k = fido.finishRegistration(session.id, f.get("name"), f.get("id"),
+                        f.get("clientData"), f.get("attestation"));
+                anmeldungen.add(address, "schlüssel-registriert", true, String.valueOf(k.get("name")));
+                json(ex, 200, ok(Map.of("schlüssel", k)));
+            }
+            case "fido/entfernen" -> {
+                boolean r = fido.remove(f.getOrDefault("id", ""));
+                if (r) {
+                    anmeldungen.add(address, "schlüssel-entfernt", true, "");
+                }
+                json(ex, 200, Map.of("ok", true, "entfernt", r));
+            }
+            case "fido/nur-schlüssel" -> {
+                fido.setKeyOnly("ja".equals(f.get("an")));
+                if ("ja".equals(f.get("an"))) {
+                    // Gemerkte Geräte stammen evtl. aus einer Passwort-Anmeldung – mit „nur Schlüssel“ gelten sie
+                    // nicht weiter, sonst bliebe das Passwort über ein altes Gerätezeichen wirksam.
+                    tokens.revokeAll("gerät");
+                }
+                anmeldungen.add(address, "nur-schlüssel-" + ("ja".equals(f.get("an")) ? "an" : "aus"), true, "");
+                json(ex, 200, ok(security(session)));
+            }
+            case "sitzungen/beenden" -> json(ex, 200, Map.of("ok", true, "beendet",
+                    sessions.removeShort(f.get("kennung"), session)));
             case "konto/mcp-entfernen" -> json(ex, 200, Map.of("ok", true, "entfernt",
                     tokens.revoke("mcp", f.get("kennung"))));
             case "abmelden" -> {
@@ -503,6 +558,10 @@ final class WebServer {
         }
         requireSameOrigin(ex);
         Map<String, String> f = form(ex);
+        if (fido.keyOnly()) {
+            anmeldungen.add(address, "passwort", false, "nur Schlüssel erlaubt");
+            throw new Dashboard.UserError(403, "Anmeldung nur mit Sicherheitsschlüssel (YubiKey).");
+        }
         char[] password = f.getOrDefault("passwort", "").toCharArray();
         boolean ok;
         try {
@@ -521,20 +580,127 @@ final class WebServer {
             Passwords.wipe(password);
         }
         if (!ok) {
-            throttle.failure(address);
-            LOG.warning("dashboard | anmeldung_fehlgeschlagen | adresse=" + address);
+            loginFailed(address, "passwort", "Passwort falsch");
             throw new Dashboard.UserError(401, "Passwort falsch.");
         }
+        startSession(ex, address, "passwort", "ja".equals(f.get("merken")));
+    }
+
+    /** Gemeinsamer Abschluss für Passwort und Schlüssel: Gerät merken (auf Wunsch), Sitzung, Protokoll. */
+    private void startSession(HttpExchange ex, String address, String method, boolean remember) throws IOException {
         throttle.success(address);
-        if ("ja".equals(f.get("merken"))) {
+        if (remember) {
             String device = tokens.issue("gerät", deviceName(ex), "", DEVICE_LIFETIME);
             ex.getResponseHeaders().add("Set-Cookie", DEVICE_COOKIE + "=" + device + "; Path=/; Max-Age="
                     + DEVICE_LIFETIME.toSeconds() + "; Secure; HttpOnly; SameSite=Strict");
         }
-        Sessions.Session s = sessions.create(address);
+        Sessions.Session s = sessions.create(address, method);
         ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + s.id + "; Path=/; Secure; HttpOnly; SameSite=Strict");
-        LOG.info("dashboard | anmeldung | adresse=" + address);
+        LOG.info("dashboard | anmeldung | adresse=" + address + " art=" + method);
+        anmeldungen.add(address, method, true, "");
         json(ex, 200, Map.of("ok", true, "csrf", s.csrf));
+    }
+
+    private void loginFailed(String address, String method, String reason) {
+        throttle.failure(address);
+        LOG.warning("dashboard | anmeldung_fehlgeschlagen | adresse=" + address + " art=" + method);
+        anmeldungen.add(address, method, false, reason);
+        Leitstand l = leitstand;
+        if (l != null) {
+            l.ereignisse.add("anmeldung", "Fehlgeschlagene Anmeldung (" + method + ") von " + address, "warnung");
+        }
+    }
+
+    /**
+     * Anmeldung mit Sicherheitsschlüssel ohne Passwort (2026-12-08). Start liefert die Optionen für
+     * navigator.credentials.get(), Ende prüft die Signatur (Fido). Dieselbe Bremse wie das Passwort: Fehlversuche
+     * zählen, gesperrte Adressen bekommen auch keine Challenge.
+     */
+    private void fidoLogin(HttpExchange ex, String route, String address) throws IOException, Dashboard.UserError {
+        Optional<Duration> wait = throttle.blocked(address);
+        if (wait.isPresent()) {
+            ex.getResponseHeaders().set("Retry-After", Long.toString(wait.get().toSeconds() + 1));
+            throw new Dashboard.UserError(429, "Zu viele Fehlversuche – bitte " + (wait.get().toSeconds() + 1)
+                    + " s warten.");
+        }
+        requireSameOrigin(ex);
+        Map<String, String> f = form(ex);
+        if (route.equals("fido/anmelden-start")) {
+            json(ex, 200, ok(Map.of("optionen", fido.startAssertion("anmelden", null))));
+            return;
+        }
+        try {
+            fido.finishAssertion("anmelden", null, f.get("id"), f.get("clientData"), f.get("authData"),
+                    f.get("signatur"));
+        } catch (Dashboard.UserError e) {
+            loginFailed(address, "schlüssel", e.getMessage());
+            throw e;
+        }
+        startSession(ex, address, "schlüssel", "ja".equals(f.get("merken")));
+    }
+
+    /** Bestätigung mit Passwort für heikle Aktionen; gesperrt, wenn nur Schlüssel erlaubt sind. */
+    private void confirmWithPassword(HttpExchange ex, Sessions.Session session, Map<String, String> f, String address)
+            throws IOException, Dashboard.UserError {
+        if (fido.keyOnly()) {
+            throw new Dashboard.UserError(403, "Bestätigung nur mit Sicherheitsschlüssel.");
+        }
+        Optional<Duration> wait = throttle.blocked(address);
+        if (wait.isPresent()) {
+            throw new Dashboard.UserError(429, "Zu viele Fehlversuche – bitte warten.");
+        }
+        char[] password = f.getOrDefault("passwort", "").toCharArray();
+        try {
+            if (!Passwords.verify(password, readAccess())) {
+                loginFailed(address, "bestätigung", "Passwort falsch");
+                throw new Dashboard.UserError(403, "Passwort falsch.");
+            }
+        } finally {
+            Passwords.wipe(password);
+        }
+        session.confirm(sessions.clock().instant().plus(Sessions.CONFIRM));
+        anmeldungen.add(address, "bestätigung", true, "");
+        json(ex, 200, ok(Map.of("bestätigt_bis_ms", session.confirmedUntil().toEpochMilli())));
+    }
+
+    /**
+     * Heikle Aktionen (2026-12-08): verlangen eine frische Anmeldung oder Bestätigung (Sessions.CONFIRM). Auswahl:
+     * alles, was Zugänge, Code auf dem Server, die Server-Konfiguration oder Daten endgültig ändert. Konsole, Ansagen,
+     * Neustart von Minecraft bleiben frei – die braucht man oft, und sie sind angesagt und abbrechbar.
+     * Wer hier etwas streicht, erlaubt es jedem gemerkten Gerät ohne Passwort.
+     */
+    static boolean needsConfirmation(String route, Map<String, String> f) {
+        return switch (route) {
+            case "passwort", "konto/mcp-neu", "fido/registrieren-start", "fido/registrieren", "fido/entfernen",
+                    "fido/nur-schlüssel", "plugins/einspielen", "plugins/zurück", "eigenschaften",
+                    "speicher/aufräumen", "ki/schlüssel", "automatik", "plugin/einstellungen" -> true;
+            case "pakete" -> "einspielen".equals(f.get("aktion"));
+            case "plan" -> "rechner".equals(f.get("ziel"));
+            default -> false;
+        };
+    }
+
+    private Map<String, Object> security(Sessions.Session session) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        Map<String, Object> fi = new LinkedHashMap<>();
+        fi.put("verfügbar", fido.available());
+        fi.put("name", fido.rpId());
+        fi.put("adresse", fido.available() ? expectedOrigin() : "");
+        fi.put("schlüssel", fido.keys());
+        fi.put("nur_schlüssel", fido.keyOnly());
+        m.put("fido", fi);
+        m.put("bestätigt_bis_ms", session.confirmedUntil().toEpochMilli() < 0 ? 0
+                : session.confirmedUntil().toEpochMilli());
+        m.put("sitzungen", sessions.list(session));
+        m.put("anmeldungen", anmeldungen.recent(100));
+        return m;
+    }
+
+    /** Herkunft, die WebAuthn erwartet: https://&lt;fido.name&gt;:&lt;port&gt; (Port 443 ohne Angabe). */
+    String expectedOrigin() {
+        int p = server == null ? cfg.port() : port();
+        boolean def = cfg.tls() ? p == 443 : p == 80;
+        return (cfg.tls() ? "https://" : "http://") + fido.rpId() + (def ? "" : ":" + p);
     }
 
     private void changePassword(HttpExchange ex, Sessions.Session session, Map<String, String> f, String address)
@@ -606,9 +772,10 @@ final class WebServer {
         }
         ex.getResponseHeaders().add("Set-Cookie", DEVICE_COOKIE + "=" + r.get().getValue() + "; Path=/; Max-Age="
                 + DEVICE_LIFETIME.toSeconds() + "; Secure; HttpOnly; SameSite=Strict");
-        Sessions.Session s = sessions.create(address);
+        Sessions.Session s = sessions.create(address, "gerät");
         ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + s.id + "; Path=/; Secure; HttpOnly; SameSite=Strict");
         LOG.info("dashboard | anmeldung_gerät | adresse=" + address + " gerät=" + r.get().getKey().name());
+        anmeldungen.add(address, "gerät", true, r.get().getKey().name());
         json(ex, 200, Map.of("ok", true, "csrf", s.csrf));
     }
 
@@ -923,7 +1090,7 @@ final class WebServer {
 
     /** Darf diese API-Antwort komprimiert werden? Nur GET und nie dort, wo Geheimnisse stehen (BREACH, Kopf). */
     static boolean compressible(String method, String route) {
-        return "GET".equals(method) && !List.of("sitzung", "konto", "anmelden", "gerät").contains(route);
+        return "GET".equals(method) && !List.of("sitzung", "konto", "anmelden", "gerät", "sicherheit").contains(route);
     }
 
     static boolean acceptsGzip(HttpExchange ex) {
