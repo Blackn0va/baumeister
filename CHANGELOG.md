@@ -134,6 +134,8 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   in die Kiste an der Feldmitte. Behälter und Redstone fassen sie nie an.
 
 ### Geändert
+- Der Root-Helfer des Dashboards gibt jeder Datei, die er schreibt (config.yml, server.properties, Plugin-Jars), den
+  Besitzer ihres Ordners. So kann der Minecraft-Server unter einem eigenen Benutzer statt als root laufen.
 - Das Dashboard lädt schneller: app.js kommt gzip-komprimiert (89 KB → 25 KB), feste Dateien werden per ETag nur
   neu geladen, wenn sie sich geändert haben. Antworten mit Geheimnissen bleiben unkomprimiert (BREACH).
 - **Bewohner reden mit Zusammenhang:** Sie beziehen Tageszeit, Wetter, einen Bau in der Nähe, wer dabei ist und die

@@ -33,6 +33,11 @@ MAX_PLUGIN=104857600
 CLAUDE_SCHLUESSEL=${BAUMEISTER_CLAUDE_SCHLUESSEL:-/etc/baumeister-claude/api.key}
 # server.properties (2026-12-08) und ihre Sicherungen; Minecraft-Ordner fürs Aufräumen.
 MINECRAFT=${BAUMEISTER_MINECRAFT:-/srv/minecraft}
+# Neue Datei bekommt den Besitzer ihres Ordners (seit 2026-12-09 läuft Minecraft als Benutzer minecraft statt root,
+# siehe minecraft.service). Vorher gehörte alles, was der Helfer schrieb, danach root – Paper (server.properties) und
+# das Plugin (ConfigMigration, config.yml) könnten es dann nicht mehr selbst schreiben. Wer das chown entfernt,
+# bricht beides beim nächsten Start.
+besitzer() { chown --reference="$(dirname "$1")" -- "$1"; }
 EIGENSCHAFTEN=${BAUMEISTER_SERVER_PROPERTIES:-$MINECRAFT/server.properties}
 EIGENSCHAFTEN_SICHERUNG="$(dirname "$EIGENSCHAFTEN")/sicherung-server-properties"
 MAX_EIGENSCHAFTEN=65536
@@ -94,7 +99,7 @@ case "$zeile" in
         cp -p "$KONFIG" "$KONFIG_SICHERUNG/config-$(date +%Y%m%d-%H%M%S-%N).yml" || { rm -f "$tmp"; ende 1; }
         ls -1t "$KONFIG_SICHERUNG"/config-*.yml 2>/dev/null | tail -n +21 | xargs -r rm -f
         # Atomar ersetzen: daneben schreiben, dann umbenennen – das Plugin liest nie eine halbe Datei.
-        cp "$tmp" "$KONFIG.neu" && chmod 644 "$KONFIG.neu" && mv -f "$KONFIG.neu" "$KONFIG" \
+        cp "$tmp" "$KONFIG.neu" && chmod 644 "$KONFIG.neu" && besitzer "$KONFIG.neu" && mv -f "$KONFIG.neu" "$KONFIG" \
             && { rm -f "$tmp"; echo "config.yml ersetzt"; ende 0; }
         rm -f "$tmp" "$KONFIG.neu"
         ende 1 ;;
@@ -155,7 +160,7 @@ case "$zeile" in
         for f in "$neu" "$alt"; do
             [ "$f" != "-" ] && [ -f "$PLUGINS/$f" ] && mv -f "$PLUGINS/$f" "$sicherung/$f"
         done
-        cp "$tmp" "$PLUGINS/$neu.neu" && chmod 644 "$PLUGINS/$neu.neu" && mv -f "$PLUGINS/$neu.neu" "$PLUGINS/$neu" \
+        cp "$tmp" "$PLUGINS/$neu.neu" && chmod 644 "$PLUGINS/$neu.neu" && besitzer "$PLUGINS/$neu.neu" && mv -f "$PLUGINS/$neu.neu" "$PLUGINS/$neu" \
             && { rm -f "$tmp"; echo "eingespielt: $neu (Sicherung: $sicherung)"; ende 0; }
         rm -f "$tmp" "$PLUGINS/$neu.neu"
         ende 1 ;;
@@ -197,7 +202,7 @@ case "$zeile" in
         ls -1t "$EIGENSCHAFTEN_SICHERUNG"/server-*.properties 2>/dev/null | tail -n +21 | xargs -r rm -f
         # Rechte wie vorher (0644): rcon.password steht darin, aber das war schon so – Minecraft schreibt sie selbst
         # mit 0644. Strenger wäre schön, bräche aber das Lesen durch das Dashboard (level-name, Anzeige).
-        cp "$tmp" "$EIGENSCHAFTEN.neu" && chmod 644 "$EIGENSCHAFTEN.neu" && mv -f "$EIGENSCHAFTEN.neu" "$EIGENSCHAFTEN" \
+        cp "$tmp" "$EIGENSCHAFTEN.neu" && chmod 644 "$EIGENSCHAFTEN.neu" && besitzer "$EIGENSCHAFTEN.neu" && mv -f "$EIGENSCHAFTEN.neu" "$EIGENSCHAFTEN" \
             && { rm -f "$tmp"; echo "server.properties ersetzt"; ende 0; }
         rm -f "$tmp" "$EIGENSCHAFTEN.neu"
         ende 1 ;;
@@ -232,7 +237,7 @@ case "$zeile" in
     "konfig wiederherstellen")
         letzte=$(ls -1t "$KONFIG_SICHERUNG"/config-*.yml 2>/dev/null | head -n 1)
         [ -n "$letzte" ] || { echo "keine Sicherung"; ende 1; }
-        cp -p "$letzte" "$KONFIG.neu" && mv -f "$KONFIG.neu" "$KONFIG" && { echo "wiederhergestellt"; ende 0; }
+        cp -p "$letzte" "$KONFIG.neu" && besitzer "$KONFIG.neu" && mv -f "$KONFIG.neu" "$KONFIG" && { echo "wiederhergestellt"; ende 0; }
         ende 1 ;;
     "sicherungen")
         # Name|Bytes|Zeit (Unix-Sekunden), je Sicherung eine Zeile. /root ist 0700 – deshalb liest der Helfer.
