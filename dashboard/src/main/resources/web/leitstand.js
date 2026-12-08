@@ -27,7 +27,8 @@ const karte = {
   welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5,
   spieler: [], timer: null, folgen: '', spur: null, spurZeit: 0,
   bm: null, platzieren: false, ziel: null, hitze: null, hitzeZeit: 0,
-  ebenen: { spieler: true, vera: true, bauten: true, spur: true, hitze: false, gitter: false },
+  ebenen: { spieler: true, vera: true, bauten: true, spur: true, hitze: false, gitter: false, last: false },
+  last: null, lastZeit: 0,
   marker: [], hover: null, zeiger: new Map(), geste: null, anim: null, geplant: false, maus: null,
   langdruck: null, reiter: 'spieler', markierung: null,
 };
@@ -204,8 +205,27 @@ function zeichneKarte() {
       ctx.stroke();
     }
   }
+  // Ebene „Last“ (2026-12-09): Bereich einer laufenden Vorgenerierung als gestrichelter Rahmen mit Fortschritt.
+  const vg = karte.ebenen.last && karte.last && karte.last.vorgenerierung;
+  if (vg && vg.welt === karte.welt) {
+    const r = vg['radius_blöcke'];
+    ctx.strokeStyle = 'rgba(96,165,250,0.85)';
+    ctx.lineWidth = 2 * dpr;
+    ctx.setLineDash([8 * dpr, 6 * dpr]);
+    ctx.strokeRect(bx(vg.mitte_x - r), bz(vg.mitte_z - r), 2 * r * s, 2 * r * s);
+    ctx.setLineDash([]);
+    ctx.font = '600 ' + (12 * dpr) + 'px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    etikett(ctx, 'Vorgenerierung ' + Math.round(vg.fertig / Math.max(1, vg.gesamt) * 100) + ' %' + (vg['läuft'] ? '' : ' (aus)'),
+      bx(vg.mitte_x - r) - 11 * dpr, bz(vg.mitte_z - r) + 12 * dpr, dpr, '#93c5fd');
+  }
   // Marker sammeln (für Treffer beim Überfahren/Klicken), dann zeichnen.
   const m = [];
+  if (karte.ebenen.last && karte.last) {
+    for (const h of karte.last.hotspots || []) {
+      if (h.welt === karte.welt) m.push({ art: 'hotspot', x: h.cx * 16 + 8, z: h.cz * 16 + 8, d: h });
+    }
+  }
   const bm = karte.bm;
   if (karte.ebenen.bauten && bm) {
     for (const c2 of bm.chronik || []) {
@@ -225,6 +245,20 @@ function zeichneKarte() {
     const px = bx(k.x);
     const pz = bz(k.z);
     const hov = karte.hover === k.d;
+    if (k.art === 'hotspot') {
+      // Fläche wächst mit der Wurzel der Anzahl: 300 Objekte sind nicht dreißigmal so groß wie 10.
+      const r = (6 + Math.sqrt(k.d.anzahl) * 1.2) * dpr * (hov ? 1.15 : 1);
+      const rot = k.d.anzahl >= 200;
+      ctx.fillStyle = rot ? 'rgba(248,113,113,0.28)' : 'rgba(251,146,60,0.25)';
+      ctx.strokeStyle = rot ? '#f87171' : '#fb923c';
+      ctx.lineWidth = 2 * dpr;
+      ctx.beginPath();
+      ctx.arc(px, pz, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (hov || rot) etikett(ctx, String(k.d.anzahl), px + r - 8 * dpr, pz, dpr, rot ? '#fecaca' : '#fed7aa');
+      continue;
+    }
     if (k.art === 'chronik') {
       const ok = k.d.ergebnis === 'gebaut';
       ctx.fillStyle = ok ? 'rgba(251,191,36,0.8)' : 'rgba(248,113,113,0.8)';
@@ -440,6 +474,7 @@ function tippText(k) {
   const d = k.d;
   if (k.art === 'spieler') return d.name + ' · ' + d.welt + ' ' + d.x + ' / ' + d.y + ' / ' + d.z + (karte.folgen === d.name ? ' · wird verfolgt' : ' · Klick: verfolgen');
   if (k.art === 'vera') return d.name + ' (Begleiterin von ' + d.besitzer + ') · ' + d.tut;
+  if (k.art === 'hotspot') return d.anzahl + ' Objekte in Chunk ' + d.cx + ' / ' + d.cz + ' · meist ' + d.art.replace(/_/g, ' ') + ' (' + d.art_anzahl + ') · Klick: Leistung';
   if (k.art === 'bau') return 'Baustelle von ' + d.besitzer + ' · ' + d.gesetzt.toLocaleString('de-DE') + ' / ' + d.gesamt.toLocaleString('de-DE') + ' Blöcke';
   return (d.auftrag || '–') + ' · ' + d.besitzer + ' · ' + d.ergebnis + (d['blöcke'] ? ' · ' + d['blöcke'].toLocaleString('de-DE') + ' Blöcke' : '') + (d.rechner ? ' · ' + d.rechner : '') + ' · ' + zeit(d.zeit_ms);
 }
@@ -580,6 +615,8 @@ function setzeZiel(x, z) {
       if (karte.folgen) { ladeSpur(karte.folgen); zeigeSpieler(k.d, true); }
     } else if (k.art === 'vera') {
       zeigeReiter('bau');
+    } else if (k.art === 'hotspot') {
+      wechsle('leistung');
     } else {
       fliegeZu(k.x, k.z, Math.max(karte.zoom, 1.5));
       if (k.art === 'chronik') zeigeReiter('chronik');
@@ -622,7 +659,7 @@ function setzeZiel(x, z) {
   $('karte-vollbild').addEventListener('click', () => vollbild());
   $('karte-folgen-aus').addEventListener('click', () => setzeFolgen(''));
   for (const cb of document.querySelectorAll('[data-ebene]')) {
-    cb.addEventListener('change', () => { karte.ebenen[cb.dataset.ebene] = cb.checked; if (cb.dataset.ebene === 'hitze') ladeHitze(); speichereAnsicht(); planeKarte(); });
+    cb.addEventListener('change', () => { karte.ebenen[cb.dataset.ebene] = cb.checked; if (cb.dataset.ebene === 'hitze') ladeHitze(); if (cb.dataset.ebene === 'last') { karte.lastZeit = 0; ladeLast(); } speichereAnsicht(); planeKarte(); });
   }
   for (const b of document.querySelectorAll('[data-ls-reiter]')) b.addEventListener('click', () => zeigeReiter(b.dataset.lsReiter));
 })();
@@ -681,8 +718,20 @@ async function ladeSpur(name) {
   } catch (e) { karte.spur = null; }
 }
 
+/** Hotspots und Vorgenerierung für die Ebene „Last“ – höchstens alle 15 s (das Plugin zählt alle 30 s). */
+async function ladeLast() {
+  if (!karte.ebenen.last || Date.now() - karte.lastZeit < 15000) return;
+  karte.lastZeit = Date.now();
+  try {
+    const d = await api('leistung');
+    karte.last = d.aktuell || null;
+    planeKarte();
+  } catch (e) { karte.last = null; }
+}
+
 async function ladeSpielerPositionen() {
   ladeBaumeister();
+  ladeLast();
   try {
     const d = await api('karte/spieler');
     karte.spieler = d.spieler;

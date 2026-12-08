@@ -5,6 +5,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- Leitstand: Kartenebene **Last** – Hotspots als Kreise (Größe nach Objektzahl, rot ab 200, Klick öffnet die
+  Leistungsseite) und der Bereich einer laufenden Vorgenerierung als Rahmen mit Fortschritt. Die Karte selbst füllt
+  sich bei einer Vorgenerierung von allein (die Minikarte liest jeden Chunk beim Entladen).
 - **Takt-Alarm mit Ursache:** Liegt die Rechenzeit je Tick drei Messungen in Folge über der Grenze (Vorgabe 40 ms,
   nur mit Spielern online), meldet die Automatik das samt dem Chunk mit den meisten Objekten.
 - Schutz-Seite: Kicken und Bannen direkt an jeder Spielerkarte.
