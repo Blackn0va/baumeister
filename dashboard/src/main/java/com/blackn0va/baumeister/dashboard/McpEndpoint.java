@@ -355,6 +355,15 @@ final class McpEndpoint {
                 "spieler?", "string", "Vera dieses Spielers baut (sonst der Baumeister)"), 1, 'S',
                 (a, c) -> dash.baumeister().build(a.s("spieler"), a.s("welt"), num(a, "x"), a.s("y"), num(a, "z"),
                         a.s("richtung"), a.s("auftrag"), c.by())));
+        t.add(new Tool("welt_vorgenerieren", "Welt vorab erzeugen", "Chunks einer Welt im Hintergrund erzeugen, damit "
+                + "Spieler später ohne Nachlader laufen (Spirale um die Mitte, nur ohne Spieler online, außer "
+                + "mitspielern). aktion start (welt, radius in Blöcken 16–10000, x/z optional = Weltspawn), stopp, "
+                + "weiter. Fortschritt in server_leistung unter vorgenerierung.", schema("aktion", "string",
+                "start, stopp oder weiter", "welt?", "string", "bei start", "radius?", "integer", "bei start: Blöcke",
+                "x?", "integer", "Mitte x", "z?", "integer", "Mitte z", "mitspielern?", "boolean",
+                "auch laufen, wenn jemand online ist"), 1, 'S',
+                (a, c) -> dash.leistung().pregen(a.s("aktion"), a.s("welt"), num(a, "radius"), num(a, "x"),
+                        num(a, "z"), a.b("mitspielern"), c.by())));
         t.add(new Tool("welt_steuern", "Welt steuern", "Tageszeit (morgen, mittag, abend, mitternacht), Wetter "
                 + "(klar, regen, gewitter) oder eine freigegebene Spielregel setzen.", schema("art", "string",
                 "zeit, wetter oder regel", "wert", "string", "z. B. mittag, klar, true, 50", "regel?", "string",

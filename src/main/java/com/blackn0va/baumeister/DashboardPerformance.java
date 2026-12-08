@@ -114,6 +114,8 @@ final class DashboardPerformance {
             }
         }
         m.put("welten", worlds);
+        WorldPregen pregen = plugin.pregen();
+        m.put("vorgenerierung", pregen == null ? null : pregen.status());
         if (hits != null) {
             Map<String, Object> s = new LinkedHashMap<>(rank(hits, HOTSPOTS, TYPES));
             s.put("scan_ms", Math.round((System.nanoTime() - t0) / 1e4) / 100.0);

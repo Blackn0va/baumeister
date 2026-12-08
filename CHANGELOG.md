@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Welt vorab erzeugen:** `/bm vorgenerieren <welt> <radius> [x z] [mitspielern]` (und im Dashboard auf der
+  Leistungsseite) erzeugt Chunks im Hintergrund in einer Spirale um die Mitte, damit Spieler später ohne Nachlader
+  laufen. Läuft nur, solange niemand online ist, pausiert bei Last (letzter Tick über 60 ms) oder knappem Heap,
+  überspringt schon Erzeugtes und setzt nach einem Neustart fort. Fortschritt, Tempo und Restzeit im Dashboard;
+  MCP-Werkzeug `welt_vorgenerieren`. Gemessen auf dev01: etwa 8 neue Chunks/s bei MSPT 1–2 ms.
 - **Leistung im Dashboard:** neue Seite mit TPS, Rechenzeit je Tick (MSPT, Mittel/95 %/max, Ampel nach 50-ms-Budget),
   Hängern, Heap und GC, Verlauf der letzten Stunde (MSPT, TPS, Heap, Objekte, mit Zeiger), Chunks und Objekten je Welt
   und den **Hotspots** – den Chunks mit den meisten Objekten samt häufigster Art. Ein Klick zeigt den Chunk im

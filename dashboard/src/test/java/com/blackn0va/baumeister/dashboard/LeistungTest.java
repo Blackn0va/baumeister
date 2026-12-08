@@ -109,6 +109,24 @@ class LeistungTest {
     }
 
     @Test
+    void pregenBuildsFixedCommandsOnly() throws Exception {
+        Leistung l = leistung();
+        l.pregen("start", "world", "2000", "", "", false, "t");
+        l.pregen("start", "stadtwelt", "512", "-840", "1064", true, "t");
+        l.pregen("stopp", null, null, null, null, false, "t");
+        l.pregen("weiter", null, null, null, null, false, "t");
+        assertEquals(List.of("bm vorgenerieren world 2000", "bm vorgenerieren stadtwelt 512 -840 1064 mitspielern",
+                "bm vorgenerieren stopp", "bm vorgenerieren weiter"), sent);
+        sent.clear();
+        assertThrows(Dashboard.UserError.class, () -> l.pregen("start", "world stopp", "100", "", "", false, "t"));
+        assertThrows(Dashboard.UserError.class, () -> l.pregen("start", "world", "100 x", "", "", false, "t"));
+        assertThrows(Dashboard.UserError.class, () -> l.pregen("start", "world", "20000", "", "", false, "t"));
+        assertThrows(Dashboard.UserError.class, () -> l.pregen("start", "world", "100", "5", "", false, "t"));
+        assertThrows(Dashboard.UserError.class, () -> l.pregen("los", "world", "100", "", "", false, "t"));
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test
     void unreadableFileIsReportedNotThrown() throws Exception {
         Files.createDirectories(dir.resolve("plugins/Baumeister"));
         Files.writeString(dir.resolve(Leistung.FILE), "{kaputt");

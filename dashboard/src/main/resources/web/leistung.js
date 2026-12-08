@@ -55,6 +55,64 @@ async function ladeLeistung() {
   zeichneLgHotspots(a);
   zeichneLgTypen(a.typen || []);
   zeichneLgKurve();
+  zeichneLgVorgenerierung(a.vorgenerierung, welten);
+}
+
+// ---------------------------------------------------------------- Vorgenerierung
+
+const LG_WARTET = { spieler: 'wartet, bis niemand online ist', last: 'wartet auf ruhigen Takt', speicher: 'wartet auf Speicher',
+  welt_fehlt: 'Welt nicht geladen', kein_async: 'aus – Server kann nicht im Hintergrund erzeugen', angehalten: 'angehalten', fehler: 'abgebrochen (Log)' };
+
+function zeichneLgVorgenerierung(v, welten) {
+  const sel = $('lg-vg-welt');
+  const namen = welten.map((w) => w.name);
+  if (sel.options.length !== namen.length || [...sel.options].some((o, i) => o.value !== namen[i])) {
+    const alt = sel.value;
+    sel.replaceChildren(...namen.map((n) => el('option', { value: n, text: n })));
+    sel.value = namen.includes(alt) ? alt : namen.includes('world') ? 'world' : namen[0] || '';
+  }
+  $('lg-vg-lauf').hidden = !v;
+  if (!v) { $('lg-vg-stand').textContent = 'kein Lauf'; return; }
+  const p = v.gesamt ? v.fertig / v.gesamt * 100 : 0;
+  const fertig = !v['läuft'] && v.fertig >= v.gesamt;
+  $('lg-vg-titel').textContent = v.welt + ' · Mitte ' + v.mitte_x + ' / ' + v.mitte_z + ' · Radius ' + v['radius_blöcke'].toLocaleString('de-DE') + ' Blöcke';
+  $('lg-vg-prozent').textContent = zahl(p, 1) + ' %';
+  $('lg-vg-balken').style.width = Math.min(100, p).toFixed(2) + '%';
+  $('lg-vg-balken').parentElement.classList.toggle('läuft', !!v['läuft'] && !v.wartet);
+  const rest = v.rest_s > 0 ? ' · noch ~' + dauer(v.rest_s) : '';
+  $('lg-vg-zahlen').textContent = v.fertig.toLocaleString('de-DE') + ' / ' + v.gesamt.toLocaleString('de-DE') + ' Chunks · neu '
+    + v.erzeugt.toLocaleString('de-DE') + ' · schon da ' + v['übersprungen'].toLocaleString('de-DE') + (v.fehler ? ' · Fehler ' + v.fehler : '')
+    + (v['läuft'] && v.je_sekunde > 0 ? ' · ' + zahl(v.je_sekunde, 1) + ' Chunks/s' + rest : '');
+  $('lg-vg-stand').textContent = fertig ? '✓ fertig' : v['läuft'] ? (v.wartet ? LG_WARTET[v.wartet] || v.wartet : 'läuft') : (LG_WARTET[v.wartet] || 'angehalten');
+  $('lg-vg-stopp').hidden = !v['läuft'];
+  $('lg-vg-weiter').hidden = v['läuft'] || fertig;
+}
+
+function lgVgSchätzung() {
+  const r = Number($('lg-vg-radius').value) || 0;
+  const c = Math.ceil(r / 16);
+  const n = (2 * c + 1) ** 2;
+  $('lg-vg-schätzung').textContent = r >= 16 ? n.toLocaleString('de-DE') + ' Chunks' : '';
+}
+$('lg-vg-radius').addEventListener('input', lgVgSchätzung);
+lgVgSchätzung();
+
+$('lg-vg-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  for (const f of ['lg-vg-radius', 'lg-vg-x', 'lg-vg-z']) if (!$(f).checkValidity()) { $(f).reportValidity(); return; }
+  const r = Number($('lg-vg-radius').value);
+  const n = (2 * Math.ceil(r / 16) + 1) ** 2;
+  if (!await frage('Welt vorab erzeugen?', $('lg-vg-welt').value + ', Radius ' + r.toLocaleString('de-DE') + ' Blöcke = ' + n.toLocaleString('de-DE')
+    + ' Chunks. ' + ($('lg-vg-mit').checked ? 'Läuft auch, wenn jemand spielt.' : 'Läuft nur, solange niemand online ist.') + ' Ein laufender Vorgang wird ersetzt.', 'Starten')) return;
+  aktion(ev.submitter, async () => {
+    const res = await api('leistung/vorgenerieren', { aktion: 'start', welt: $('lg-vg-welt').value, radius: String(r),
+      x: $('lg-vg-x').value, z: $('lg-vg-z').value, mitspielern: $('lg-vg-mit').checked ? 'ja' : 'nein' });
+    setTimeout(ladeLeistung, 5500);
+    return res.antwort;
+  });
+});
+for (const [id, a] of [['lg-vg-stopp', 'stopp'], ['lg-vg-weiter', 'weiter']]) {
+  $(id).addEventListener('click', (e) => aktion(e.target, async () => { const r = await api('leistung/vorgenerieren', { aktion: a }); setTimeout(ladeLeistung, 1500); return r.antwort; }));
 }
 
 function lgBalken(box, zeilen) {

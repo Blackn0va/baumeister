@@ -129,6 +129,52 @@ final class Leistung {
         return out;
     }
 
+    /**
+     * Welt vorab erzeugen (Plugin: WorldPregen, /bm vorgenerieren). aktion: start, stopp, weiter. Bei start Welt und
+     * Radius (Blöcke, 16–10 000), Mitte optional (sonst Weltspawn), mitSpielern = auch laufen, wenn jemand online ist.
+     */
+    String pregen(String action, String world, String radius, String x, String z, boolean withPlayers, String by)
+            throws Dashboard.UserError {
+        String a = action == null ? "" : action.strip();
+        String command = switch (a) {
+            case "stopp" -> "bm vorgenerieren stopp";
+            case "weiter" -> "bm vorgenerieren weiter";
+            case "start" -> {
+                String w = world == null ? "" : world.strip();
+                if (!WORLD.matcher(w).matches()) {
+                    throw new Dashboard.UserError(400, "Ungültiger Weltname.");
+                }
+                long r = number(radius, 16, 10_000, "Radius 16 bis 10 000 Blöcke.");
+                String at = "";
+                boolean hasX = x != null && !x.isBlank();
+                boolean hasZ = z != null && !z.isBlank();
+                if (hasX != hasZ) {
+                    throw new Dashboard.UserError(400, "Mitte mit x und z angeben – oder beide leer (Weltspawn).");
+                }
+                if (hasX) {
+                    at = " " + number(x, -29_000_000, 29_000_000, "Ungültige Mitte.") + " "
+                            + number(z, -29_000_000, 29_000_000, "Ungültige Mitte.");
+                }
+                yield "bm vorgenerieren " + w + " " + r + at + (withPlayers ? " mitspielern" : "");
+            }
+            default -> throw new Dashboard.UserError(400, "Unbekannte Aktion.");
+        };
+        LOG.info("dashboard | vorgenerierung | von=" + by + " befehl=" + command);
+        return console.run(command);
+    }
+
+    private static long number(String v, long min, long max, String message) throws Dashboard.UserError {
+        try {
+            long n = Long.parseLong(v == null ? "" : v.strip());
+            if (n >= min && n <= max) {
+                return n;
+            }
+        } catch (NumberFormatException e) {
+            // fällt unten in die Meldung
+        }
+        throw new Dashboard.UserError(400, message);
+    }
+
     /** Gegenstände in einem Chunk entfernen (nur minecraft:item). */
     String clearItems(String world, String cx, String cz, String by) throws Dashboard.UserError {
         String w = world == null ? "" : world.strip();

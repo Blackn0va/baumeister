@@ -486,3 +486,13 @@ svg.tage { width: 100%; height: 4.5rem; margin-top: 0.4rem; }
 .lg-zahl.gut { color: var(--ok); }
 .lg-zahl.warn { color: var(--warn); background: #2a2210; }
 .lg-zahl.schlecht { color: #fecaca; background: #2a1719; }
+.lg-vg-lauf { background: var(--panel2); border: 1px solid var(--linie); border-radius: 0.6rem; padding: 0.7rem 0.85rem;
+              margin-bottom: 0.8rem; }
+.lg-vg-balken { height: 0.7rem; margin: 0.45rem 0; }
+.lg-vg-balken > div { background: linear-gradient(90deg, #6d28d9, #8b5cf6, #c4b5fd); transition: width 1s ease; }
+.lg-vg-balken.läuft > div { background-size: 200% 100%; animation: lg-fluss 2s linear infinite; }
+@keyframes lg-fluss { from { background-position: 0 0; } to { background-position: -200% 0; } }
+.lg-vg-zahlen { justify-content: space-between; }
+.lg-vg-form { gap: 0.6rem 0.9rem; align-items: center; }
+.lg-vg-form label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.88rem; color: var(--leise); }
+@media (prefers-reduced-motion: reduce) { .lg-vg-balken.läuft > div { animation: none; } }

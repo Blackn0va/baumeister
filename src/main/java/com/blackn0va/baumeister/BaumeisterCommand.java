@@ -133,6 +133,8 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             new Sub("logikbei", true, List.of()),
             new Sub("neuladen", true, List.of("reload")),
             new Sub("leistung", true, List.of("perf", "tps")),
+            // Welt vorab erzeugen (2026-12-09): nur Admins und Konsole (Dashboard über RCON).
+            new Sub("vorgenerieren", true, List.of("pregen")),
             // Lag-Wächter (2026-11-14): Leerlauf-Aktivität eines Bereichs messen – nur Admins und Konsole.
             new Sub("lagprobe", true, List.of()),
             // Bauwerke des Spiels als Vorlagen erzeugen (2026-11-15) – nur Admins und Konsole.
@@ -373,6 +375,11 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             case "leistung", "perf", "tps" -> {
                 if (requireAdmin(sender)) {
                     PerformanceReport.send(plugin, sender, plugin.ticks(), plugin.configReload().restartPending());
+                }
+            }
+            case "vorgenerieren", "pregen" -> {
+                if (requireAdmin(sender) && plugin.pregen() != null) {
+                    plugin.pregen().command(sender, label, args);
                 }
             }
             case "orte" -> listPlaces(sender, args);
@@ -628,6 +635,8 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
                     + "<auftrag>");
             out.add(bm + " vera <spieler> komm|warte|folge · sag <text> · geh/bau <welt> <x> <y|boden> <z> … – Vera "
                     + "fernsteuern (Server-Dashboard)");
+            out.add(bm + " vorgenerieren <welt> <radius> [x z] [mitspielern] · status · stopp · weiter – Welt vorab "
+                    + "erzeugen, Standard nur ohne Spieler");
             out.add(bm + " portal <warp|welt|spawn> [Anzeige] – leeren Obsidianrahmen entzünden und "
                     + "verbinden (in ihm stehen oder hindurchschauen) · portal entfernen · portal liste");
             out.add(bm + " einrichten – frischen Server Schritt für Schritt: Lobby, Weltspawn, Portale, "

@@ -45,6 +45,7 @@ public final class BaumeisterPlugin extends JavaPlugin {
     private HostReporter hostReporter;
     private ResultReporter resultReporter;
     private TickMonitor ticks;
+    private WorldPregen pregen;
     /** Begleiter (/bm begleiter, „Hey Vera“), null bis load() durch ist. */
     private CompanionService companion;
     /** Stadtleben (Vertrag v008): Bewohner-Bots, nur mit stadtleben.an und erreichbarer KI. */
@@ -167,6 +168,9 @@ public final class BaumeisterPlugin extends JavaPlugin {
         // Statusdatei fürs Server-Dashboard (Vera, laufender Bau, Claude) – alle 5 s, nur bei Änderung.
         new DashboardStatus(this).start();
         // Leistungsdatei (Ticks, Heap, Welten, Hotspots) – alle 5 s, immer; Hotspots alle 30 s.
+        // Welt vorab erzeugen (2026-12-09): läuft nur bei Bedarf, setzt einen gespeicherten Lauf fort.
+        pregen = new WorldPregen(this, () -> ticks);
+        pregen.start();
         new DashboardPerformance(this).start();
         loadCityWorld(false);
         terrain = new TerrainService(this);
@@ -283,6 +287,7 @@ public final class BaumeisterPlugin extends JavaPlugin {
                 .add("balken", bars, () -> bars.stop())
                 .add("bildschirme", screens, () -> screens.stop())
                 .add("minikarte", minimap, () -> minimap.stop())
+                .add("vorgenerierung", pregen, () -> pregen.save())
                 .add("begleiter", companion, () -> companion.shutdown())
                 .add("stadtleben", town, () -> town.shutdown())
                 // Nach town.shutdown (das je Bewohner left meldet), vor packets.disable – danach käme kein Paket
@@ -605,6 +610,10 @@ public final class BaumeisterPlugin extends JavaPlugin {
     /** Für /bm neuladen (ConfigReload): BuildService mit den Einstellungen aus getConfig() neu anlegen. */
     void rebuildBuildService() throws IOException {
         load();
+    }
+
+    WorldPregen pregen() {
+        return pregen;
     }
 
     TickMonitor ticks() {

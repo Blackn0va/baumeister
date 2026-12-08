@@ -152,6 +152,14 @@ final class TickMonitor {
                 over1000, cpuMean, cpuP95, cpuMax, sum, pauses);
     }
 
+    /**
+     * Abstand des letzten Ticks in ms (0 ohne Messung). Für Aufgaben, die nur bei ruhigem Takt arbeiten sollen
+     * (WorldPregen, 2026-12-09) – billig, ohne das Sortieren von stats().
+     */
+    double lastGapMs() {
+        return size == 0 ? 0 : gap[Math.floorMod(head - 1, CAPACITY)] / 1e6;
+    }
+
     /** Wie lange schon gemessen wird (ns), für „erst seit 12 s“. */
     long measuring(long now) {
         return started < 0 ? 0 : now - started;

@@ -502,6 +502,25 @@
         <p class="neben lg-hilfe">Chunks mit den meisten Objekten – meist Farmen oder liegengebliebene Gegenstände. „Gegenstände weg“ entfernt nur herumliegende Items im ganzen Chunk, keine Tiere und keine Bewohner.</p>
         <ul id="lg-hotspots" class="ls-liste"></ul>
       </article>
+      <article class="karte breit2" id="lg-vg">
+        <h2>Welt vorab erzeugen <small class="neben" id="lg-vg-stand"></small></h2>
+        <p class="neben lg-hilfe">Erzeugt Chunks im Hintergrund in einer Spirale um die Mitte – wer später dorthin läuft, lädt nur noch von der Platte statt neu zu rechnen. Läuft nur, solange niemand online ist, und pausiert bei Last oder knappem Speicher. Fortschritt übersteht Neustarts.</p>
+        <div id="lg-vg-lauf" class="lg-vg-lauf" hidden>
+          <div class="belegung-kopf"><strong id="lg-vg-titel"></strong><span id="lg-vg-prozent"></span></div>
+          <div class="balken lg-vg-balken"><div id="lg-vg-balken"></div></div>
+          <div class="zeile lg-vg-zahlen"><small id="lg-vg-zahlen" class="neben"></small>
+            <span class="zeile"><button id="lg-vg-stopp" class="klein">Anhalten</button><button id="lg-vg-weiter" class="klein primär">Weiter</button></span></div>
+        </div>
+        <form id="lg-vg-form" class="zeile lg-vg-form">
+          <label>Welt <select id="lg-vg-welt"></select></label>
+          <label>Radius <input id="lg-vg-radius" type="number" min="16" max="10000" step="16" value="2000" class="zahl"> Blöcke</label>
+          <label>Mitte x <input id="lg-vg-x" type="number" class="zahl" placeholder="Spawn"></label>
+          <label>z <input id="lg-vg-z" type="number" class="zahl" placeholder="Spawn"></label>
+          <label class="schalter"><input type="checkbox" id="lg-vg-mit"> auch mit Spielern</label>
+          <small id="lg-vg-schätzung" class="neben"></small>
+          <button type="submit" class="primär">Starten</button>
+        </form>
+      </article>
       <article class="karte">
         <h2>Welten</h2>
         <div id="lg-welten" class="balkenliste"></div>
