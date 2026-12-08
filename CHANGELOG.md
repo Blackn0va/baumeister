@@ -5,6 +5,14 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **„Heute auf dev01“:** Kopf der Übersicht mit Spielern heute, Bauten (davon mit Claude), Claude-Kosten im Monat,
+  Alarmen und **Erreichbarkeit von außen** – öffentliche IPv4 von der FRITZ!Box (UPnP, nur im Heimnetz), Server-Ping
+  durch die Portfreigabe und Prüfung, ob der DDNS-Name auf die aktuelle Adresse zeigt. MCP `server_heute`.
+- **Weltsteuerung:** Tageszeit, Wetter und 24 Spielregeln (snake_case wie in 26.2, nur was der Server kennt) per Klick;
+  MCP `welt_regeln`, `welt_steuern`.
+- **Karte mit Ebenen:** Spieler, Vera, Bauten und eine Heatmap der Bewegungen der letzten 24 h ein- und ausschalten.
+- **Claude-Kosten je Tag:** Die Claude-Anbindung führt den Verbrauch je Tag, die KI-Seite zeigt ihn als Säulen.
+- **Bauchronik übersteht Neustarts** (dashboard-chronik.json im Plugin-Ordner).
 - **Bauchronik:** Das Plugin merkt sich die letzten 30 Aufträge (wer, was, wo, Ergebnis, Blöcke, wer gerechnet hat:
   lokal, Claude, Knoten oder ohne KI) und gibt sie über die Statusdatei ans Dashboard – Liste im Leitstand, fertige
   Bauten als Punkte auf der Karte.

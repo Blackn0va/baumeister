@@ -136,6 +136,47 @@ final class Spuren {
         return m;
     }
 
+    /**
+     * Heatmap (2026-12-08): Wo halten sich Spieler auf? Punkte einer Welt der letzten {@code ms} Millisekunden, gezählt
+     * je Feld von {@code cell} Blöcken. Ein Punkt entsteht nur bei Bewegung (MIN_STEP) – das Bild zeigt also, wo gelaufen,
+     * gebaut und gekämpft wird, nicht, wo jemand AFK steht. Ergebnis [feld_x, feld_z, anzahl], höchstens 4000 Felder.
+     */
+    synchronized Map<String, Object> heat(String world, long now, long ms, int cell) {
+        Map<Long, int[]> cells = new HashMap<>();
+        int total = 0;
+        for (Deque<Punkt> d : byName.values()) {
+            for (Punkt p : d) {
+                if (now - p.t() > ms || !p.welt().equals(world)) {
+                    continue;
+                }
+                int cx = Math.floorDiv(p.x(), cell);
+                int cz = Math.floorDiv(p.z(), cell);
+                cells.computeIfAbsent(((long) cx << 32) ^ (cz & 0xffffffffL), k -> new int[] {cx, cz, 0})[2]++;
+                total++;
+            }
+        }
+        List<Object> out = new ArrayList<>();
+        cells.values().stream().sorted((a, b) -> b[2] - a[2]).limit(4000)
+                .forEach(c -> out.add(List.of(c[0], c[1], c[2])));
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("feld", cell);
+        m.put("felder", out);
+        m.put("punkte", total);
+        return m;
+    }
+
+    /** Wer hat seit {@code since} (ms) eine Spur hinterlassen? */
+    synchronized List<String> namesSince(long since) {
+        List<String> n = new ArrayList<>();
+        byName.forEach((name, d) -> {
+            if (!d.isEmpty() && d.peekLast().t() >= since) {
+                n.add(name);
+            }
+        });
+        n.sort(String.CASE_INSENSITIVE_ORDER);
+        return n;
+    }
+
     synchronized List<String> names() {
         List<String> n = new ArrayList<>(byName.keySet());
         n.sort(String.CASE_INSENSITIVE_ORDER);

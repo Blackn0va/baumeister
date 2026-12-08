@@ -54,6 +54,16 @@
   <main>
     <!-- ======================================================== Übersicht -->
     <section data-seite="übersicht" class="raster">
+      <article class="karte breit heute">
+        <div class="zeile"><h2>Heute auf dev01</h2><span id="heute-zeit" class="neben"></span></div>
+        <div class="heute-raster">
+          <div class="heute-kachel"><small>Spieler heute</small><strong id="heute-spieler">–</strong><span id="heute-spieler-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Bauten heute</small><strong id="heute-bauten">–</strong><span id="heute-bauten-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Claude diesen Monat</small><strong id="heute-claude">–</strong><span id="heute-claude-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Von außen erreichbar</small><strong id="heute-aussen">–</strong><span id="heute-aussen-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Alarme</small><strong id="heute-alarme">–</strong><span id="heute-alarme-text" class="neben"></span></div>
+        </div>
+      </article>
       <article class="karte">
         <h2>Prozessor</h2>
         <div class="großwert"><span id="cpu">–</span><small> %</small></div>
@@ -164,6 +174,12 @@
           <div class="zeile">
             <h2>Weltkarte</h2>
             <select id="karte-welt"></select>
+            <span class="ebenen">
+              <label><input type="checkbox" data-ebene="spieler" checked> Spieler</label>
+              <label><input type="checkbox" data-ebene="vera" checked> Vera</label>
+              <label><input type="checkbox" data-ebene="bauten" checked> Bauten</label>
+              <label><input type="checkbox" data-ebene="hitze"> Heatmap 24 h</label>
+            </span>
             <span id="karte-info" class="neben"></span>
             <button id="karte-mitte" class="klein leise">Zum Spawn</button>
           </div>
@@ -250,6 +266,19 @@
 
     <!-- ======================================================== Minecraft -->
     <section data-seite="minecraft" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Welt steuern <small class="neben">gilt sofort, für alle Welten</small></h2>
+        <div class="zeile">
+          <span class="neben">Tageszeit</span>
+          <button data-zeit="morgen" class="klein">Morgen</button><button data-zeit="mittag" class="klein">Mittag</button>
+          <button data-zeit="abend" class="klein">Abend</button><button data-zeit="mitternacht" class="klein">Mitternacht</button>
+          <span class="neben">Wetter</span>
+          <button data-wetter="klar" class="klein">Klar</button><button data-wetter="regen" class="klein">Regen</button>
+          <button data-wetter="gewitter" class="klein">Gewitter</button>
+          <button id="regeln-laden" class="klein leise">Spielregeln anzeigen</button>
+        </div>
+        <div id="regeln" class="einstellungen" hidden></div>
+      </article>
       <article class="karte">
         <h2>Minecraft</h2>
         <div class="großwert"><span id="mc-spieler">–</span><small id="mc-max"></small></div>
@@ -585,6 +614,8 @@
         <div class="großwert"><span id="ki-verbraucht">–</span><small id="ki-limit"></small></div>
         <div class="balken"><div id="ki-balken"></div></div>
         <p class="neben" id="ki-stand"></p>
+        <svg id="ki-tage" class="tage" viewBox="0 0 310 70" preserveAspectRatio="none"></svg>
+        <p class="neben" id="ki-tage-text"></p>
       </article>
       <article class="karte">
         <h2>API-Schlüssel</h2>

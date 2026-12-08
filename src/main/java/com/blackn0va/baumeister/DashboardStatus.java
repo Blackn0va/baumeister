@@ -39,12 +39,18 @@ final class DashboardStatus {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
     private final BaumeisterPlugin plugin;
+    static final String CHRONICLE = "dashboard-chronik.json";
     private final Path file;
+    private final Path chronicle;
     private String last = "";
+    private String lastChronicle = "";
 
     DashboardStatus(BaumeisterPlugin plugin) {
         this.plugin = plugin;
         this.file = plugin.getDataFolder().toPath().resolve(FILE);
+        this.chronicle = plugin.getDataFolder().toPath().resolve(CHRONICLE);
+        BuildChronicle.load(chronicle);
+        lastChronicle = BuildChronicle.json();
     }
 
     void start() {
@@ -69,7 +75,15 @@ final class DashboardStatus {
         out.put("zeit_ms", System.currentTimeMillis());
         out.putAll(m);
         String text = GSON.toJson(out);
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> write(file, text));
+        String chron = BuildChronicle.json();
+        boolean chronChanged = !chron.equals(lastChronicle);
+        lastChronicle = chron;
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            write(file, text);
+            if (chronChanged) {
+                write(chronicle, chron);
+            }
+        });
     }
 
     static void write(Path file, String text) {

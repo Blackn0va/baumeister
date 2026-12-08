@@ -320,6 +320,17 @@ final class McpEndpoint {
         t.add(new Tool("server_eigenschaften", "server.properties", "Einträge aus server.properties; Geheimnisse ohne "
                 + "Wert, änderbare mit Typ, Grenzen und Erklärung.", schema(), 0, 'L',
                 (a, c) -> dash.eigenschaften().read()));
+        t.add(new Tool("server_heute", "Heute auf dev01", "Spieler heute, Bauten (davon mit Claude), Claude-Kosten "
+                + "im Monat, aktive Alarme, Erreichbarkeit von außen (Portfreigabe, DDNS).", schema(), 0, 'L',
+                (a, c) -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("aussen", dash.aussen().status(false));
+                    m.put("verlauf", ls().metriken.today(System.currentTimeMillis(), java.time.ZoneId.systemDefault()));
+                    m.put("baumeister", dash.baumeister().status());
+                    return m;
+                }));
+        t.add(new Tool("welt_regeln", "Spielregeln", "Spielregeln (gamerule) mit aktuellem Wert – nur die, die der "
+                + "Server kennt.", schema(), 0, 'L', (a, c) -> dash.welt().rules()));
         t.add(new Tool("baumeister_status", "Baumeister und Vera", "Aus Sicht des Plugins: wo Vera steht (je Spieler, "
                 + "Welt und Koordinaten, was sie tut), laufender Bau mit Fortschritt, ob der Baumeister nachdenkt, "
                 + "Claude-Stand (Modus, Aufträge, letzter Fehler).", schema(), 0, 'L',
@@ -340,6 +351,15 @@ final class McpEndpoint {
                 "spieler?", "string", "Vera dieses Spielers baut (sonst der Baumeister)"), 1, 'S',
                 (a, c) -> dash.baumeister().build(a.s("spieler"), a.s("welt"), num(a, "x"), a.s("y"), num(a, "z"),
                         a.s("richtung"), a.s("auftrag"), c.by())));
+        t.add(new Tool("welt_steuern", "Welt steuern", "Tageszeit (morgen, mittag, abend, mitternacht), Wetter "
+                + "(klar, regen, gewitter) oder eine freigegebene Spielregel setzen.", schema("art", "string",
+                "zeit, wetter oder regel", "wert", "string", "z. B. mittag, klar, true, 50", "regel?", "string",
+                "bei art=regel: Name wie keep_inventory"), 1, 'S', (a, c) -> switch (nz(a.s("art"))) {
+                    case "zeit" -> dash.welt().time(a.s("wert"), c.by());
+                    case "wetter" -> dash.welt().weather(a.s("wert"), c.by());
+                    case "regel" -> dash.welt().setRule(a.s("regel"), a.s("wert"), c.by());
+                    default -> throw new Dashboard.UserError(400, "art: zeit, wetter oder regel.");
+                }));
         t.add(new Tool("zeitplan_setzen", "Zeitplan-Eintrag", "Ansage oder Konsolenbefehl täglich zu einer Uhrzeit oder "
                 + "alle N Minuten. Ohne nr neu anlegen, mit nr ändern. stop/restart/reload sind gesperrt.",
                 schema("nr?", "string", "Nummer eines bestehenden Eintrags", "art?", "string", "ansage oder befehl",

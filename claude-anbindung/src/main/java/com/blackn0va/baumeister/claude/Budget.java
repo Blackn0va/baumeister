@@ -45,6 +45,11 @@ final class Budget {
     private YearMonth month;
     private long spentMicro;
     private long requests;
+    /**
+     * Verbrauch je Tag (UTC) im laufenden Monat (2026-12-08, für das Diagramm im Dashboard). Vorher gab es nur die
+     * Monatssumme – ob ein einzelner Abend mit riesigen Bauten 5 € gekostet hat, sah man nicht.
+     */
+    private final java.util.TreeMap<String, Long> days = new java.util.TreeMap<>();
 
     Budget(Path file, Clock clock, double limitEur, double rate) throws IOException {
         this.file = file;
@@ -78,6 +83,7 @@ final class Budget {
         }
         spentMicro += micro;
         requests++;
+        days.merge(today(), micro, Long::sum);
         save();
         return Optional.empty();
     }
@@ -86,13 +92,21 @@ final class Budget {
     synchronized void settle(long reservedMicro, long actualMicro) throws IOException {
         rollover();
         spentMicro = Math.max(0, spentMicro - reservedMicro + actualMicro);
+        days.merge(today(), actualMicro - reservedMicro, Long::sum);
+        days.replaceAll((k, v) -> Math.max(0, v));
         save();
     }
 
     synchronized Map<String, Object> status() throws IOException {
         rollover();
+        Map<String, Object> perDay = new java.util.LinkedHashMap<>();
+        days.forEach((k, v) -> perDay.put(k, v / 1e6));
         return Map.of("monat", month.toString(), "ausgegeben_eur", spentMicro / 1e6, "limit_eur", limitMicro / 1e6,
-                "anfragen", requests, "kurs_usd_eur", rate);
+                "anfragen", requests, "kurs_usd_eur", rate, "tage_eur", perDay);
+    }
+
+    private String today() {
+        return java.time.LocalDate.now(clock.withZone(ZoneOffset.UTC)).toString();
     }
 
     private void rollover() throws IOException {
@@ -101,6 +115,7 @@ final class Budget {
             month = now;
             spentMicro = 0;
             requests = 0;
+            days.clear();
             save();
         }
     }
@@ -118,6 +133,11 @@ final class Budget {
             try {
                 spentMicro = Long.parseLong(p.getProperty("mikro_eur", "0"));
                 requests = Long.parseLong(p.getProperty("anfragen", "0"));
+                for (String k : p.stringPropertyNames()) {
+                    if (k.startsWith("tag.") && k.substring(4).matches("\\d{4}-\\d{2}-\\d{2}")) {
+                        days.put(k.substring(4), Long.parseLong(p.getProperty(k)));
+                    }
+                }
             } catch (NumberFormatException e) {
                 // Kaputte Datei: Nicht bei 0 anfangen (das hieße „Budget wieder voll“), sondern sperren.
                 throw new IOException("Verbrauchsdatei kaputt – erst prüfen, dann löschen: " + file, e);
@@ -127,8 +147,10 @@ final class Budget {
 
     private void save() throws IOException {
         Path tmp = file.resolveSibling(file.getFileName() + ".neu");
-        Files.writeString(tmp, "monat=" + month + "\nmikro_eur=" + spentMicro + "\nanfragen=" + requests + "\n",
-                StandardCharsets.UTF_8);
+        StringBuilder b = new StringBuilder("monat=" + month + "\nmikro_eur=" + spentMicro + "\nanfragen=" + requests
+                + "\n");
+        days.forEach((k, v) -> b.append("tag.").append(k).append('=').append(v).append('\n'));
+        Files.writeString(tmp, b, StandardCharsets.UTF_8);
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 }

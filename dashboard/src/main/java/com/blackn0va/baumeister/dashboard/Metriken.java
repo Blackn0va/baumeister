@@ -173,6 +173,43 @@ final class Metriken {
         return out;
     }
 
+    /** Heute seit Mitternacht (Zone): Spitze Spieler, Minuten mit Spielern, TPS-Mittel, CPU-Mittel. */
+    synchronized Map<String, Object> today(long now, ZoneId zone) {
+        long from = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli();
+        double peak = 0;
+        int withPlayers = 0;
+        double tpsSum = 0;
+        int tpsN = 0;
+        double cpuSum = 0;
+        int cpuN = 0;
+        int minutes = 0;
+        for (Point p : points) {
+            if (p.time < from || p.time > now) {
+                continue;
+            }
+            minutes++;
+            peak = Math.max(peak, p.players);
+            if (p.players > 0) {
+                withPlayers++;
+            }
+            if (p.tps >= 0) {
+                tpsSum += p.tps;
+                tpsN++;
+            }
+            if (p.cpu >= 0) {
+                cpuSum += p.cpu;
+                cpuN++;
+            }
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("gemessen_min", minutes);
+        m.put("spitze_spieler", (long) peak);
+        m.put("minuten_mit_spielern", withPlayers);
+        m.put("tps_mittel", tpsN == 0 ? -1 : Math.round(tpsSum / tpsN * 10) / 10.0);
+        m.put("cpu_mittel", cpuN == 0 ? -1 : Math.round(cpuSum / cpuN * 10) / 10.0);
+        return m;
+    }
+
     synchronized int size() {
         return points.size();
     }

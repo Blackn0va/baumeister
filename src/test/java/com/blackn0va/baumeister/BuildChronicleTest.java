@@ -31,4 +31,21 @@ class BuildChronicleTest {
         BuildChronicle.add(1, "Alex", "x".repeat(500), "abgesagt", 0, null, "");
         assertTrue(((String) BuildChronicle.list().get(0).get("auftrag")).length() <= 161, "Auftrag gekürzt");
     }
+
+    @Test
+    void survivesARestartWithWholeNumbers(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        BuildChronicle.add(1_796_766_534_390L, "Alex", "Kathedrale", "gebaut", 266_761, null, "claude");
+        java.nio.file.Path f = dir.resolve("dashboard-chronik.json");
+        java.nio.file.Files.writeString(f, BuildChronicle.json());
+        BuildChronicle.clear();
+        BuildChronicle.load(f);
+        Map<String, Object> e = BuildChronicle.list().get(0);
+        assertEquals(1_796_766_534_390L, e.get("zeit_ms"), "ganze Zahl, kein Exponent");
+        assertEquals(266_761L, e.get("blöcke"));
+        assertEquals("claude", e.get("rechner"));
+        assertTrue(BuildChronicle.json().contains("1796766534390"), BuildChronicle.json());
+        java.nio.file.Files.writeString(f, "{kaputt");
+        BuildChronicle.load(f);
+        assertEquals(1, BuildChronicle.list().size(), "kaputte Datei ändert nichts");
+    }
 }

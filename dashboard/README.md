@@ -8,8 +8,9 @@ Ein kleiner Java-Dienst (nur JDK, keine Bibliothek) mit Weboberfläche auf `http
 
 | Bereich | Inhalt |
 |---|---|
+| Heute | Spieler heute, Bauten (davon mit Claude), Claude-Kosten im Monat, Alarme, **von außen erreichbar?** (öffentliche IPv4 von der FRITZ!Box per UPnP, Ping durch die Portfreigabe, DDNS-Name passt) |
 | Übersicht | CPU und RAM mit Verlauf (30 min), Last, Platten, Temperatur, Netz, Laufzeit, Dienste, Relay, Minecraft-Status mit Spielern und TPS |
-| Minecraft | Start; Neustart und Stopp mit Vorlauf und Ansage im Spiel (10/5/2/1 min, 30/10/5–1 s), abbrechbar; Spieler kicken, bannen, Operator, Whitelist; Nachricht an alle; Sicherungen ansehen und sofort sichern |
+| Minecraft | **Welt steuern**: Tageszeit, Wetter, Spielregeln (nur die, die der Server kennt); Start; Neustart und Stopp mit Vorlauf und Ansage im Spiel (10/5/2/1 min, 30/10/5–1 s), abbrechbar; Spieler kicken, bannen, Operator, Whitelist; Nachricht an alle; Sicherungen ansehen und sofort sichern |
 | Konsole | `logs/latest.log` live mit Filter, Befehle über RCON mit Verlauf (↑/↓) |
 | Server | Dienste mit Zustand, Speicher und Neustarts; Journal je Dienst; Updates (`apt-get update`/`upgrade` im Hintergrund, mit Protokoll); Neustart des ganzen Servers mit Vorlauf und Ansage |
 | Plugin | alle einfachen Einstellungen aus `config.yml` mit ihrer Erklärung, Suche, Speichern mit Sicherung und `/bm neuladen` (lehnt das Plugin ab, kommt die alte Datei zurück); Schnellaktionen Status, Leistung, Module, Stadtleben an/aus |
@@ -47,18 +48,18 @@ jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das
 
 **Navigation:** System · Minecraft · Werkstatt · MCP & KI, Konto rechts oben.
 
-**MCP-Werkzeuge (77) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
+**MCP-Werkzeuge (80) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
 (nur lesend / zerstörerisch), damit Claude vor heiklen Aufrufen nachfragt:
 - **lesen:** server_status, dienste, journal, verlauf, pakete_liste, sicherungen_liste, firewall_regeln,
   sicherheit_pruefen, datenbanken_pruefen, plugins_liste, bericht_heute, automatik, minecraft_status, server_log, log_suchen (auch gepackte Logs),
   ereignisse, spieler_positionen, spieler_spur, spielerbuch, spieler_profil, welten, plugin_einstellungen, knoten, mods,
   notizen_liste, notiz_lesen, notizen_suchen, aufgaben_liste, ablage_liste, ablage_link, erreichbarkeit,
   speicher, absturzberichte, absturzbericht_lesen, log_fehlerbild, aktivitaet, server_eigenschaften, baumeister_status,
-  dns_aufloesen, tls_pruefen, http_pruefen (Sicherheitsköpfe), port_pruefen, ki_lokal
+  server_heute, welt_regeln, dns_aufloesen, tls_pruefen, http_pruefen (Sicherheitsköpfe), port_pruefen, ki_lokal
 - **verwalten:** bericht_speichern, konsole, nachricht, spieler_aktion, plugin_aktion, knoten_aktion, mods_link, sicherung_starten,
   minecraft_starten, plan_abbrechen, notiz_schreiben/_loeschen, aufgabe_anlegen/_aendern/_loeschen,
   ablage_hochladen/_loeschen, erreichbarkeit_ziel/_entfernen, ki_claude, zeitplan_setzen/_entfernen, vera_steuern,
-  baumeister_bauen
+  baumeister_bauen, welt_steuern
 - **voll:** plugin_einspielen, plugin_vorige_fassung, minecraft_neustart (mit Ansage), rechner_neustart, relay_neustart, plugin_einstellung_setzen,
   server_eigenschaft_setzen, aufraeumen, pakete_aktualisieren, pakete_einspielen
 
@@ -136,7 +137,7 @@ gilt wieder das Passwort (und es gibt keine registrierten Schlüssel mehr).
 ## Entwicklung
 
 ```bash
-mvn -f dashboard/pom.xml test     # 104 Tests, darunter HTTP Ende zu Ende und der Helfer im Probelauf (bash nötig)
+mvn -f dashboard/pom.xml test     # 107 Tests, darunter HTTP Ende zu Ende und der Helfer im Probelauf (bash nötig)
 ```
 
 Lokal ansehen: `dashboard.properties` mit `adresse=127.0.0.1`, `tls=nein`, `zugang=<datei>`, dann

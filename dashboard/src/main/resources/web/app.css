@@ -335,3 +335,17 @@ input.zahl { width: 7rem; }
 .chronik li { align-items: flex-start; }
 .chronik-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 0.88rem; }
 tr.quittiert { opacity: 0.5; }
+
+/* ---------------------------------------------------------------- Heute, Ebenen, Claude je Tag (2026-12-08) */
+.heute { background: linear-gradient(135deg, #1f1a33, var(--panel) 60%); }
+.heute-raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.8rem; }
+.heute-kachel { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.6rem 0.8rem; border-radius: var(--radius);
+  background: #ffffff08; border: 1px solid var(--linie); }
+.heute-kachel small { color: var(--leise); }
+.heute-kachel strong { font-size: 1.7rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.heute-kachel strong.gut { color: var(--ok); }
+.heute-kachel strong.schlecht { color: var(--fehler); }
+.ebenen { display: inline-flex; gap: 0.7rem; font-size: 0.85rem; color: var(--leise); flex-wrap: wrap; }
+.ebenen label { display: inline-flex; gap: 0.25rem; align-items: center; cursor: pointer; }
+svg.tage { width: 100%; height: 4.5rem; margin-top: 0.4rem; }
+.tag-säule { fill: var(--akzent); }

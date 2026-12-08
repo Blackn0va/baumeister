@@ -56,6 +56,23 @@ class ClaudeServiceTest {
     }
 
     @Test
+    void spendingIsKeptPerDayAndSurvivesARestart() throws IOException {
+        Budget b = new Budget(dir.resolve("v"), at("2026-12-08T22:00:00Z"), 100, 1.0);
+        b.reserve(2_000_000);
+        b.settle(2_000_000, 540_000);
+        java.util.Map<?, ?> days = (java.util.Map<?, ?>) b.status().get("tage_eur");
+        assertEquals(0.54, (Double) days.get("2026-12-08"), 1e-9, "echte Kosten, nicht die Reservierung");
+        Budget again = new Budget(dir.resolve("v"), at("2026-12-09T08:00:00Z"), 100, 1.0);
+        again.reserve(100_000);
+        again.settle(100_000, 240_000);
+        java.util.Map<?, ?> d2 = (java.util.Map<?, ?>) again.status().get("tage_eur");
+        assertEquals(0.54, (Double) d2.get("2026-12-08"), 1e-9, "Vortag bleibt");
+        assertEquals(0.24, (Double) d2.get("2026-12-09"), 1e-9);
+        Budget nextMonth = new Budget(dir.resolve("v"), at("2027-01-01T00:00:01Z"), 100, 1.0);
+        assertTrue(((java.util.Map<?, ?>) nextMonth.status().get("tage_eur")).isEmpty(), "neuer Monat ohne Tage");
+    }
+
+    @Test
     void brokenLedgerBlocksInsteadOfResetting() throws IOException {
         Files.writeString(dir.resolve("v"), "monat=2026-12\nmikro_eur=kaputt\n");
         assertThrows(IOException.class, () -> new Budget(dir.resolve("v"), at("2026-12-06T12:00:00Z"), 100, 1.0));

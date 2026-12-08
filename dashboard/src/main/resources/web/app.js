@@ -209,7 +209,7 @@ function wechsle(name) {
   if (name === 'spielerbuch') ladeSpielerbuch();
   if (name === 'automatik') ladeAutomatik();
   if (name === 'plugins') ladePlugins();
-  if (name === 'übersicht') { ladeVerlauf(); ladeAktivität(); }
+  if (name === 'übersicht') { ladeVerlauf(); ladeAktivität(); ladeHeute(); }
   if (name === 'speicher') ladeSpeicher(false);
   if (name === 'eigenschaften') ladeEigenschaften();
   if (name === 'fehlerbild') ladeFehlerbild();
@@ -857,6 +857,7 @@ async function ladeKi() {
     $('ki-balken').parentElement.className = 'balken' + (p > 90 ? ' fehler' : p > 70 ? ' warn' : '');
     $('ki-stand').textContent = (st['schlüssel'] ? 'Schlüssel hinterlegt' : 'Kein Schlüssel hinterlegt') + ' · '
       + st.anfragen + ' Anfragen diesen Monat · Kurs 1 USD = ' + zahl(st.kurs_usd_eur, 2) + ' €';
+    zeichneTage(st.tage_eur || {});
   }
   const k = d.knoten || {};
   $('ki-ziel').options[1].textContent = 'Eigene Rechner (' + (k.rechner || 0) + ' verbunden, ' + zahl(k.leistung_tps, 1) + ' T/s)';
@@ -1272,7 +1273,8 @@ const HELLIGKEIT = [180, 220, 255, 135];
 
 const karte = { welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5,
   spieler: [], ziehen: null, timer: null, folgen: '', spur: null, spurZeit: 0,
-  bm: null, platzieren: false, ziel: null };
+  bm: null, platzieren: false, ziel: null, ebenen: { spieler: true, vera: true, bauten: true, hitze: false },
+  hitze: null, hitzeZeit: 0 };
 
 function regionBild(bytes) {
   const c = document.createElement('canvas');
@@ -1371,9 +1373,19 @@ function zeichneKarte() {
       ctx.stroke();
     }
   }
+  // Heatmap der Bewegungen (24 h, Felder à 16 Blöcke) unter allem anderen.
+  if (karte.ebenen.hitze && karte.hitze && karte.hitze.welt === karte.welt) {
+    const f = karte.hitze.feld;
+    const max = Math.max(1, ...karte.hitze.felder.map((c) => c[2]));
+    for (const [cx, cz, n] of karte.hitze.felder) {
+      const t = Math.sqrt(n / max);
+      ctx.fillStyle = 'rgba(' + Math.round(139 + 112 * t) + ',' + Math.round(92 + 99 * t * t) + ',' + Math.round(246 - 210 * t) + ',' + (0.25 + 0.55 * t).toFixed(2) + ')';
+      ctx.fillRect((cx * f - links) * s, (cz * f - oben) * s, Math.max(1, f * s), Math.max(1, f * s));
+    }
+  }
   // Spieler
   ctx.font = (12 * dpr) + 'px system-ui, sans-serif';
-  for (const p of karte.spieler) {
+  for (const p of karte.ebenen.spieler ? karte.spieler : []) {
     if (p.welt !== karte.welt) continue;
     const px = (p.x - links) * s;
     const pz = (p.z - oben) * s;
@@ -1389,7 +1401,7 @@ function zeichneKarte() {
   }
   // Baustelle und Vera aus Sicht des Plugins (dashboard-status.json, 2026-12-08)
   const bm = karte.bm;
-  if (bm && bm.bau && bm.bau.welt === karte.welt) {
+  if (karte.ebenen.bauten && bm && bm.bau && bm.bau.welt === karte.welt) {
     const px = (bm.bau.x - links) * s;
     const pz = (bm.bau.z - oben) * s;
     ctx.fillStyle = '#fbbf24';
@@ -1400,12 +1412,12 @@ function zeichneKarte() {
     ctx.fillStyle = '#fbbf24';
     ctx.fillText('Baustelle ' + Math.round(100 * bm.bau.gesetzt / Math.max(1, bm.bau.gesamt)) + ' %', px + 10 * dpr, pz + 4 * dpr);
   }
-  for (const c of (bm && bm.chronik) || []) {
+  for (const c of (karte.ebenen.bauten && bm && bm.chronik) || []) {
     if (c.welt !== karte.welt || c.x == null || c.ergebnis !== 'gebaut') continue;
     ctx.fillStyle = 'rgba(251,191,36,0.55)';
     ctx.fillRect((c.x - links) * s - 3 * dpr, (c.z - oben) * s - 3 * dpr, 6 * dpr, 6 * dpr);
   }
-  for (const v of (bm && bm.vera) || []) {
+  for (const v of (karte.ebenen.vera && bm && bm.vera) || []) {
     if (v.welt !== karte.welt || v.x == null) continue;
     const px = (v.x - links) * s;
     const pz = (v.z - oben) * s;
@@ -1457,7 +1469,23 @@ async function ladeRegion(rx, rz) {
   }
 }
 
+async function ladeHitze() {
+  if (!karte.ebenen.hitze || !karte.welt) return;
+  if (karte.hitze && karte.hitze.welt === karte.welt && Date.now() - karte.hitzeZeit < 60000) return;
+  try {
+    const d = await api('karte/heatmap?welt=' + encodeURIComponent(karte.welt) + '&stunden=24');
+    karte.hitze = { ...d, welt: karte.welt };
+    karte.hitzeZeit = Date.now();
+    zeichneKarte();
+  } catch (e) { karte.hitze = null; }
+}
+
+for (const c of document.querySelectorAll('[data-ebene]')) {
+  c.addEventListener('change', () => { karte.ebenen[c.dataset.ebene] = c.checked; if (c.dataset.ebene === 'hitze') ladeHitze(); zeichneKarte(); });
+}
+
 async function ladeBaumeister() {
+  ladeHitze();
   try { karte.bm = await api('baumeister'); } catch (e) { karte.bm = null; }
   zeigeBaumeister();
 }
@@ -2080,6 +2108,93 @@ $('cl-speichern').addEventListener('click', async (ev) => {
     'Baupläne' + ($('cl-vera').checked ? ' und Vera' : '') + ' laufen dann ' + (felder['w.claude.modus'] === 'immer' ? 'immer' : 'ohne lokales Modell') + ' über die Claude API und kosten aus dem Monatsbudget.', 'Einschalten')) return;
   aktion(ev.target, async () => { const r = await api('plugin/einstellungen', felder); await ladeClaudeBaumeister(); return r.antwort || 'Gespeichert.'; });
 });
+
+// ---------------------------------------------------------------- Claude je Tag (KI-Seite)
+
+// Säulen je Tag des Monats (UTC-Tage der Anbindung). Ohne Tage (Anbindung vor 2026-12-08): nichts zeichnen.
+function zeichneTage(tage) {
+  const svg = $('ki-tage');
+  svg.replaceChildren();
+  const ns = 'http://www.w3.org/2000/svg';
+  const liste = Object.entries(tage);
+  if (!liste.length) { $('ki-tage-text').textContent = ''; return; }
+  const max = Math.max(0.01, ...liste.map(([, v]) => v));
+  const w = 310 / 31;
+  for (const [tag, v] of liste) {
+    const i = Number(tag.slice(8, 10)) - 1;
+    const h = Math.max(1, (v / max) * 60);
+    const r = document.createElementNS(ns, 'rect');
+    r.setAttribute('x', (i * w + 1).toFixed(1));
+    r.setAttribute('y', (66 - h).toFixed(1));
+    r.setAttribute('width', (w - 2).toFixed(1));
+    r.setAttribute('height', h.toFixed(1));
+    r.setAttribute('class', 'tag-säule');
+    const t = document.createElementNS(ns, 'title');
+    t.textContent = tag + ': ' + zahl(v, 2) + ' €';
+    r.append(t);
+    svg.append(r);
+  }
+  const [teuer, eur] = liste.reduce((a, b) => (b[1] > a[1] ? b : a));
+  $('ki-tage-text').textContent = 'Je Tag: teuerster ' + teuer.slice(8, 10) + '.' + teuer.slice(5, 7) + '. mit ' + zahl(eur, 2) + ' €';
+}
+
+// ---------------------------------------------------------------- Heute (Übersicht)
+
+async function ladeHeute() {
+  let d;
+  try { d = await api('heute'); } catch (e) { return; }
+  const v = d.verlauf || {};
+  const namen = d.spieler_heute || [];
+  $('heute-zeit').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('heute-spieler').textContent = namen.length;
+  $('heute-spieler-text').textContent = (namen.length ? namen.slice(0, 4).join(', ') + (namen.length > 4 ? ' …' : '') + ' · ' : '')
+    + 'Spitze ' + (v.spitze_spieler ?? '–') + ' · ' + Math.round((v.minuten_mit_spielern || 0) / 6) / 10 + ' h belebt';
+  const b = d.bauten || {};
+  $('heute-bauten').textContent = b.anzahl ?? '–';
+  $('heute-bauten-text').textContent = b.anzahl ? (b['blöcke'] || 0).toLocaleString('de-DE') + ' Blöcke' + (b.mit_claude ? ' · ' + b.mit_claude + ' mit Claude' : '') : 'noch nichts gebaut';
+  const m = d.claude_monat || {};
+  $('heute-claude').textContent = m.ausgegeben_eur != null ? zahl(m.ausgegeben_eur, 2) + ' €' : '–';
+  $('heute-claude-text').textContent = (m.limit_eur ? 'von ' + zahl(m.limit_eur, 0) + ' € · ' : '') + 'Modus ' + (d.claude_modus || 'aus');
+  const a = d.aussen || {};
+  $('heute-aussen').textContent = a.ok ? '✓ ja' : '✗ nein';
+  $('heute-aussen').className = a.ok ? 'gut' : 'schlecht';
+  $('heute-aussen-text').textContent = a.ok ? (a.name ? a.name : 'öffentliche Adresse') + (a.antwort ? ' · ' + a.antwort : '') : (a.grund || '');
+  const al = d.alarme || [];
+  $('heute-alarme').textContent = al.length;
+  $('heute-alarme').className = al.length ? 'schlecht' : 'gut';
+  $('heute-alarme-text').textContent = al.length ? al.slice(0, 3).join(', ') : 'alles ruhig';
+}
+
+// ---------------------------------------------------------------- Welt steuern (Server & Spieler)
+
+for (const b of document.querySelectorAll('[data-zeit]')) {
+  b.addEventListener('click', () => aktion(b, async () => (await api('welt/zeit', { zeit: b.dataset.zeit })).antwort || 'Zeit gesetzt.'));
+}
+for (const b of document.querySelectorAll('[data-wetter]')) {
+  b.addEventListener('click', () => aktion(b, async () => (await api('welt/wetter', { wetter: b.dataset.wetter })).antwort || 'Wetter gesetzt.'));
+}
+$('regeln-laden').addEventListener('click', (ev) => aktion(ev.target, async () => {
+  const d = await api('welt/regeln');
+  const box = $('regeln');
+  box.hidden = false;
+  box.replaceChildren(...d.regeln.map((r) => {
+    let feld;
+    if (r.typ === 'bool') {
+      feld = el('select', null, el('option', { value: 'true', text: 'an' }), el('option', { value: 'false', text: 'aus' }));
+    } else {
+      feld = el('input', { type: 'number', min: String(r.min), max: String(r.max), class: 'zahl' });
+    }
+    feld.value = r.wert;
+    feld.addEventListener('change', () => aktion(feld, async () => {
+      const a = await api('welt/regel', { regel: r.name, wert: feld.value });
+      r.wert = feld.value;
+      return a.antwort || 'Gesetzt.';
+    }));
+    return el('div', { class: 'einstellung' }, el('div', null, el('code', { text: r.name }), el('p', { class: 'neben', text: r.text })), feld);
+  }));
+  $('regeln-laden').textContent = 'Neu laden';
+  return d.regeln.length + ' Spielregeln';
+}));
 
 // ---------------------------------------------------------------- Aktivität (Übersicht)
 

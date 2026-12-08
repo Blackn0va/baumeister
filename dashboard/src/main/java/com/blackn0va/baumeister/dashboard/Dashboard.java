@@ -63,6 +63,8 @@ final class Dashboard {
     private final ServerEigenschaften eigenschaften;
     private final Fehlerbild fehlerbild;
     private final BaumeisterLink baumeister;
+    private final Welt welt;
+    private final Aussen aussen;
 
     private final Cache<List<Map<String, String>>> services;
     private final Cache<Map<String, Object>> minecraft;
@@ -85,6 +87,15 @@ final class Dashboard {
         this.fehlerbild = new Fehlerbild(cfg.minecraftDir(),
                 cfg.accessFile().toAbsolutePath().getParent().resolve("fehlerbild-quittiert.txt"));
         this.baumeister = new BaumeisterLink(cfg.minecraftDir(), clock, this::rconCommand);
+        this.welt = new Welt(this::rconCommand);
+        this.aussen = new Aussen(clock, java.nio.file.Path.of("/proc/net/route"), cfg.minecraftPort(), () -> {
+            try {
+                return plugin.mods().get("download") instanceof Map<?, ?> d && d.get("adresse") instanceof String a
+                        ? a : "";
+            } catch (IOException e) {
+                return ""; // ohne lesbare Plugin-Konfiguration: Prüfung ohne Namen
+            }
+        });
         this.services = new Cache<>(clock, Duration.ofSeconds(3), this::readServices);
         this.minecraft = new Cache<>(clock, Duration.ofSeconds(5), this::readMinecraft);
         this.packages = new Cache<>(clock, Duration.ofMinutes(10), this::readPackages);
@@ -128,6 +139,14 @@ final class Dashboard {
 
     BaumeisterLink baumeister() {
         return baumeister;
+    }
+
+    Welt welt() {
+        return welt;
+    }
+
+    Aussen aussen() {
+        return aussen;
     }
 
     /** API-Schlüssel an den Helfer; leer = entfernen. Der Schlüssel steht nie im Log und kommt nie zurück. */

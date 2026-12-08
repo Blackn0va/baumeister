@@ -360,6 +360,12 @@ final class WebServer {
                 case "fehlerbild/log" -> json(ex, 200, ok(dash.fehlerbild().patterns((int) longOf(q.get("tage"), 1),
                         java.time.LocalDate.now())));
                 case "baumeister" -> json(ex, 200, ok(dash.baumeister().status()));
+                case "welt/regeln" -> json(ex, 200, ok(Map.of("regeln", dash.welt().rules())));
+                case "aussen" -> json(ex, 200, ok(dash.aussen().status("ja".equals(q.get("neu")))));
+                case "heute" -> json(ex, 200, ok(today()));
+                case "karte/heatmap" -> json(ex, 200, ok(ls().spuren.heat(q.getOrDefault("welt", ""),
+                        System.currentTimeMillis(), Math.max(1, Math.min(24, longOf(q.get("stunden"), 24)))
+                        * 3_600_000L, 16)));
                 case "aktivität" -> json(ex, 200, ok(ls().metriken.heatmap(java.time.ZoneId.systemDefault())));
                 default -> throw new Dashboard.UserError(404, "Unbekannte Route.");
             }
@@ -524,6 +530,11 @@ final class WebServer {
             }
             case "fehlerbild/quittieren" -> json(ex, 200, Map.of("ok", true, "geändert", dash.fehlerbild().ack(
                     f.get("schlüssel"), f.get("muster"), !"nein".equals(f.get("an")), java.time.LocalDateTime.now())));
+            case "welt/zeit" -> json(ex, 200, Map.of("ok", true, "antwort", dash.welt().time(f.get("zeit"), by)));
+            case "welt/wetter" -> json(ex, 200, Map.of("ok", true, "antwort", dash.welt().weather(f.get("wetter"),
+                    by)));
+            case "welt/regel" -> json(ex, 200, Map.of("ok", true, "antwort", dash.welt().setRule(f.get("regel"),
+                    f.get("wert"), by)));
             case "baumeister/vera" -> json(ex, 200, Map.of("ok", true, "antwort", dash.baumeister().vera(
                     f.get("spieler"), f.get("aktion"), f.get("text"), f.get("welt"), f.get("x"), f.get("y"), f.get("z"),
                     by)));
@@ -702,6 +713,49 @@ final class WebServer {
                 : session.confirmedUntil().toEpochMilli());
         m.put("sitzungen", sessions.list(session));
         m.put("anmeldungen", anmeldungen.recent(100));
+        return m;
+    }
+
+    /**
+     * „Heute auf dev01“ (2026-12-08): eine Antwort für den Kopf der Übersicht – Spieler, Bauten (mit Claude-Anteil),
+     * Claude-Kosten, Alarme, Erreichbarkeit von außen. Jede Quelle einzeln abgesichert: Fehlt eine (Plugin ohne
+     * Statusdatei, Anbindung aus), fehlt nur ihr Teil, die Karte bleibt.
+     */
+    Map<String, Object> today() throws Dashboard.UserError {
+        long now = System.currentTimeMillis();
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        long midnight = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli();
+        Map<String, Object> m = new LinkedHashMap<>();
+        Leitstand l = ls();
+        m.put("verlauf", l.metriken.today(now, zone));
+        m.put("spieler_heute", l.spuren.namesSince(midnight));
+        try {
+            Map<String, Object> bm = dash.baumeister().status();
+            int builds = 0;
+            int claude = 0;
+            long blocks = 0;
+            if (bm.get("chronik") instanceof List<?> ch) {
+                for (Object o : ch) {
+                    if (o instanceof Map<?, ?> c && c.get("zeit_ms") instanceof Number t && t.longValue() >= midnight
+                            && "gebaut".equals(c.get("ergebnis"))) {
+                        builds++;
+                        blocks += c.get("blöcke") instanceof Number b ? b.longValue() : 0;
+                        claude += "claude".equals(c.get("rechner")) ? 1 : 0;
+                    }
+                }
+            }
+            m.put("bauten", Map.of("anzahl", builds, "blöcke", blocks, "mit_claude", claude));
+            m.put("vera", bm.get("vera"));
+            m.put("claude_modus", bm.get("claude") instanceof Map<?, ?> c ? c.get("modus") : null);
+        } catch (IOException e) {
+            m.put("bauten", Map.of());
+        }
+        if (dash.ki().claudeStatus().get("stand") instanceof Map<?, ?> st) {
+            m.put("claude_monat", st);
+        }
+        Automatik a = automatik;
+        m.put("alarme", a == null ? List.of() : a.settings().get("alarme_aktiv"));
+        m.put("aussen", dash.aussen().status(false));
         return m;
     }
 
