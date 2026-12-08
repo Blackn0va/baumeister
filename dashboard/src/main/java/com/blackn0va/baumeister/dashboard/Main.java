@@ -87,7 +87,7 @@ public final class Main {
                             } catch (java.io.IOException e) {
                                 return java.util.Map.of();  // unlesbar: kein Grief-Alarm aus dieser Datei
                             }
-                        }, dash::opsNames),
+                        }, dash::opsNames, () -> dash.leistung().status()),
                 new Automatik.Aktionen() {
                     @Override
                     public void neustartPlanen(int vorlaufS) throws Dashboard.UserError {

@@ -41,6 +41,9 @@ import java.util.regex.Pattern;
  *   letzte Stunde, siehe Schutz/BlockLogReport). Wer kein Op ist und in dieser Stunde mindestens grief_grenze Blöcke
  *   abgebaut hat, löst „grief:&lt;name&gt;“ aus – Hinweis auf jeder Seite, Webhook, Erholung, sobald er darunter fällt.
  *   Ops zählen nicht: Der Admin baut selbst am meisten ab (dev01: ~900 Blöcke je Stunde im Mittel der letzten Woche).
+ * - Takt-Alarm (2026-12-09): Rechenzeit je Tick (MSPT aus der Leistungsdatei des Plugins) über mspt_über, drei
+ *   Messungen in Folge, nur mit Spielern online. Die Meldung nennt den Chunk mit den meisten Objekten – vorher hieß ein
+ *   TPS-Alarm nur „langsam“, die Ursache suchte man im Spiel.
  * - Benachrichtigung an einen Webhook (Discord, ntfy oder JSON), ab Werk leer. Nur https, keine Zugangsdaten in der
  *   Adresse, höchstens eine Meldung je Alarm und 60 s; Versand im Hintergrund, Fehler landen im Log.
  *
@@ -57,13 +60,21 @@ final class Automatik {
     record Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
             Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit,
             Supplier<Map<String, Object>> claude, Supplier<Map<String, Object>> schutz,
-            Supplier<java.util.Set<String>> ops) {
+            Supplier<java.util.Set<String>> ops, Supplier<Map<String, Object>> leistung) {
+
+        /** Ohne Leistungsquelle (Aufbau vor dem Takt-Alarm). */
+        Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
+                Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit,
+                Supplier<Map<String, Object>> claude, Supplier<Map<String, Object>> schutz,
+                Supplier<java.util.Set<String>> ops) {
+            this(rechner, minecraft, dienste, erreichbarkeit, claude, schutz, ops, Map::of);
+        }
 
         /** Ohne Grief-Quellen (Tests, Aufbau vor 2026-12-09): schutz = null schaltet den Grief-Alarm ganz ab. */
         Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
                 Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit,
                 Supplier<Map<String, Object>> claude) {
-            this(rechner, minecraft, dienste, erreichbarkeit, claude, null, java.util.Set::of);
+            this(rechner, minecraft, dienste, erreichbarkeit, claude, null, java.util.Set::of, Map::of);
         }
 
         /** Ohne Claude-Quelle (Tests, Aufbau vor 2026-12-08). */
@@ -112,6 +123,7 @@ final class Automatik {
     private final Map<String, Boolean> aktiv = new HashMap<>();
     private final Map<String, Long> zuletztGesendet = new HashMap<>();
     private int tpsNiedrig;
+    private int msptHoch;
     private long griefAngestoßen;
     private long griefGelesen;
     private final List<String> gesendet = new ArrayList<>();
@@ -150,6 +162,7 @@ final class Automatik {
         m.put("tps_unter", 15L);
         m.put("platte_über", 90L);
         m.put("ram_über", 95L);
+        m.put("mspt_über", 40L);
         m.put("grief_an", true);
         m.put("grief_grenze", 500L);
         m.put("grief_takt_min", 15L);
@@ -186,6 +199,7 @@ final class Automatik {
         num(f, n, "tps_unter", 1, 20);
         num(f, n, "platte_über", 50, 99);
         num(f, n, "ram_über", 50, 99);
+        num(f, n, "mspt_über", 10, 500);
         num(f, n, "grief_grenze", 50, 100_000);
         num(f, n, "grief_takt_min", 5, 240);
         if (f.containsKey("webhook_art")) {
@@ -484,6 +498,15 @@ final class Automatik {
         tpsNiedrig = tps >= 0 && online > 0 && tps < grenze ? tpsNiedrig + 1 : 0;
         setze("tps", tpsNiedrig >= 3, "TPS seit 3 Messungen unter " + grenze + " (jetzt " + tps + ", " + online
                 + " Spieler).", "TPS wieder normal.");
+        // Takt (2026-12-09): MSPT aus der Leistungsdatei; veraltete Datei = Server aus, dann kein Takt-Alarm.
+        Map<String, Object> lg = quellen.leistung().get();
+        double mspt = lg.get("aktuell") instanceof Map<?, ?> akt && akt.get("tick") instanceof Map<?, ?> t
+                && t.get("mspt") instanceof Number x && !Boolean.TRUE.equals(lg.get("veraltet")) ? x.doubleValue() : -1;
+        long msptGrenze = ((Number) cfg.get("mspt_über")).longValue();
+        msptHoch = mspt >= 0 && online > 0 && mspt > msptGrenze ? msptHoch + 1 : 0;
+        setze("takt", msptHoch >= 3, "Rechenzeit je Tick seit 3 Messungen über " + msptGrenze + " ms (jetzt "
+                + Math.round(mspt) + " ms, " + online + " Spieler)" + ursache(lg) + ".",
+                "Rechenzeit je Tick wieder unter " + msptGrenze + " ms.");
         long platte = ((Number) cfg.get("platte_über")).longValue();
         if (host.get("platten") instanceof List<?> pl) {
             for (Object o : pl) {
@@ -529,6 +552,16 @@ final class Automatik {
                         + "“ nicht erreichbar.", "„" + z.get("name") + "“ wieder erreichbar.");
             }
         }
+    }
+
+    /** „ – meiste Objekte: welt Chunk x/z (n, meist art)“ aus den Hotspots; leer ohne. Rein, testbar. */
+    static String ursache(Map<String, Object> leistung) {
+        if (leistung.get("aktuell") instanceof Map<?, ?> akt && akt.get("hotspots") instanceof List<?> l && !l.isEmpty()
+                && l.get(0) instanceof Map<?, ?> h) {
+            return " – meiste Objekte: " + h.get("welt") + " Chunk " + h.get("cx") + " / " + h.get("cz") + " ("
+                    + h.get("anzahl") + ", meist " + h.get("art") + ")";
+        }
+        return "";
     }
 
     /** Grief-Alarm: Auswertung anstoßen und das Ergebnis lesen, sobald es da ist (siehe Klassenkopf). */

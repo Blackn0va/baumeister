@@ -5,6 +5,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Takt-Alarm mit Ursache:** Liegt die Rechenzeit je Tick drei Messungen in Folge über der Grenze (Vorgabe 40 ms,
+  nur mit Spielern online), meldet die Automatik das samt dem Chunk mit den meisten Objekten.
+- Schutz-Seite: Kicken und Bannen direkt an jeder Spielerkarte.
 - Übersicht: Kachel **Server-Takt** unter „Heute auf dev01“ (TPS, Rechenzeit je Tick, Fortschritt einer laufenden
   Vorgenerierung); ein Klick öffnet die Leistungsseite.
 - **Grief-Alarm:** Die Automatik wertet CoreProtect alle 15 Minuten aus, solange jemand online ist. Wer kein Op ist

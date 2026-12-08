@@ -165,6 +165,51 @@ class AutomatikTest {
     }
 
     @Test
+    void slowTicksAlarmNamesTheBusiestChunk() throws Exception {
+        ZoneClock clock = new ZoneClock("2026-12-09T01:00:00Z", ZoneOffset.UTC);
+        Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
+        Map<String, Object> tick = new HashMap<>(Map.of("mspt", 55.0));
+        Map<String, Object> lg = new HashMap<>(Map.of("veraltet", false, "aktuell", Map.of("tick", tick,
+                "hotspots", List.of(Map.of("welt", "world", "cx", -53L, "cz", -67L, "anzahl", 312L, "art", "item")))));
+        Automatik a = new Automatik(dir.resolve("a.json"), clock, e, new Automatik.Quellen(() -> host, () -> mc,
+                () -> dienste, List::of, Map::of, null, java.util.Set::of, () -> lg), new Automatik.Aktionen() {
+                    @Override
+                    public void neustartPlanen(int vorlaufS) {
+                    }
+
+                    @Override
+                    public void berichtSchreiben(LocalDate tag) {
+                    }
+                });
+        mc.put("online", 0);
+        a.tick();
+        a.tick();
+        a.tick();
+        assertFalse(texte(e).stream().anyMatch(t -> t.contains("Rechenzeit")), "ohne Spieler kein Takt-Alarm");
+        mc.put("online", 1);
+        a.tick();
+        a.tick();
+        assertFalse(texte(e).stream().anyMatch(t -> t.contains("Rechenzeit")), "erst nach 3 Messungen");
+        a.tick();
+        assertTrue(texte(e).stream().anyMatch(t -> t.contains("Rechenzeit je Tick seit 3 Messungen über 40 ms (jetzt "
+                + "55 ms, 1 Spieler) – meiste Objekte: world Chunk -53 / -67 (312, meist item)")), texte(e).toString());
+        tick.put("mspt", 12.0);
+        a.tick();
+        assertTrue(texte(e).stream().anyMatch(t -> t.contains("Rechenzeit je Tick wieder unter 40 ms")));
+        lg.put("veraltet", true);
+        tick.put("mspt", 99.0);
+        a.tick();
+        a.tick();
+        a.tick();
+        assertEquals(1, texte(e).stream().filter(t -> t.startsWith("Alarm: Rechenzeit")).count(),
+                "veraltete Datei (Server aus) löst nichts aus");
+    }
+
+    private static List<String> texte(Ereignisse e) {
+        return e.since(0, 100).stream().map(x -> String.valueOf(x.get("text"))).toList();
+    }
+
+    @Test
     void claudeBudgetAndPluginErrorsRaiseAlarms() throws Exception {
         ZoneClock clock = new ZoneClock("2026-12-08T12:00:00Z", ZoneOffset.UTC);
         Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
