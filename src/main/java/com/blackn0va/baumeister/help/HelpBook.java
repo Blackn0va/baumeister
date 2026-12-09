@@ -520,6 +520,9 @@ public final class HelpBook {
                     Part.text("\n"),
                     Part.run("Zustand", "/bm status"),
                     Part.run("Leistung", "/bm leistung"),
+                    // Nachtschicht 2026-12-09: Grief-Wache (CoreProtect, letzte 24 h) und Vorgenerierung.
+                    Part.run("Grief-Wache", "/bm protokoll 24"),
+                    Part.run("Vorgenerierung", "/bm vorgenerieren status"),
                     Part.run("Warteschlange", "/bm warteschlange"),
                     Part.run("Pause", "/bm pause"),
                     Part.run("Weiter", "/bm weiter"),
