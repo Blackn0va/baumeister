@@ -59,15 +59,23 @@ final class WebServer {
     static final int MAX_BODY = 2 * 1024 * 1024;
     private static final Logger LOG = Logger.getLogger("dashboard");
     private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-            + "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
-    private static final Map<String, String[]> STATIC = Map.of(
-            "/", new String[] {"/web/index.html", "text/html; charset=utf-8"},
-            "/app.js", new String[] {"/web/app.js", "text/javascript; charset=utf-8"},
-            "/leitstand.js", new String[] {"/web/leitstand.js", "text/javascript; charset=utf-8"},
-            "/leistung.js", new String[] {"/web/leistung.js", "text/javascript; charset=utf-8"},
-            "/schutz.js", new String[] {"/web/schutz.js", "text/javascript; charset=utf-8"},
-            "/app.css", new String[] {"/web/app.css", "text/css; charset=utf-8"},
-            "/favicon.svg", new String[] {"/web/favicon.svg", "image/svg+xml"});
+            + "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+    // Map.ofEntries statt Map.of: Map.of endet bei 10 Paaren (2026-12-09 mit der Web-App waren es 11).
+    private static final Map<String, String[]> STATIC = Map.ofEntries(
+            Map.entry("/", new String[] {"/web/index.html", "text/html; charset=utf-8"}),
+            Map.entry("/app.js", new String[] {"/web/app.js", "text/javascript; charset=utf-8"}),
+            Map.entry("/leitstand.js", new String[] {"/web/leitstand.js", "text/javascript; charset=utf-8"}),
+            Map.entry("/leistung.js", new String[] {"/web/leistung.js", "text/javascript; charset=utf-8"}),
+            Map.entry("/schutz.js", new String[] {"/web/schutz.js", "text/javascript; charset=utf-8"}),
+            Map.entry("/app.css", new String[] {"/web/app.css", "text/css; charset=utf-8"}),
+            Map.entry("/favicon.svg", new String[] {"/web/favicon.svg", "image/svg+xml"}),
+            // Web-App fürs Handy (2026-12-09): Manifest und Icons, ohne Anmeldung abrufbar wie favicon.svg – Chrome
+            // holt das Manifest ohne Cookie. Sie verraten nichts außer Name und Farben.
+            Map.entry("/manifest.webmanifest", new String[] {"/web/manifest.webmanifest",
+                    "application/manifest+json; charset=utf-8"}),
+            Map.entry("/icon-192.png", new String[] {"/web/icon-192.png", "image/png"}),
+            Map.entry("/icon-512.png", new String[] {"/web/icon-512.png", "image/png"}),
+            Map.entry("/icon-maskable.png", new String[] {"/web/icon-maskable.png", "image/png"}));
 
     private final DashboardConfig cfg;
     private final Dashboard dash;

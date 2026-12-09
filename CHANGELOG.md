@@ -5,6 +5,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Dashboard als Web-App:** Manifest und Icons (192/512, maskable fürs Android-Startbild), Theme-Farbe – im Handy-
+  Browser „Zum Startbildschirm hinzufügen“ öffnet das Dashboard danach ohne Browserleiste mit eigenem Symbol. Icons
+  erzeugt `dashboard/tools/icons.py` aus der Optik des Favicons (ohne Pillow).
 - **Neue Spieler:** Wer zum ersten Mal auf den Server kommt, erscheint im Live-Feed als „🆕 Neuer Spieler“ (Filter
   „Kommen/Gehen“) und geht an den Webhook. Bekannte Spieler stehen in `bekannte-spieler.txt` im Zustandsordner, beim
   ersten Start aus `usercache.json` befüllt – Stammspieler gelten also nie als neu.

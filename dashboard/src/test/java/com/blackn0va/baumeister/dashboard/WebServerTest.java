@@ -109,6 +109,27 @@ class WebServerTest {
     }
 
     @Test
+    void webAppManifestAndIconsLoadWithoutLogin() throws Exception {
+        HttpResponse<String> m = get("/manifest.webmanifest", null);
+        assertEquals(200, m.statusCode());
+        assertTrue(m.headers().firstValue("Content-Type").orElseThrow().startsWith("application/manifest+json"));
+        Json.Value v = Json.parse(m.body(), 6);
+        assertTrue(v instanceof Json.Obj, m.body());
+        assertTrue(m.body().contains("\"display\": \"standalone\"") && m.body().contains("/icon-512.png"), m.body());
+        for (String icon : List.of("/icon-192.png", "/icon-512.png", "/icon-maskable.png")) {
+            HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create(base + icon)).GET().build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, r.statusCode(), icon);
+            assertEquals("image/png", r.headers().firstValue("Content-Type").orElseThrow(), icon);
+            assertEquals((byte) 0x89, r.body()[0], icon);
+            assertEquals('P', r.body()[1], icon);
+        }
+        String csp = get("/", null).headers().firstValue("Content-Security-Policy").orElseThrow();
+        assertTrue(csp.contains("manifest-src 'self'"), csp);
+        assertTrue(get("/", null).body().contains("<link rel=\"manifest\" href=\"/manifest.webmanifest\">"));
+    }
+
+    @Test
     void pageHasStrictSecurityHeadersAndNoInlineScript() throws Exception {
         HttpResponse<String> r = get("/", null);
         assertEquals(200, r.statusCode());
