@@ -74,7 +74,8 @@ public final class Main {
                 new Erreichbarkeit(state.resolve("erreichbarkeit.json"), clock));
         WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock), tokens, shop);
         Leitstand leitstand = new Leitstand(dash, clock, new Weltkarte(cfg.minecraftDir()),
-                new Ereignisse(clock, cfg.minecraftDir().resolve("logs/latest.log")),
+                new Ereignisse(clock, cfg.minecraftDir().resolve("logs/latest.log"),
+                        state.resolve("bekannte-spieler.txt"), cfg.minecraftDir().resolve("usercache.json")),
                 new Metriken(state.resolve("metriken.txt")), new Spielerbuch(cfg.minecraftDir(), clock),
                 new Spuren(state.resolve("spuren.txt")));
         web.leitstand(leitstand);

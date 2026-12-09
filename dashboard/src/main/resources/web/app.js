@@ -1264,7 +1264,7 @@ $('ziel-formular').addEventListener('submit', async (ev) => {
 // ---------------------------------------------------------------- Live-Ereignisse und Hinweise
 
 const live = { ab: -1, liste: [], timer: null };
-const SYMBOL = { betreten: '→', verlassen: '←', chat: '💬', start: '▶', stopp: '■', fehler: '⚠', last: '⏱', aktion: '⚙' };
+const SYMBOL = { neu: '🆕', betreten: '→', verlassen: '←', chat: '💬', start: '▶', stopp: '■', fehler: '⚠', last: '⏱', aktion: '⚙' };
 
 async function holeEreignisse() {
   let d;
@@ -1284,7 +1284,7 @@ async function holeEreignisse() {
 const FEED_FILTER = {
   alle: () => true,
   chat: (e) => e.art === 'chat',
-  spieler: (e) => e.art === 'betreten' || e.art === 'verlassen',
+  spieler: (e) => e.art === 'betreten' || e.art === 'verlassen' || e.art === 'neu',
   probleme: (e) => e.stufe === 'fehler' || e.stufe === 'warnung',
   aktion: (e) => e.art === 'aktion' || e.art === 'start' || e.art === 'stopp',
 };

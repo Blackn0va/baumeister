@@ -124,6 +124,7 @@ final class Automatik {
     private final Map<String, Long> zuletztGesendet = new HashMap<>();
     private int tpsNiedrig;
     private int msptHoch;
+    private long neuGesehen = -1;
     private long griefAngestoßen;
     private long griefGelesen;
     private final List<String> gesendet = new ArrayList<>();
@@ -472,6 +473,7 @@ final class Automatik {
             ereignisse.add("alarm", "Automatik: " + e.getMessage(), "fehler");
         }
         zeitplanTick(now);
+        neueSpieler();
         if (Boolean.TRUE.equals(cfg.get("alarme_an"))) {
             alarme();
         }
@@ -552,6 +554,24 @@ final class Automatik {
                         + "“ nicht erreichbar.", "„" + z.get("name") + "“ wieder erreichbar.");
             }
         }
+    }
+
+    /**
+     * Neue Spieler (2026-12-09) an den Webhook: Ereignisse vom Typ „neu“ seit dem letzten Takt. Beim ersten Takt nur
+     * merken, wo wir stehen – sonst ginge nach jedem Neustart des Dashboards alles noch einmal hinaus.
+     */
+    private void neueSpieler() {
+        long last = ereignisse.lastId();
+        if (neuGesehen < 0) {
+            neuGesehen = last;
+            return;
+        }
+        for (Map<String, Object> e : ereignisse.since(neuGesehen, 50)) {
+            if ("neu".equals(e.get("art"))) {
+                melde("neu:" + e.get("id"), "🆕 " + e.get("text"));
+            }
+        }
+        neuGesehen = last;
     }
 
     /** „ – meiste Objekte: welt Chunk x/z (n, meist art)“ aus den Hotspots; leer ohne. Rein, testbar. */

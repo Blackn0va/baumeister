@@ -5,6 +5,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Neue Spieler:** Wer zum ersten Mal auf den Server kommt, erscheint im Live-Feed als „🆕 Neuer Spieler“ (Filter
+  „Kommen/Gehen“) und geht an den Webhook. Bekannte Spieler stehen in `bekannte-spieler.txt` im Zustandsordner, beim
+  ersten Start aus `usercache.json` befüllt – Stammspieler gelten also nie als neu.
 - Leitstand: Kartenebene **Last** – Hotspots als Kreise (Größe nach Objektzahl, rot ab 200, Klick öffnet die
   Leistungsseite) und der Bereich einer laufenden Vorgenerierung als Rahmen mit Fortschritt. Die Karte selbst füllt
   sich bei einer Vorgenerierung von allein (die Minikarte liest jeden Chunk beim Entladen).

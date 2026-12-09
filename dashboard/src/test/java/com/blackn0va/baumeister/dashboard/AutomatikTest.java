@@ -288,6 +288,37 @@ class AutomatikTest {
     }
 
     @Test
+    void newPlayersGoToTheWebhookButNotAfterARestart() throws Exception {
+        List<String> empfangen = new CopyOnWriteArrayList<>();
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 4);
+        s.createContext("/", ex -> {
+            empfangen.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            ex.sendResponseHeaders(204, -1);
+            ex.close();
+        });
+        s.start();
+        try {
+            ZoneClock clock = new ZoneClock("2026-12-09T09:00:00Z", ZoneOffset.UTC);
+            Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"), dir.resolve("bekannt.txt"), null);
+            e.classify("[08:59:00] [Server thread/INFO]: Alt_Neu joined the game");  // vor dem Start der Automatik
+            Files.writeString(dir.resolve("a.json"), "{\"webhook_url\":\"http://127.0.0.1:" + s.getAddress().getPort()
+                    + "/hook\",\"webhook_art\":\"ntfy\"}");
+            Automatik a = automatik(clock, e);
+            a.tick();
+            e.classify("[09:00:10] [Server thread/INFO]: Griefer_42 joined the game");
+            a.tick();
+            a.tick();
+            for (int i = 0; i < 50 && empfangen.isEmpty(); i++) {
+                Thread.sleep(100);
+            }
+            Thread.sleep(200);
+            assertEquals(List.of("🆕 Neuer Spieler: Griefer_42 ist zum ersten Mal da."), empfangen);
+        } finally {
+            s.stop(0);
+        }
+    }
+
+    @Test
     void reportSummarisesTheDay() {
         ZoneId z = ZoneOffset.UTC;
         long t0 = Instant.parse("2026-12-06T10:00:00Z").toEpochMilli();
