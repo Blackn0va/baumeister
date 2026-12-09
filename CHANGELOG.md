@@ -5,6 +5,8 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Sicherungs-Alarm:** Ist die neueste Sicherung älter als 36 Stunden (einstellbar) oder gibt es keine, meldet die
+  Automatik das – geprüft alle 10 Minuten. Ist der Helfer nicht erreichbar, gibt es kein Urteil statt eines Fehlalarms.
 - Leistungsseite: **Verbindungen** – Ping je Spieler mit Ampel (gut ≤ 80 ms, mittel ≤ 200 ms), schlechteste zuerst.
   So sieht man, ob „es ruckelt“ an der Leitung eines Spielers liegt oder am Server.
 - **Dashboard als Web-App:** Manifest und Icons (192/512, maskable fürs Android-Startbild), Theme-Farbe – im Handy-

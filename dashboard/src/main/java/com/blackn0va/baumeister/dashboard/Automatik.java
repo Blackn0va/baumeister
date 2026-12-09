@@ -44,6 +44,9 @@ import java.util.regex.Pattern;
  * - Takt-Alarm (2026-12-09): Rechenzeit je Tick (MSPT aus der Leistungsdatei des Plugins) über mspt_über, drei
  *   Messungen in Folge, nur mit Spielern online. Die Meldung nennt den Chunk mit den meisten Objekten – vorher hieß ein
  *   TPS-Alarm nur „langsam“, die Ursache suchte man im Spiel.
+ * - Sicherungs-Alarm (2026-12-09): neueste Sicherung älter als sicherung_max_h (Vorgabe 36 h) oder keine da. Geprüft
+ *   alle 10 Minuten (jede Abfrage startet den Root-Helfer). Vorher fiel eine ausgefallene Nachtsicherung erst auf,
+ *   wenn man sie brauchte.
  * - Benachrichtigung an einen Webhook (Discord, ntfy oder JSON), ab Werk leer. Nur https, keine Zugangsdaten in der
  *   Adresse, höchstens eine Meldung je Alarm und 60 s; Versand im Hintergrund, Fehler landen im Log.
  *
@@ -60,7 +63,16 @@ final class Automatik {
     record Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
             Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit,
             Supplier<Map<String, Object>> claude, Supplier<Map<String, Object>> schutz,
-            Supplier<java.util.Set<String>> ops, Supplier<Map<String, Object>> leistung) {
+            Supplier<java.util.Set<String>> ops, Supplier<Map<String, Object>> leistung,
+            Supplier<Map<String, Object>> sicherungen) {
+
+        /** Ohne Sicherungsquelle (Aufbau vor dem Sicherungs-Alarm): sicherungen = null schaltet ihn ab. */
+        Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
+                Supplier<List<Map<String, String>>> dienste, Supplier<List<Map<String, Object>>> erreichbarkeit,
+                Supplier<Map<String, Object>> claude, Supplier<Map<String, Object>> schutz,
+                Supplier<java.util.Set<String>> ops, Supplier<Map<String, Object>> leistung) {
+            this(rechner, minecraft, dienste, erreichbarkeit, claude, schutz, ops, leistung, null);
+        }
 
         /** Ohne Leistungsquelle (Aufbau vor dem Takt-Alarm). */
         Quellen(Supplier<Map<String, Object>> rechner, Supplier<Map<String, Object>> minecraft,
@@ -125,6 +137,8 @@ final class Automatik {
     private int tpsNiedrig;
     private int msptHoch;
     private long neuGesehen = -1;
+    /** -1 = noch nie. Nicht Long.MIN_VALUE: „jetzt − MIN_VALUE“ läuft über, die erste Prüfung käme nie. */
+    private long sicherungGeprüft = -1;
     private long griefAngestoßen;
     private long griefGelesen;
     private final List<String> gesendet = new ArrayList<>();
@@ -164,6 +178,7 @@ final class Automatik {
         m.put("platte_über", 90L);
         m.put("ram_über", 95L);
         m.put("mspt_über", 40L);
+        m.put("sicherung_max_h", 36L);
         m.put("grief_an", true);
         m.put("grief_grenze", 500L);
         m.put("grief_takt_min", 15L);
@@ -201,6 +216,7 @@ final class Automatik {
         num(f, n, "platte_über", 50, 99);
         num(f, n, "ram_über", 50, 99);
         num(f, n, "mspt_über", 10, 500);
+        num(f, n, "sicherung_max_h", 6, 24 * 14);
         num(f, n, "grief_grenze", 50, 100_000);
         num(f, n, "grief_takt_min", 5, 240);
         if (f.containsKey("webhook_art")) {
@@ -548,6 +564,7 @@ final class Automatik {
                     "Claude im Baumeister läuft wieder.");
         }
         grief(online);
+        sicherung();
         for (Map<String, Object> z : quellen.erreichbarkeit().get()) {
             if (z.get("letztes") instanceof Map<?, ?> l) {
                 setze("ziel:" + z.get("name"), Boolean.FALSE.equals(l.get("ok")), "„" + z.get("name")
@@ -572,6 +589,36 @@ final class Automatik {
             }
         }
         neuGesehen = last;
+    }
+
+    private void sicherung() {
+        long now = clock.millis();
+        if (quellen.sicherungen() == null || sicherungGeprüft >= 0 && now - sicherungGeprüft < 10 * 60_000L) {
+            return;
+        }
+        sicherungGeprüft = now;
+        Map<String, Object> s = quellen.sicherungen().get();
+        if (!Boolean.TRUE.equals(s.get("ok"))) {
+            return;  // Helfer nicht erreichbar: kein Urteil (das meldet der Dienst-Alarm), sonst Fehlalarm
+        }
+        long max = ((Number) cfg.get("sicherung_max_h")).longValue();
+        long age = sicherungAlterS(s, now / 1000);
+        setze("sicherung", age < 0 || age > max * 3600, age < 0 ? "Keine Sicherung gefunden."
+                : "Neueste Sicherung ist " + (age / 3600) + " h alt (Grenze " + max + " h).",
+                "Sicherung wieder aktuell.");
+    }
+
+    /** Alter der neuesten Sicherung in s; -1 ohne Sicherung. Rein, testbar. */
+    static long sicherungAlterS(Map<String, Object> backups, long nowS) {
+        long newest = -1;
+        if (backups.get("sicherungen") instanceof List<?> l) {
+            for (Object o : l) {
+                if (o instanceof Map<?, ?> m && m.get("zeit_s") instanceof Number z) {
+                    newest = Math.max(newest, z.longValue());
+                }
+            }
+        }
+        return newest < 0 ? -1 : Math.max(0, nowS - newest);
     }
 
     /** „ – meiste Objekte: welt Chunk x/z (n, meist art)“ aus den Hotspots; leer ohne. Rein, testbar. */

@@ -205,6 +205,41 @@ class AutomatikTest {
                 "veraltete Datei (Server aus) löst nichts aus");
     }
 
+    @Test
+    void staleOrMissingBackupRaisesAlarmButUnreachableHelperDoesNot() throws Exception {
+        ZoneClock clock = new ZoneClock("2026-12-09T10:00:00Z", ZoneOffset.UTC);
+        Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
+        long now = clock.now.getEpochSecond();
+        Map<String, Object> b = new HashMap<>(Map.of("ok", true, "sicherungen", List.of(
+                Map.of("name", "a", "bytes", 1L, "zeit_s", now - 40 * 3600L),
+                Map.of("name", "b", "bytes", 1L, "zeit_s", now - 50 * 3600L))));
+        Automatik a = new Automatik(dir.resolve("a.json"), clock, e, new Automatik.Quellen(() -> host, () -> mc,
+                () -> dienste, List::of, Map::of, null, java.util.Set::of, Map::of, () -> b), new Automatik.Aktionen() {
+                    @Override
+                    public void neustartPlanen(int vorlaufS) {
+                    }
+
+                    @Override
+                    public void berichtSchreiben(LocalDate tag) {
+                    }
+                });
+        a.tick();
+        assertTrue(texte(e).stream().anyMatch(t -> t.contains("Neueste Sicherung ist 40 h alt (Grenze 36 h)")),
+                texte(e).toString());
+        b.put("sicherungen", List.of(Map.of("name", "c", "bytes", 1L, "zeit_s", now - 3600L)));
+        a.tick();
+        assertFalse(texte(e).stream().anyMatch(t -> t.contains("Sicherung wieder aktuell")), "erst nach 10 min");
+        clock.now = clock.now.plus(Duration.ofMinutes(11));
+        a.tick();
+        assertTrue(texte(e).stream().anyMatch(t -> t.contains("Sicherung wieder aktuell")));
+        b.put("ok", false);
+        b.put("sicherungen", List.of());
+        clock.now = clock.now.plus(Duration.ofMinutes(11));
+        a.tick();
+        assertEquals(1, texte(e).stream().filter(t -> t.startsWith("Alarm: ")).count(), "Helfer weg: kein Urteil");
+        assertEquals(-1, Automatik.sicherungAlterS(Map.of("sicherungen", List.of()), now));
+    }
+
     private static List<String> texte(Ereignisse e) {
         return e.since(0, 100).stream().map(x -> String.valueOf(x.get("text"))).toList();
     }
