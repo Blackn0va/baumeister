@@ -1690,6 +1690,12 @@ Nur in der lokalen Fassung (Betriebsprotokoll des Servers).
   nicht ausprobiert; im Überlebensmodus bekommt man Dorfbewohner dort kaum hinauf.
 - Farmen auf dev01, die vor P4 (2026-11-08) gebaut wurden, haben die alte Eisenfarm (läuft höchstens einen Tag)
   bzw. die alte XP-Farm (Bahn kann trocken bleiben). Sie bauen sich nicht selbst um: neu bauen lassen.
+- Nach dem Update 26.2: auf 26.3,
+  sobald CoreProtect CE es kann; EssentialsX-Release statt Dev-Build. XP-Farm nur per Probe geprüft, nicht im Spiel
+  angesehen (Laichrate, Creeper am Spalt). Farmen vom 2026-11-07 (seit 2026-11-08 auf dev01) nur per Probe geprüft:
+  Golem-Rate über Stunden (gerechnet ~1/min bei Tag), Kaktus-Ertrag (fallende Stücke verbrennen teils), Weizen unter
+  Dach (braucht Himmel). Eisenfarm Tag+Nacht nur per Probe über einen Tag und zwei Nächte geprüft, nicht über
+  Stunden im Spiel.
 - Abenteuer nicht im Spiel geprüft: ob Mannequin-Schläge Monster sichtbar treffen, Laufen am Boden in Höhlen,
   Last von locateNearestStructure auf dem Celeron (Log „abenteuer | weg | ms=“ abwarten).
 - Rückgängig mit Prüfung (2026-11-14): Stadtbau-Rückgängig (Spool) nicht live geprüft, nur Format-/Journal-Tests.
