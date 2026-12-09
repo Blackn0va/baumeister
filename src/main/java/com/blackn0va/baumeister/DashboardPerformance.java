@@ -116,6 +116,14 @@ final class DashboardPerformance {
         m.put("welten", worlds);
         WorldPregen pregen = plugin.pregen();
         m.put("vorgenerierung", pregen == null ? null : pregen.status());
+        // Ping je Spieler (2026-12-09): Bei Spielern aus dem Internet ist die Leitung oft der Grund für „es ruckelt“ –
+        // nicht der Server. Nur Name, Welt und Ping (Player#getPing, gleitender Mittelwert des Servers); keine Adresse.
+        List<Map<String, Object>> pings = new ArrayList<>();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            pings.add(ping(p.getName(), p.getWorld().getName(), p.getPing()));
+        }
+        pings.sort(java.util.Comparator.comparingInt((Map<String, Object> x) -> -(int) x.get("ping_ms")));
+        m.put("verbindungen", pings);
         if (hits != null) {
             Map<String, Object> s = new LinkedHashMap<>(rank(hits, HOTSPOTS, TYPES));
             s.put("scan_ms", Math.round((System.nanoTime() - t0) / 1e4) / 100.0);
@@ -124,6 +132,16 @@ final class DashboardPerformance {
         }
         m.putAll(scan);
         return m;
+    }
+
+    /** Eine Verbindung: Ping unter 0 (noch keine Messung) zählt als -1. Rein, testbar. */
+    static Map<String, Object> ping(String name, String world, int pingMs) {
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("name", name);
+        o.put("welt", world);
+        o.put("ping_ms", Math.max(-1, pingMs));
+        o.put("stufe", pingMs < 0 ? "unbekannt" : pingMs <= 80 ? "gut" : pingMs <= 200 ? "mittel" : "schlecht");
+        return o;
     }
 
     /** Tickteil, rein und testbar. -1 = nicht messbar. */

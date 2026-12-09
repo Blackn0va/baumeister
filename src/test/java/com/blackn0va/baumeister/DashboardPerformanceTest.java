@@ -61,6 +61,16 @@ class DashboardPerformanceTest {
     }
 
     @Test
+    void pingIsGradedAndUnknownStaysMinusOne() {
+        assertEquals("gut", DashboardPerformance.ping("Alex", "world", 35).get("stufe"));
+        assertEquals("mittel", DashboardPerformance.ping("Alex", "world", 150).get("stufe"));
+        assertEquals("schlecht", DashboardPerformance.ping("Alex", "world", 420).get("stufe"));
+        Map<String, Object> u = DashboardPerformance.ping("Alex", "world", -5);
+        assertEquals("unbekannt", u.get("stufe"));
+        assertEquals(-1, u.get("ping_ms"));
+    }
+
+    @Test
     void tickPartRoundsAndKeepsUnknownCpuAsMinusOne() {
         TickMonitor.Stats s = new TickMonitor.Stats(1200, 19.987, 50.1234, 55.5, 210.0, 2, 0, -1, -1, -1, 0, 0);
         Map<String, Object> t = DashboardPerformance.tick(s, new long[] {3, 42});

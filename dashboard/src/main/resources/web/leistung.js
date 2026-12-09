@@ -56,6 +56,16 @@ async function ladeLeistung() {
   zeichneLgTypen(a.typen || []);
   zeichneLgKurve();
   zeichneLgVorgenerierung(a.vorgenerierung, welten);
+  zeichneLgPings(a.verbindungen || []);
+}
+
+// Ping (2026-12-09): Ampel gut ≤ 80 ms, mittel ≤ 200 ms, darüber schlecht (Stufe kommt vom Plugin).
+function zeichneLgPings(liste) {
+  $('lg-pings').replaceChildren(...liste.map((p) => el('li', null,
+    el('span', { class: 'lg-zahl ' + (p.stufe === 'gut' ? 'gut' : p.stufe === 'mittel' ? 'warn' : p.stufe === 'schlecht' ? 'schlecht' : ''),
+      text: p.ping_ms >= 0 ? p.ping_ms + ' ms' : '–' }),
+    el('span', { class: 'ls-wer' }, el('strong', { text: p.name }), el('small', { class: 'neben', text: p.welt })))));
+  if (!liste.length) $('lg-pings').append(el('li', { class: 'neben', text: 'Niemand online.' }));
 }
 
 // ---------------------------------------------------------------- Vorgenerierung
