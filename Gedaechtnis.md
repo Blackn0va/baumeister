@@ -1631,7 +1631,8 @@ Nur in der lokalen Fassung (Betriebsprotokoll des Servers).
   prüfen: Managed Agents (Beta) fürs Konto frei? apt-Pakete openjdk-21-jdk-headless und maven im Container? Maven
   Central erreichbar (allowed_hosts repo.maven.apache.org/repo1.maven.org)? Das GitHub-Zeichen ist das des Nutzers
   (Admin) – der Schutz von main hängt an der GitHub-Regel, der Agent wird nur angewiesen; Wächter meldet Änderungen.
-  Folgeschritt: Nach dem Merge baut GitHub Actions das JAR, das Dashboard bietet „Einspielen“ mit Prüfsumme an.
+  Einspielen nach dem Merge ist seit 2026-12-13 da (siehe Deploy); das Plugin baut in CI nicht (Spigot-API nicht im
+  Repo) und wird weiter von Hand eingespielt.
 - Auf dev01 steht noch knoten.<Spieler> mit dem Pin von erlaubt.gpu-pc (vom Nutzer freigegeben, vom Relay verworfen)
   – harmlos, /bm knoten zeigt ihn seit e18d13f als „= eigene App gpu-pc, zählt nicht“. Knoten-Statistik, Dank und
   automatischer Entzug (e18d13f) sind nur unit-getestet; live erst mit einem echten zweiten PC als Knoten.

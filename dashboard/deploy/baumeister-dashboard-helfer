@@ -161,7 +161,8 @@ case "$zeile" in
         # Neues Dashboard-JAR als Nutzlast (geholt von GitHub, geprüft in der Claude-Anbindung UND im Dashboard). Der
         # Helfer glaubt keinem von beiden: ZIP-Kopf, Manifest mit der Main-Class des Dashboards, Größe. Vorfassung
         # bleibt als .vor-einspielen-<zeit>, die drei neuesten werden behalten. Neustart erst in 4 s per systemd-run –
-        # sonst beendete der Neustart das Dashboard, bevor es die Antwort geschickt hat.
+        # sonst beendete der Neustart das Dashboard, bevor es die Antwort geschickt hat. AccuracySec=1s: ohne lief der
+        # Timer mit der Vorgabe von 1 min Genauigkeit erst nach ~10 s (gemessen 2026-12-13 auf dev01).
         n=${zeile#dashboard einspielen }
         case "$n" in ''|*[!0-9]*) echo "ungültige Länge"; ende 2 ;; esac
         [ "${#n}" -le 9 ] && [ "$n" -ge 10240 ] && [ "$n" -le "$MAX_DASHBOARD" ] || { echo "Größe außerhalb 10 KB..30 MB"; ende 2; }
@@ -180,7 +181,7 @@ case "$zeile" in
         ls -1t "$DASHBOARD_JAR".vor-einspielen-* 2>/dev/null | tail -n +4 | xargs -r rm -f
         install -m 0644 "$tmp" "$DASHBOARD_JAR.neu" && mv -f "$DASHBOARD_JAR.neu" "$DASHBOARD_JAR" || { rm -f "$tmp"; ende 1; }
         rm -f "$tmp"
-        ausfuehren systemd-run --on-active=4 --unit="baumeister-dashboard-einspielen-$$" \
+        ausfuehren systemd-run --on-active=4 --timer-property=AccuracySec=1s --unit="baumeister-dashboard-einspielen-$$" \
             systemctl restart baumeister-dashboard.service >/dev/null 2>&1 || true
         echo "eingespielt: $(sha256sum "$DASHBOARD_JAR" | cut -c1-12) – Neustart in 4 s"
         ende 0 ;;
@@ -189,7 +190,7 @@ case "$zeile" in
         [ -n "$letzte" ] || { echo "keine Vorfassung"; ende 1; }
         cp -p "$DASHBOARD_JAR" "$DASHBOARD_JAR.vor-einspielen-$(date +%Y%m%d-%H%M%S)-zurueck" || ende 1  # umlaut-ok
         install -m 0644 "$letzte" "$DASHBOARD_JAR.neu" && mv -f "$DASHBOARD_JAR.neu" "$DASHBOARD_JAR" || ende 1
-        ausfuehren systemd-run --on-active=4 --unit="baumeister-dashboard-zurueck-$$" \
+        ausfuehren systemd-run --on-active=4 --timer-property=AccuracySec=1s --unit="baumeister-dashboard-zurueck-$$" \
             systemctl restart baumeister-dashboard.service >/dev/null 2>&1 || true  # umlaut-ok
         echo "zurückgeholt: $(basename "$letzte") – Neustart in 4 s"
         ende 0 ;;
