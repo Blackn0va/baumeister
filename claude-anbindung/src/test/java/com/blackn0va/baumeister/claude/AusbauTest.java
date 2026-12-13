@@ -296,6 +296,7 @@ class AusbauTest {
         assertTrue(s.contains("Nie auf main schieben"));
         assertTrue(s.contains("script-src 'self'"));
         assertTrue(s.contains("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"));
+        assertTrue(s.contains("Offene Wünsche") && s.contains("1 bis 3"), "offene Wünsche werden umgesetzt");
         assertEquals("Ausbau: erste Zeile", Ausbau.title("erste Zeile\nzweite Zeile"));
     }
 

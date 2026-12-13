@@ -362,7 +362,14 @@ final class Ausbau {
                 + "Tests laufen, was offen bleibt.";
     }
 
-    /** Systemprompt des Agenten (Regeln, die für jeden Wunsch gelten). Rein, testbar. */
+    /**
+     * Systemprompt des Agenten (Regeln, die für jeden Wunsch gelten). Rein, testbar.
+     * Nachtrag 2026-12-13: Vorher hieß es „unklar oder zu groß → nichts schieben“. Der erste echte Lauf („baue die
+     * Anwendungen komplett aus …“) endete deshalb nach 2 Minuten ohne Änderung (0,22 USD). Offene Wünsche sind aber
+     * gewollt – jetzt wählt der Agent selbst und lässt nur Unbaubares (Plugin, Host-App) und Gefährliches weg.
+     * Eine Änderung hier aktualisiert den Agenten beim nächsten Start (SdkCloud, Hash des Prompts); laufende Sessions
+     * bleiben auf ihrer Fassung.
+     */
     static String system() {
         return """
                 Du erweiterst das Server-Dashboard eines Minecraft-Servers (Java 21, nur JDK, kein Framework; Ordner
@@ -381,8 +388,13 @@ final class Ausbau {
                   package muss grün sein, bevor du schiebst.
                 - Commit-Nachricht auf Deutsch, Conventional Commits, im Text das Warum, am Ende die Zeile
                   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-                - Wenn der Wunsch unklar, gefährlich oder zu groß ist: nichts schieben und in der letzten Nachricht
-                  erklären, warum.
+                - Offene Wünsche („erweitere“, „optimiere“, „überrasch mich“) sind gewollt: Wähle selbst 1 bis 3
+                  konkrete, prüfbare Verbesserungen im Dashboard, setze sie vollständig um und begründe die Wahl in der
+                  Zusammenfassung. Lieber wenig richtig als viel halb.
+                - Teile, die du hier nicht bauen und testen kannst (Plugin: Server-APIs fehlen in lib/; Host-App: braucht
+                  Windows und Qt), lässt du weg und nennst sie als Vorschlag in der Zusammenfassung.
+                - Nur wenn der Wunsch gefährlich ist oder nichts davon im Dashboard umsetzbar ist: nichts schieben und
+                  in der letzten Nachricht erklären, warum.
                 """;
     }
 
