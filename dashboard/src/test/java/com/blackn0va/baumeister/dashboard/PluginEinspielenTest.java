@@ -121,6 +121,7 @@ class PluginEinspielenTest {
     @Test
     void routeNeedsConfirmationAndNamesAreStrict() {
         assertTrue(WebServer.needsConfirmation("ausbau/plugin-einspielen", Map.of()));
+        assertTrue(WebServer.needsConfirmation("ausbau/mergen", Map.of()));
         assertTrue(Dashboard.PLUGIN_JAR.matcher("Baumeister-0.2.0.jar").matches());
         assertFalse(Dashboard.PLUGIN_JAR.matcher("baumeister-dashboard.jar").matches());
         assertFalse(Dashboard.PLUGIN_JAR.matcher("../Baumeister-0.2.0.jar").matches());

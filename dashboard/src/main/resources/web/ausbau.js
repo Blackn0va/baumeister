@@ -83,7 +83,15 @@ function laufKarte(l) {
     el('strong', { text: l.wunsch.split('\n')[0].slice(0, 120) }),
     el('small', { class: 'neben', text: zeit(l.start_ms) + ' · ' + zahl(kosten, 2) + ' / ' + l.obergrenze_usd + ' USD' }));
   const teile = [kopf];
-  if (pr) teile.push(el('a', { class: 'ab-pr', href: pr, target: '_blank', rel: 'noopener noreferrer', text: '→ Pull Request ansehen und mergen' }));
+  if (pr) teile.push(el('a', { class: 'ab-pr', href: pr, target: '_blank', rel: 'noopener noreferrer', text: l.gemergt ? '→ Pull Request (gemergt)' : '→ Pull Request ansehen' }));
+  // Mergen direkt hier (2026-12-13): die Anbindung prüft offen, eigener Zweig, mergebar und alle Prüfungen grün.
+  if (pr && !l.gemergt) {
+    teile.push(el('div', { class: 'zeile' }, el('button', { class: 'primär klein', text: 'Mergen', onclick: async (e) => {
+      if (!await frage('Pull Request mergen?', 'Erst wenn GitHub alle Prüfungen grün meldet und es keinen Konflikt gibt. Danach baut GitHub neu – in ein, zwei Minuten kannst du unten einspielen.', 'Mergen')) return;
+      aktion(e.target, async () => { const r = await api('ausbau/mergen', { id: l.id }); setTimeout(() => { ladeAusbau(); }, 3000); return r.antwort; });
+    } })));
+  }
+  if (l.gemergt) teile.push(el('p', { class: 'neben', text: '✓ gemergt' + (typeof l.gemergt === 'string' && /^[0-9a-f]{7,}$/.test(l.gemergt) ? ' als ' + l.gemergt.slice(0, 7) : '') }));
   if (l.ergebnis) teile.push(el('p', { class: 'neben', text: l.ergebnis }));
   if (l.warnung) teile.push(el('p', { class: 'warn-text', text: '⚠ ' + l.warnung }));
   if (l.fehler) teile.push(el('p', { class: 'warn-text', text: l.fehler }));

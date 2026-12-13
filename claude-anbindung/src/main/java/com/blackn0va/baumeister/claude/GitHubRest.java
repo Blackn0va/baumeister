@@ -86,6 +86,51 @@ final class GitHubRest implements Ausbau.Git {
         throw new IOException("GitHub: Antwort ohne html_url");
     }
 
+    @Override
+    public Ausbau.PullState pullState(int number) throws Exception {
+        HttpResponse<String> r = send("GET", "/repos/" + repo + "/pulls/" + number, null);
+        check(r, 200);
+        if (!(Json.parse(r.body(), 10) instanceof Json.Obj o) || !(o.get("head") instanceof Json.Obj head)) {
+            throw new IOException("GitHub: Pull Request unlesbar");
+        }
+        Boolean mergeable = o.get("mergeable") instanceof Json.Bool b ? b.value() : null;
+        return new Ausbau.PullState(str(o.get("state")), o.get("merged") instanceof Json.Bool m && m.value(),
+                mergeable, str(head.get("ref")), str(head.get("sha")), str(o.get("title")));
+    }
+
+    @Override
+    public java.util.List<String> checkConclusions(String sha) throws Exception {
+        if (!sha.matches("[0-9a-f]{40}")) {
+            throw new IOException("Ungültiger Commit");
+        }
+        HttpResponse<String> r = send("GET", "/repos/" + repo + "/commits/" + sha + "/check-runs?per_page=100", null);
+        check(r, 200);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (Json.parse(r.body(), 10) instanceof Json.Obj o && o.get("check_runs") instanceof Json.Arr runs) {
+            for (Json.Value v : runs.items()) {
+                if (v instanceof Json.Obj c) {
+                    out.add("completed".equals(str(c.get("status"))) ? str(c.get("conclusion")) : null);
+                }
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public String merge(int number, String sha, String title) throws Exception {
+        HttpResponse<String> r = send("PUT", "/repos/" + repo + "/pulls/" + number + "/merge",
+                Json.write(Map.of("merge_method", "squash", "sha", sha, "commit_title", title)));
+        if (r.statusCode() == 405 || r.statusCode() == 409) {
+            // 405: Regeln von main verbieten den Merge (z. B. fehlendes Review), 409: Kopf hat sich geändert.
+            throw new IOException("Merge abgelehnt (" + r.statusCode() + "): " + cut(r.body()));
+        }
+        check(r, 200);
+        if (Json.parse(r.body(), 6) instanceof Json.Obj o && o.get("sha") instanceof Json.Str s) {
+            return s.value();
+        }
+        throw new IOException("GitHub: Merge ohne Commit");
+    }
+
     /** Host, auf den GitHub Artefakt-Downloads umleitet (gemessen 2026-12-13: productionresultssa15.blob.…). */
     static final java.util.regex.Pattern BLOB = java.util.regex.Pattern.compile("[a-z0-9]{3,63}\\.blob\\.core\\.windows\\.net");
     static final int MAX_ZIP = 40 * 1024 * 1024;

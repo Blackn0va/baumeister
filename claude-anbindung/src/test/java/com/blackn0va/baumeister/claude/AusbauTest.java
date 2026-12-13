@@ -109,6 +109,26 @@ class AusbauTest {
         public byte[] artifactZip(Ausbau.Art art, long id) {
             return zip;
         }
+
+        Ausbau.PullState pull;
+        List<String> checks = List.of("success");
+        final List<String> merges = new ArrayList<>();
+
+        @Override
+        public Ausbau.PullState pullState(int number) {
+            return pull;
+        }
+
+        @Override
+        public List<String> checkConclusions(String sha) {
+            return checks;
+        }
+
+        @Override
+        public String merge(int number, String sha, String title) {
+            merges.add(number + "|" + sha + "|" + title);
+            return "5a32eeede0a29aa37b673d8bfeda69057858084a";
+        }
     }
 
     /** ZIP wie das Artefakt von pruefen.yml: JAR und „<hex>  baumeister-dashboard.jar“. */
@@ -251,6 +271,37 @@ class AusbauTest {
         git.zip = "kein zip".getBytes(StandardCharsets.US_ASCII);
         assertThrows(ClaudeService.Failure.class, () -> a.fetch(99));
         assertEquals("c0ffee", a.build().get("commit"));
+    }
+
+    @Test
+    void mergeOnlyWhenOpenOwnBranchMergeableAndAllChecksGreen() throws Exception {
+        Ausbau a = ausbau(budget(90));
+        Map<String, Object> run = a.start("Bitte eine Kachel ergänzen.", 5);
+        String id = (String) run.get("id");
+        String branch = (String) run.get("zweig");
+        assertEquals(409, assertThrows(ClaudeService.Failure.class, () -> a.merge(id)).status, "läuft noch");
+        cloud.info = new Ausbau.Info("idle", "end_turn", 120, List.of("fertig"));
+        clock.now = clock.now.plusSeconds(60);
+        a.list();
+        String head = "a".repeat(40);
+        git.pull = new Ausbau.PullState("open", false, true, "ausbau/fremd", head, "Ausbau: x");
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.merge(id)).getMessage().contains("nicht zu"));
+        git.pull = new Ausbau.PullState("open", false, null, branch, head, "Ausbau: x");
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.merge(id)).getMessage().contains("prüft noch"));
+        git.pull = new Ausbau.PullState("open", false, false, branch, head, "Ausbau: x");
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.merge(id)).getMessage().contains("Konflikt"));
+        git.pull = new Ausbau.PullState("open", false, true, branch, head, "Ausbau: x");
+        git.checks = List.of();
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.merge(id)).getMessage().contains("keine Prüfung"));
+        git.checks = java.util.Arrays.asList("success", null);
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.merge(id)).getMessage().contains("laufen noch"));
+        git.checks = List.of("success", "failure");
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.merge(id)).getMessage().contains("rot"));
+        assertTrue(git.merges.isEmpty(), "keiner der Fälle hat gemergt");
+        git.checks = List.of("success", "skipped");
+        assertTrue(a.merge(id).contains("5a32eee"));
+        assertEquals("1|" + head + "|Ausbau: x (#1)", git.merges.get(0), "genau der geprüfte Kopf");
+        assertEquals(409, assertThrows(ClaudeService.Failure.class, () -> a.merge(id)).status, "nur einmal");
     }
 
     @Test

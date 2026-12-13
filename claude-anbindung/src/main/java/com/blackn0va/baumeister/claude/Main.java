@@ -39,6 +39,7 @@ import java.util.logging.Logger;
  *   GET  /v1/ausbau/fassung → neuester grüner Prüfen-Lauf auf main mit Dashboard-Artefakt
  *   POST /v1/ausbau/holen   → {"artefakt"} → geprüftes JAR (base64) und SHA-256 fürs Einspielen
  *   GET  /v1/ausbau/plugin/fassung, POST /v1/ausbau/plugin/holen → dasselbe fürs Plugin (Workflow plugin.yml)
+ *   POST /v1/ausbau/mergen  → {"id"} → Pull Request des Laufs mergen (nur grün und mergebar)
  * </pre>
  * Zwei Zeichen: das des Dashboards (alles) und eines für das Baumeister-Plugin (zugang.plugin, nur stand und plan).
  * Getrennt, damit das Plugin – es läuft als Teil des Minecraft-Servers – nie das Zeichen des Dashboards hält, und damit
@@ -245,7 +246,8 @@ public final class Main {
                 return;
             }
             if (!method.equals("POST") || !(path.equals("/v1/ausbau/start") || path.equals("/v1/ausbau/stopp")
-                    || path.equals("/v1/ausbau/holen") || path.equals("/v1/ausbau/plugin/holen"))) {
+                    || path.equals("/v1/ausbau/holen") || path.equals("/v1/ausbau/plugin/holen")
+                    || path.equals("/v1/ausbau/mergen"))) {
                 send(ex, 404, Map.of("ok", false, "fehler", "Unbekannt."));
                 return;
             }
@@ -269,6 +271,8 @@ public final class Main {
                         ? Ausbau.Art.PLUGIN : Ausbau.Art.DASHBOARD, id));
                 m.put("ok", true);
                 send(ex, 200, m);
+            } else if (path.equals("/v1/ausbau/mergen")) {
+                send(ex, 200, Map.of("ok", true, "antwort", ausbau.merge(String.valueOf(str(o, "id")))));
             } else if (path.equals("/v1/ausbau/start")) {
                 long usd = o.get("obergrenze_usd") instanceof Json.Num n ? n.exactLong().orElse(-1) : -1;
                 send(ex, 200, Map.of("ok", true, "lauf", ausbau.start(str(o, "wunsch"), usd)));

@@ -113,6 +113,15 @@ final class KiLink {
         return ausbauCall("/v1/ausbau/stopp", Json.write(Map.of("id", id)));
     }
 
+    /** Pull Request eines fertigen Laufs mergen (die Anbindung prüft: offen, eigener Zweig, mergebar, alles grün). */
+    Map<String, Object> ausbauMergen(String id, String by) throws Dashboard.UserError {
+        if (id == null || !id.matches("\\d{8}-\\d{6}")) {
+            throw new Dashboard.UserError(400, "Ungültige Kennung.");
+        }
+        java.util.logging.Logger.getLogger("dashboard").warning("dashboard | ausbau_mergen | von=" + by + " id=" + id);
+        return ausbauCall("/v1/ausbau/mergen", Json.write(Map.of("id", id)));
+    }
+
     /** Neueste gebaute Fassung auf main (Einspielen nach dem Merge, 2026-12-13). */
     Map<String, Object> ausbauFassung() throws Dashboard.UserError {
         return ausbauCall("/v1/ausbau/fassung", null);

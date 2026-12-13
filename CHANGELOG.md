@@ -5,6 +5,10 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Ausbau mergen im Dashboard:** Fertige Läufe mit Pull Request haben einen Knopf „Mergen“. Die Claude-Anbindung
+  mergt nur, wenn der PR offen ist, zum Zweig des Laufs gehört, GitHub ihn als konfliktfrei meldet und alle Prüfungen
+  grün sind – und genau den geprüften Stand (Squash). Damit geht der ganze Weg Wunsch → PR → Merge → Einspielen im
+  Dashboard, ohne GitHub zu öffnen.
 - **Plugin einspielen per Knopf:** GitHub legt nach jedem Merge auch das geprüfte Plugin-JAR ab. Auf der Ausbau-Seite
   zeigt die Karte „Plugin auf dev01“, was auf dem Server liegt und was auf main neu ist; „Plugin einspielen“ holt das
   JAR (Prüfsumme von GitHub, im Artefakt und plugin.yml „Baumeister“ geprüft), legt es über den Plugin-Weg des

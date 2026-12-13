@@ -110,6 +110,18 @@ final class Ausbau {
 
         /** Pull Request anlegen (oder den vorhandenen finden); gibt die Adresse zurück. */
         String pullRequest(String branch, String title, String body) throws Exception;
+
+        /** Zustand eines Pull Requests. mergeable null = GitHub rechnet noch. */
+        PullState pullState(int number) throws Exception;
+
+        /** Ergebnisse aller Prüfläufe (check runs) eines Commits; null-Eintrag = noch nicht fertig. */
+        List<String> checkConclusions(String sha) throws Exception;
+
+        /** Squash-Merge, nur wenn der Kopf noch {@code sha} ist; gibt den Merge-Commit zurück. */
+        String merge(int number, String sha, String title) throws Exception;
+    }
+
+    record PullState(String state, boolean merged, Boolean mergeable, String headRef, String headSha, String title) {
     }
 
     private final Path file;
@@ -285,6 +297,76 @@ final class Ausbau {
             }
         }
         throw new ClaudeService.Failure(404, "Kein laufender Ausbau mit dieser Kennung.");
+    }
+
+    private static final java.util.regex.Pattern PR_URL = java.util.regex.Pattern.compile(
+            "https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/(\\d{1,7})");
+
+    /**
+     * Pull Request eines fertigen Laufs mergen (2026-12-13). Vorher ging das nur auf GitHub oder per gh – der Ausbau
+     * war vom Dashboard aus nicht zu Ende zu bringen. Fail-closed, jede Bedingung einzeln: Lauf fertig und mit PR, PR
+     * offen und sein Zweig ist der des Laufs (kein fremder PR über eine gefälschte Adresse), GitHub meldet mergeable,
+     * mindestens ein Prüflauf und alle erfolgreich (success, neutral, skipped). Gemergt wird genau der geprüfte Kopf
+     * (sha) – schiebt jemand dazwischen nach, lehnt GitHub ab (409). Squash wie bei den PRs bisher.
+     */
+    synchronized String merge(String id) throws ClaudeService.Failure, IOException {
+        if (git.isEmpty()) {
+            throw new ClaudeService.Failure(503, "Kein GitHub-Zeichen hinterlegt.");
+        }
+        Map<String, Object> run = runs.stream().filter(r -> r.get("id").equals(id)).findFirst()
+                .orElseThrow(() -> new ClaudeService.Failure(404, "Kein Lauf mit dieser Kennung."));
+        if (!Boolean.TRUE.equals(run.get("fertig")) || !(run.get("pr") instanceof String url)) {
+            throw new ClaudeService.Failure(409, "Der Lauf ist nicht fertig oder hat keinen Pull Request.");
+        }
+        if (run.get("gemergt") != null) {
+            throw new ClaudeService.Failure(409, "Schon gemergt.");
+        }
+        java.util.regex.Matcher m = PR_URL.matcher(url);
+        if (!m.matches()) {
+            throw new ClaudeService.Failure(409, "Adresse des Pull Requests unbekannt.");
+        }
+        int number = Integer.parseInt(m.group(1));
+        String sha;
+        try {
+            PullState p = git.get().pullState(number);
+            if (p.merged()) {
+                run.put("gemergt", "auf GitHub");
+                save();
+                throw new ClaudeService.Failure(409, "Auf GitHub schon gemergt.");
+            }
+            if (!"open".equals(p.state())) {
+                throw new ClaudeService.Failure(409, "Der Pull Request ist geschlossen.");
+            }
+            if (!run.get("zweig").equals(p.headRef())) {
+                throw new ClaudeService.Failure(409, "Der Pull Request gehört nicht zu diesem Lauf.");
+            }
+            if (p.mergeable() == null) {
+                throw new ClaudeService.Failure(409, "GitHub prüft noch, ob der Pull Request passt – gleich nochmal.");
+            }
+            if (!p.mergeable()) {
+                throw new ClaudeService.Failure(409, "Konflikt mit main – so nicht mergebar.");
+            }
+            List<String> checks = git.get().checkConclusions(p.headSha());
+            if (checks.isEmpty()) {
+                throw new ClaudeService.Failure(409, "Noch keine Prüfung gelaufen (GitHub Actions).");
+            }
+            if (checks.stream().anyMatch(java.util.Objects::isNull)) {
+                throw new ClaudeService.Failure(409, "Prüfungen laufen noch – erst abwarten.");
+            }
+            if (!checks.stream().allMatch(c -> List.of("success", "neutral", "skipped").contains(c))) {
+                throw new ClaudeService.Failure(409, "Mindestens eine Prüfung ist rot – nicht gemergt.");
+            }
+            sha = git.get().merge(number, p.headSha(), p.title() + " (#" + number + ")");
+        } catch (ClaudeService.Failure f) {
+            throw f;
+        } catch (Exception e) {
+            throw new ClaudeService.Failure(502, "GitHub: " + kurz(e));
+        }
+        run.put("gemergt", sha);
+        run.put("gemergt_ms", clock.millis());
+        save();
+        LOG.info("claude | ausbau_gemergt | id=" + id + " pr=" + number + " commit=" + sha);
+        return "Gemergt als " + sha.substring(0, Math.min(7, sha.length())) + ". GitHub baut jetzt – danach unten einspielen.";
     }
 
     /** Höchste Größe eines Dashboard-JARs (heute ~460 KB) – Schutz vor einem aufgeblähten oder fremden Artefakt. */

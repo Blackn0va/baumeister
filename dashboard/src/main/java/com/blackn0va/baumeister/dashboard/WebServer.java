@@ -611,6 +611,7 @@ final class WebServer {
             case "ausbau/plugin-einspielen" -> json(ex, 200, Map.of("ok", true, "antwort",
                     dash.deployPluginFromGitHub(longOf(f.get("artefakt"), -1), (int) longOf(f.get("vorlauf"), -1), by)));
             case "ausbau/stopp" -> json(ex, 200, ok(dash.ki().ausbauStop(f.get("id"), by)));
+            case "ausbau/mergen" -> json(ex, 200, ok(dash.ki().ausbauMergen(f.get("id"), by)));
             case "schutz/auswerten" -> json(ex, 200, Map.of("ok", true, "antwort", dash.schutz().evaluate(
                     f.get("stunden"), by)));
             case "schutz/zurücksetzen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.schutz().revert(
@@ -774,7 +775,7 @@ final class WebServer {
                     "fido/nur-schlüssel", "plugins/einspielen", "plugins/zurück", "eigenschaften",
                     "speicher/aufräumen", "ki/schlüssel", "automatik", "plugin/einstellungen",
                     "schutz/zurücksetzen", "ausbau/start", "ausbau/zeichen", "ausbau/einspielen",
-                    "ausbau/zurück", "ausbau/plugin-einspielen" -> true;
+                    "ausbau/zurück", "ausbau/plugin-einspielen", "ausbau/mergen" -> true;
             case "pakete" -> "einspielen".equals(f.get("aktion"));
             case "plan" -> "rechner".equals(f.get("ziel"));
             // Nachgezogen 2026-12-13 (Ausbau Robustheit), je mit Grund:
