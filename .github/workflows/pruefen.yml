@@ -1,0 +1,64 @@
+# Prüfen (2026-12-13): Dashboard und Claude-Anbindung bauen und testen – bei jedem Pull Request und auf main.
+#
+# Warum jetzt: Der Ausbau per Cloud-Agent öffnet Pull Requests (claude-anbindung/Ausbau.java). Vor dem Merge soll
+# sichtbar sein, ob alle Tests grün sind – nicht erst nach dem Einspielen auf dev01.
+# Das Baumeister-Plugin baut hier nicht: Es braucht die Spigot-API aus lib/, die nicht im Repo liegt (lib/README.md).
+#
+# Auf main legt der Lauf das Dashboard-JAR samt SHA-256 als Artefakt ab (Grundlage für späteres Einspielen).
+# Actions sind auf Commit-SHAs gepinnt (Tag v4 am 2026-12-13): Ein verschobener Tag soll keinen fremden Code in den
+# Lauf bringen. Rechte nur lesend.
+name: Prüfen
+
+on:
+  pull_request:
+    paths:
+      - "dashboard/**"
+      - "claude-anbindung/**"
+      - ".github/workflows/pruefen.yml"
+  push:
+    branches: [main]
+    paths:
+      - "dashboard/**"
+      - "claude-anbindung/**"
+      - ".github/workflows/pruefen.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruefen-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bauen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Dashboard bauen und testen
+        run: mvn -B -q -f dashboard/pom.xml package
+      - name: Claude-Anbindung bauen und testen
+        run: mvn -B -q -f claude-anbindung/pom.xml package
+      - name: Prüfsumme des Dashboard-JARs
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cd dashboard/target
+          sha256sum baumeister-dashboard.jar > baumeister-dashboard.jar.sha256
+          cat baumeister-dashboard.jar.sha256
+      - name: Dashboard-JAR ablegen
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: baumeister-dashboard-${{ github.sha }}
+          path: |
+            dashboard/target/baumeister-dashboard.jar
+            dashboard/target/baumeister-dashboard.jar.sha256
+          retention-days: 30
+          if-no-files-found: error
