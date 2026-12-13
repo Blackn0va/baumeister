@@ -77,7 +77,7 @@ public final class Main {
                 new Ereignisse(clock, cfg.minecraftDir().resolve("logs/latest.log"),
                         state.resolve("bekannte-spieler.txt"), cfg.minecraftDir().resolve("usercache.json")),
                 new Metriken(state.resolve("metriken.txt")), new Spielerbuch(cfg.minecraftDir(), clock),
-                new Spuren(state.resolve("spuren.txt")));
+                new Spuren(state.resolve("spuren.txt")), new Spielerstand(state.resolve("spielerstand.json")));
         web.leitstand(leitstand);
         Automatik automatik = new Automatik(state.resolve("automatik.json"), Clock.systemDefaultZone(),
                 leitstand.ereignisse, new Automatik.Quellen(() -> stats.snapshot(), dash::minecraftNow,
@@ -116,6 +116,7 @@ public final class Main {
                         return dash.console(command, "zeitplan");
                     }
                 });
+        automatik.alarmverlauf(new Alarmverlauf(state.resolve("alarmverlauf.json")));
         web.automatik(automatik);
         automatik.ausbau(() -> {
             try {

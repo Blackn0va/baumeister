@@ -37,17 +37,20 @@
 </section>
 
 <div id="app" hidden>
+  <a href="#inhalt" class="sprung">Zum Inhalt springen</a>
+  <div class="ladebalken" aria-hidden="true"></div>
   <header class="kopf">
     <div class="marke"><img src="/favicon.svg" alt=""> <span id="titel">Server-Dashboard</span></div>
     <nav class="reiter gruppen" role="tablist" aria-label="Bereiche">
-      <button role="tab" data-gruppe="system" class="aktiv">System</button>
-      <button role="tab" data-gruppe="minecraft">Minecraft</button>
-      <button role="tab" data-gruppe="werkstatt">Werkstatt</button>
-      <button role="tab" data-gruppe="mcp">MCP &amp; KI</button>
+      <button role="tab" data-gruppe="system" class="aktiv" aria-selected="true" title="System (Alt+1)">System</button>
+      <button role="tab" data-gruppe="minecraft" aria-selected="false" tabindex="-1" title="Minecraft (Alt+2)">Minecraft</button>
+      <button role="tab" data-gruppe="werkstatt" aria-selected="false" tabindex="-1" title="Werkstatt (Alt+3)">Werkstatt</button>
+      <button role="tab" data-gruppe="mcp" aria-selected="false" tabindex="-1" title="MCP &amp; KI (Alt+4)">MCP &amp; KI</button>
     </nav>
     <div class="kopf-rechts">
-      <span id="verbindung" class="punkt" title="Verbindung zum Dashboard"></span>
-      <button id="palette-knopf" class="leise" title="Befehlspalette (Strg+K)">Strg+K</button>
+      <span id="verbindung" class="punkt" title="Verbindung zum Dashboard" role="img" aria-label="Verbindung zum Dashboard"></span>
+      <button id="palette-knopf" class="leise" title="Befehlspalette (Strg+K)" aria-label="Befehlspalette öffnen (Strg+K)">Strg+K</button>
+      <button id="hilfe-knopf" class="leise" title="Tastaturkürzel (?)" aria-label="Tastaturkürzel anzeigen">?</button>
       <button id="konto-knopf" class="leise" data-reiter="konto">Konto</button>
       <button id="abmelden" class="leise">Abmelden</button>
     </div>
@@ -61,11 +64,16 @@
   </div>
   <div id="meldung" class="meldung" hidden role="status"></div>
 
-  <main>
+  <main id="inhalt" tabindex="-1">
     <!-- ======================================================== Übersicht -->
     <section data-seite="übersicht" class="raster">
       <article class="karte breit heute">
         <div class="zeile"><h2>Heute auf dev01</h2><span id="heute-zeit" class="neben"></span></div>
+        <div id="heute-ampel" class="ampel-band grau" role="status" aria-live="polite">
+          <span class="ampel-licht" aria-hidden="true"></span>
+          <div class="ampel-kopf"><strong id="heute-gesamt">Werte werden geladen …</strong><small id="heute-gesamt-text" class="neben"></small></div>
+          <div id="heute-signale" class="ampel-signale" role="list" aria-label="Bereiche"></div>
+        </div>
         <div class="heute-raster">
           <div class="heute-kachel"><small>Spieler heute</small><strong id="heute-spieler">–</strong><span id="heute-spieler-text" class="neben"></span></div>
           <div class="heute-kachel"><small>Bauten heute</small><strong id="heute-bauten">–</strong><span id="heute-bauten-text" class="neben"></span></div>
@@ -74,6 +82,13 @@
           <div class="heute-kachel klickbar" id="heute-takt-k" title="Zur Leistungsseite"><small>Server-Takt</small><strong id="heute-takt">–</strong><span id="heute-takt-text" class="neben"></span></div>
           <div class="heute-kachel"><small>Alarme</small><strong id="heute-alarme">–</strong><span id="heute-alarme-text" class="neben"></span></div>
         </div>
+        <details class="heute-vergleich" id="heute-vergleich-box" open>
+          <summary>Vergleich bis jetzt <small class="neben">heute · gestern · gleicher Wochentag letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit</small></summary>
+          <table class="tabelle vergleich">
+            <thead><tr><th>Kennzahl</th><th class="rechts">heute</th><th class="rechts">gestern</th><th class="rechts">Vorwoche</th></tr></thead>
+            <tbody id="heute-vergleich"></tbody>
+          </table>
+        </details>
       </article>
       <article class="karte">
         <h2>Prozessor</h2>
@@ -153,8 +168,12 @@
         <div id="bz-preise" class="bz-preise"></div>
       </article>
       <article class="karte">
-        <h2>Wer war da? <small class="neben">nach Spielzeit gesamt</small></h2>
+        <h2>Wer war da? <small class="neben" id="bz-spieler-info">nach Spielzeit gesamt</small></h2>
         <ul id="bz-spieler" class="ls-liste bz-spieler"></ul>
+      </article>
+      <article class="karte breit">
+        <h2>Ranglisten der Woche <small id="bz-rl-seit" class="neben"></small></h2>
+        <div id="bz-ranglisten" class="buch-ranglisten"></div>
       </article>
       <article class="karte breit">
         <h2>Hinweise für nächste Woche</h2>
@@ -215,9 +234,11 @@
     <section data-seite="leitstand" hidden>
       <div class="leitstand" id="leitstand">
         <div class="ls-bühne">
-          <canvas id="karte" class="weltkarte" tabindex="0" aria-label="Weltkarte – Ziehen verschiebt, Mausrad zoomt, Rechtsklick öffnet das Menü"></canvas>
+          <canvas id="karte" class="weltkarte" tabindex="0" aria-label="Weltkarte – Ziehen verschiebt, Mausrad zoomt, Rechtsklick öffnet das Menü. Tastatur: Pfeile verschieben, Plus und Minus zoomen, 0 zum Spawn, F Vollbild, G Gitter, H Heatmap, M Menü in der Mitte"></canvas>
           <div class="ls-oben links">
             <select id="karte-welt" class="ls-glas" aria-label="Welt"></select>
+            <details id="karte-ebenen-wahl" class="ls-ebenen-wahl" open>
+            <summary class="ls-glas">Ebenen</summary>
             <div class="ls-glas ebenen" role="group" aria-label="Ebenen">
               <label><input type="checkbox" data-ebene="spieler" checked> Spieler</label>
               <label><input type="checkbox" data-ebene="vera" checked> Vera</label>
@@ -227,6 +248,7 @@
               <label><input type="checkbox" data-ebene="gitter"> Gitter</label>
               <label title="Hotspots (viele Objekte) und Bereich der Vorgenerierung"><input type="checkbox" data-ebene="last"> Last</label>
             </div>
+            </details>
             <span id="karte-folgen" class="ls-glas ls-chip" hidden><span id="karte-folgen-text"></span><button id="karte-folgen-aus" class="klein leise" title="Nicht mehr verfolgen">×</button></span>
           </div>
           <div class="ls-oben rechts ls-glas ls-knöpfe">
@@ -266,7 +288,7 @@
                 <label for="bm-richtung">Vorderseite</label>
                 <select id="bm-richtung"><option value="s">Süden</option><option value="n">Norden</option><option value="o">Osten</option><option value="w">Westen</option></select>
               </div>
-              <textarea id="bm-text" rows="3" maxlength="300" placeholder="Was soll gebaut werden? z. B. eine riesige gotische Kathedrale mit zwei Türmen"></textarea>
+              <textarea id="bm-text" aria-label="Bauauftrag" rows="3" maxlength="300" placeholder="Was soll gebaut werden? z. B. eine riesige gotische Kathedrale mit zwei Türmen"></textarea>
               <div class="ls-vorschläge" id="bm-vorschläge"></div>
               <div class="zeile">
                 <button type="submit" class="primär">Bauen lassen</button>
@@ -285,7 +307,7 @@
             <div id="ls-feed" class="ls-feed"></div>
             <button id="ls-feed-neu" class="ls-feed-neu" hidden>Neue Meldungen ↓</button>
             <form id="ls-chat" class="konsole-eingabe">
-              <input id="ls-chat-text" autocomplete="off" placeholder="Nachricht an alle …" maxlength="200">
+              <input id="ls-chat-text" aria-label="Nachricht an alle" autocomplete="off" placeholder="Nachricht an alle …" maxlength="200">
               <button type="submit">Senden</button>
             </form>
           </div>
@@ -298,8 +320,13 @@
       <article class="karte">
         <div class="zeile">
           <h2>Spielerbuch <small id="buch-anzahl" class="neben"></small></h2>
-          <input id="buch-suche" class="filter" placeholder="Spieler suchen …">
-          <select id="buch-sortierung">
+          <input id="buch-suche" class="filter" placeholder="Spieler suchen …" aria-label="Spieler suchen">
+          <select id="buch-zeitraum" aria-label="Welche Spieler">
+            <option value="alle">alle Spieler</option>
+            <option value="woche">in den letzten 7 Tagen da</option>
+            <option value="online">gerade online</option>
+          </select>
+          <select id="buch-sortierung" aria-label="Sortierung">
             <option value="spielzeit_s">nach Spielzeit</option>
             <option value="zuletzt_ms">zuletzt online</option>
             <option value="abgebaut">abgebaute Blöcke</option>
@@ -309,6 +336,13 @@
             <option value="fortschritte">Fortschritte</option>
           </select>
         </div>
+      </article>
+      <article class="karte buch-ranglisten-karte">
+        <div class="zeile"><h2>Ranglisten <small id="buch-rl-info" class="neben"></small></h2>
+          <span class="zeile bereich-wahl" role="group" aria-label="Zeitraum der Ranglisten">
+            <button class="klein aktiv" data-rl="gesamt" aria-pressed="true">für immer</button><button class="klein" data-rl="woche" aria-pressed="false">diese Woche</button>
+          </span></div>
+        <div id="buch-ranglisten" class="buch-ranglisten"></div>
       </article>
       <div id="buch-raster" class="buch-raster"></div>
     </section>
@@ -322,8 +356,18 @@
         </div>
         <button id="profil-zu" class="leise klein">Schließen</button>
       </div>
+      <p id="profil-typ" class="profil-typ"></p>
       <div id="profil-werte" class="profil-werte"></div>
+      <div id="profil-woche" class="profil-woche" hidden></div>
       <div class="zeile" id="profil-aktionen"></div>
+      <div class="zeile profil-vergleich-wahl">
+        <label for="profil-vergleich">Vergleichen mit</label>
+        <select id="profil-vergleich"></select>
+      </div>
+      <table id="profil-vergleich-tabelle" class="tabelle" hidden>
+        <thead><tr><th>Kategorie</th><th class="rechts" id="pv-a"></th><th class="rechts" id="pv-b"></th></tr></thead>
+        <tbody id="pv-zeilen"></tbody>
+      </table>
       <div id="profil-listen" class="profil-listen"></div>
     </dialog>
 
@@ -377,8 +421,8 @@
         <h2>Spieler verwalten</h2>
         <p class="neben">Wirkt auch auf Spieler, die gerade nicht online sind.</p>
         <form id="spielerformular" class="stapel">
-          <input id="spielername" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
-          <select id="spieleraktion">
+          <input id="spielername" aria-label="Spielername" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
+          <select id="spieleraktion" aria-label="Aktion">
             <option value="whitelist-add">auf die Whitelist</option>
             <option value="whitelist-remove">von der Whitelist</option>
             <option value="op">Operator machen</option>
@@ -393,7 +437,7 @@
       <article class="karte">
         <h2>Nachricht an alle</h2>
         <form id="nachrichtformular" class="stapel">
-          <input id="nachricht" placeholder="Text im Chat (höchstens 200 Zeichen)" maxlength="200" required>
+          <input id="nachricht" aria-label="Nachricht an alle" placeholder="Text im Chat (höchstens 200 Zeichen)" maxlength="200" required>
           <button type="submit">Senden</button>
         </form>
       </article>
@@ -412,13 +456,13 @@
       <article class="karte konsole-karte">
         <div class="zeile">
           <h2>Konsole <small class="neben">logs/latest.log, live</small></h2>
-          <input id="logfilter" class="filter" placeholder="Filter …">
+          <input id="logfilter" aria-label="Log filtern" class="filter" placeholder="Filter …">
           <label class="schalter"><input id="autoscroll" type="checkbox" checked> mitlaufen</label>
         </div>
         <pre id="log" class="log" tabindex="0"></pre>
         <form id="konsolenformular" class="konsole-eingabe">
           <span class="prompt">&gt;</span>
-          <input id="befehl" autocomplete="off" spellcheck="false" placeholder="Befehl ohne / (z. B. list, tps, say Hallo)" maxlength="1400">
+          <input id="befehl" aria-label="Konsolenbefehl" autocomplete="off" spellcheck="false" placeholder="Befehl ohne / (z. B. list, tps, say Hallo)" maxlength="1400">
           <button type="submit">Senden</button>
         </form>
         <p id="konsole-hinweis" class="hinweis" hidden></p>
@@ -437,8 +481,8 @@
       <article class="karte breit">
         <h2>Protokoll <small class="neben" id="journal-titel"></small></h2>
         <div class="zeile">
-          <select id="journal-dienst"></select>
-          <select id="journal-zeilen">
+          <select id="journal-dienst" aria-label="Dienst"></select>
+          <select id="journal-zeilen" aria-label="Zeilen">
             <option value="100">100 Zeilen</option>
             <option value="300" selected>300 Zeilen</option>
             <option value="1000">1000 Zeilen</option>
@@ -494,8 +538,8 @@
       <article class="karte breit">
         <h2>Einstellungen <small class="neben">config.yml – geändert wird nur der Wert, Kommentare bleiben</small></h2>
         <div class="zeile">
-          <input id="einstellung-filter" class="filter" placeholder="Suchen (Name oder Erklärung) …">
-          <select id="einstellung-bereich"></select>
+          <input id="einstellung-filter" aria-label="Einstellungen durchsuchen" class="filter" placeholder="Suchen (Name oder Erklärung) …">
+          <select id="einstellung-bereich" aria-label="Bereich"></select>
           <span id="einstellung-geändert" class="neben"></span>
           <button id="einstellung-speichern" class="primär" disabled>Speichern und neu laden</button>
         </div>
@@ -508,7 +552,7 @@
       <article class="karte breit">
         <h2>server.properties <small class="neben">wirkt nach dem nächsten Neustart von Minecraft</small></h2>
         <div class="zeile">
-          <input id="eig-filter" class="filter" placeholder="Suchen …">
+          <input id="eig-filter" aria-label="Eigenschaften durchsuchen" class="filter" placeholder="Suchen …">
           <label class="neben"><input type="checkbox" id="eig-alle"> auch nicht änderbare zeigen</label>
           <span id="eig-geändert" class="neben"></span>
           <button id="eig-speichern" class="primär" disabled>Speichern</button>
@@ -529,8 +573,15 @@
           <label for="sz-stunden">Zeitraum</label>
           <select id="sz-stunden"><option value="1">1 Stunde</option><option value="6">6 Stunden</option><option value="24" selected>24 Stunden</option><option value="72">3 Tage</option><option value="168">7 Tage</option><option value="720">30 Tage</option></select>
           <button type="submit" class="primär">Auswerten</button>
-          <input id="sz-filter" class="filter" placeholder="Spieler filtern …">
+          <select id="sz-zeigen" aria-label="Welche Spieler zeigen"><option value="alle">alle Spieler</option><option value="auffällig">nur auffällige</option></select>
+          <input id="sz-filter" class="filter" placeholder="Spieler filtern …" aria-label="Spieler filtern">
         </form>
+        <div id="sz-zusammenfassung" class="sz-zusammenfassung" aria-live="polite"></div>
+      </article>
+      <article class="karte breit">
+        <h2>Verlauf <small class="neben">abgebaute Blöcke je Auswertung der letzten Stunde (die Automatik wertet alle 15 min aus, solange jemand online ist)</small></h2>
+        <div class="lg-diagramm"><svg id="sz-verlauf" class="sz-verlauf" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Verlauf der Auswertungen"></svg></div>
+        <p id="sz-verlauf-text" class="neben"></p>
       </article>
       <div id="sz-liste" class="sz-liste breit"></div>
     </section>
@@ -549,11 +600,16 @@
         </div>
       </article>
       <article class="karte breit">
+        <h2>Einschätzung <small class="neben">was auffällt und was du tun kannst</small></h2>
+        <ul id="lg-hinweise" class="hinweis-liste" aria-live="polite"><li class="neben">Wird geladen …</li></ul>
+      </article>
+      <article class="karte breit">
         <h2>Verlauf <small class="neben">letzte Stunde, alle 5 s · Linie: Rechenzeit je Tick, gestrichelt: 50-ms-Budget</small>
           <span class="zeile lg-wahl" role="group" aria-label="Kurve">
             <button class="klein aktiv" data-lg-kurve="mspt">MSPT</button><button class="klein" data-lg-kurve="tps">TPS</button><button class="klein" data-lg-kurve="heap">Heap</button><button class="klein" data-lg-kurve="objekte">Objekte</button>
           </span></h2>
         <div class="lg-diagramm"><svg id="lg-kurve" viewBox="0 0 600 170" preserveAspectRatio="none" aria-label="Verlauf"></svg><div id="lg-zeiger" class="ls-tipp" hidden></div></div>
+        <p id="lg-auswertung" class="neben"></p>
       </article>
       <article class="karte breit2">
         <h2>Hotspots <small class="neben" id="lg-scan"></small></h2>
@@ -631,8 +687,8 @@
           alte Fassung (plugins-backup-…/vor-dashboard-…) und ersetzt sie. Wirksam nach einem Neustart.
           Aus Claude Code: <code>ablage_hochladen</code> → curl → <code>plugin_einspielen</code>.</p>
         <form id="plugin-formular" class="zeile">
-          <select id="plugin-ablage" class="filter"></select>
-          <select id="plugin-vorlauf">
+          <select id="plugin-ablage" aria-label="JAR aus der Ablage" class="filter"></select>
+          <select id="plugin-vorlauf" aria-label="Neustart danach">
             <option value="-1">ohne Neustart</option>
             <option value="0">sofort neu starten</option>
             <option value="60" selected>Neustart in 1 min (Ansage)</option>
@@ -673,7 +729,7 @@
       <article class="karte">
         <h2>Link für einen Spieler</h2>
         <form id="modlinkformular" class="stapel">
-          <input id="modlink-name" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
+          <input id="modlink-name" aria-label="Spielername" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
           <button type="submit">Link erzeugen (24 h)</button>
         </form>
         <pre id="modlink" class="log kurz" hidden></pre>
@@ -724,7 +780,12 @@
         <h2>Dashboard ausbauen mit Claude <small id="ab-stand" class="neben"></small></h2>
         <p class="neben lg-hilfe">Beschreibe, was das Dashboard können soll. Ein Claude-Agent arbeitet in Anthropics Cloud am Quelltext (GitHub), baut, testet und öffnet einen Pull Request. Auf dev01 kommt nichts, bevor du den Pull Request mergst – danach wird wie gewohnt eingespielt. Bezahlt aus dem Claude-Guthaben, mit harter Obergrenze je Lauf.</p>
         <form id="ab-form" class="stapel">
-          <textarea id="ab-wunsch" rows="5" maxlength="4000" placeholder="z. B. Auf der Leistungsseite eine Kurve der Spielerzahl über die letzte Stunde anzeigen."></textarea>
+          <textarea id="ab-wunsch" rows="5" maxlength="4000" aria-label="Wunsch" aria-describedby="ab-zähler" placeholder="z. B. Auf der Leistungsseite eine Kurve der Spielerzahl über die letzte Stunde anzeigen."></textarea>
+          <div class="zeile ab-hilfen"><small id="ab-zähler" class="neben">0 / 4000 Zeichen</small>
+            <span class="neben">Vorlagen:</span>
+            <button type="button" class="klein leise" data-ab-vorlage="Auf der Seite … fehlt …. Bitte so ergänzen: …. Fertig ist es, wenn …">Neue Funktion</button>
+            <button type="button" class="klein leise" data-ab-vorlage="Fehler: Wenn ich … tue, passiert …, erwartet hätte ich …. Seite: …">Fehler beheben</button>
+            <button type="button" class="klein leise" data-ab-vorlage="Bitte die Seite … übersichtlicher machen: …">Aufräumen</button></div>
           <div class="zeile">
             <label for="ab-obergrenze">Höchstens</label>
             <select id="ab-obergrenze"><option value="5">5 USD</option><option value="10" selected>10 USD</option><option value="20">20 USD</option><option value="30">30 USD</option><option value="50">50 USD</option></select>
@@ -749,11 +810,15 @@
         <h2>GitHub-Zeichen <small class="neben">einmalig, für den Agenten und den Pull Request</small></h2>
         <p class="neben lg-hilfe">Auf GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate. Repository access: <strong>Only select repositories</strong> → Blackn0va/baumeister. Permissions: <strong>Contents</strong> und <strong>Pull requests</strong> auf „Read and write“. Das Zeichen landet nur auf dev01 (0600 root), der Agent selbst sieht es nie.</p>
         <form id="ab-zeichen-form" class="zeile">
-          <input id="ab-zeichen" type="password" autocomplete="off" placeholder="github_pat_…" maxlength="300">
+          <input id="ab-zeichen" aria-label="GitHub-Zeichen" type="password" autocomplete="off" placeholder="github_pat_…" maxlength="300">
           <button type="submit">Hinterlegen</button>
           <button type="button" id="ab-zeichen-weg" class="leise klein">Entfernen</button>
         </form>
       </article>
+      <div class="zeile breit ab-filter" role="group" aria-label="Läufe filtern">
+        <button class="klein aktiv" data-ab-filter="alle" aria-pressed="true">alle</button><button class="klein" data-ab-filter="läuft" aria-pressed="false">laufend</button><button class="klein" data-ab-filter="pr" aria-pressed="false">mit Pull Request</button><button class="klein" data-ab-filter="ohne" aria-pressed="false">ohne Pull Request</button>
+        <small id="ab-filter-info" class="neben"></small>
+      </div>
       <div id="ab-läufe" class="ab-läufe breit"></div>
     </section>
 
@@ -795,7 +860,7 @@
       <article class="karte">
         <h2>API-Schlüssel</h2>
         <form id="ki-schlüssel-formular" class="stapel" autocomplete="off">
-          <input id="ki-schlüssel" type="password" placeholder="sk-ant-…" autocomplete="off" maxlength="320">
+          <input id="ki-schlüssel" aria-label="API-Schlüssel" type="password" placeholder="sk-ant-…" autocomplete="off" maxlength="320">
           <div class="zeile">
             <button type="submit" class="primär">Hinterlegen</button>
             <button type="button" id="ki-schlüssel-weg" class="gefahr">Entfernen</button>
@@ -806,27 +871,29 @@
       <article class="karte breit ki-karte">
         <div class="zeile">
           <h2>Fragen</h2>
-          <select id="ki-ziel">
+          <select id="ki-ziel" aria-label="Ziel">
             <option value="claude">Claude API</option>
             <option value="knoten">Eigene Rechner (Relay)</option>
           </select>
-          <select id="ki-modell">
+          <select id="ki-modell" aria-label="Modell">
             <option value="claude-opus-5-5">Claude Opus 5.5</option>
             <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
             <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
           </select>
-          <select id="ki-aufwand">
+          <select id="ki-aufwand" aria-label="Aufwand">
             <option value="low">Aufwand niedrig</option>
             <option value="medium" selected>Aufwand mittel</option>
             <option value="high">Aufwand hoch</option>
           </select>
+          <button id="ki-notiz" class="leise" title="Gespräch unter Werkstatt → Notizen (dev01) ablegen">Als Notiz speichern</button>
           <button id="ki-neu" class="leise">Neues Gespräch</button>
         </div>
-        <div id="ki-verlauf" class="ki-verlauf"></div>
-        <form id="kiformular" class="konsole-eingabe">
-          <input id="ki-frage" autocomplete="off" placeholder="Frage …" maxlength="20000">
+        <div id="ki-verlauf" class="ki-verlauf" aria-live="polite"></div>
+        <form id="kiformular" class="konsole-eingabe ki-eingabe">
+          <textarea id="ki-frage" rows="2" placeholder="Frage … (Enter sendet, Umschalt+Enter neue Zeile)" maxlength="20000" aria-label="Frage an die KI"></textarea>
           <button type="submit" class="primär">Senden</button>
         </form>
+        <small id="ki-zähler" class="neben"></small>
       </article>
     </section>
 
@@ -835,22 +902,26 @@
       <article class="karte">
         <h2>Projektgedächtnis</h2>
         <div class="zeile">
-          <input id="notiz-suche" class="filter" placeholder="In allen Notizen suchen …">
+          <input id="notiz-suche" class="filter" placeholder="Suchen – mehrere Wörter: alle müssen vorkommen" aria-label="In Notizen suchen">
+          <select id="notiz-projekt-filter" aria-label="Projekt"><option value="">alle Projekte</option></select>
         </div>
         <ul id="notiz-liste" class="dienstliste notizliste"></ul>
         <form id="notiz-neu-formular" class="zeile">
-          <input id="notiz-neu-projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
-          <input id="notiz-neu-name" placeholder="Name der Notiz" maxlength="60" required>
+          <input id="notiz-neu-projekt" aria-label="Projekt der neuen Notiz" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
+          <input id="notiz-neu-name" aria-label="Name der neuen Notiz" placeholder="Name der Notiz" maxlength="60" required>
           <button type="submit">Neu</button>
         </form>
       </article>
       <article class="karte breit2">
         <h2><span id="notiz-titel">Keine Notiz gewählt</span>
-          <button id="notiz-speichern" class="primär klein" disabled>Speichern</button>
-          <button id="notiz-löschen" class="gefahr klein" disabled>Löschen</button></h2>
-        <textarea id="notiz-text" class="notiz-text" spellcheck="false" disabled
+          <button id="notiz-speichern" class="primär klein" disabled title="Speichern (Strg+S)">Speichern</button>
+          <button id="notiz-vorschau" class="klein leise" disabled aria-pressed="false">Vorschau</button>
+          <button id="notiz-löschen" class="gefahr klein" disabled>Löschen</button>
+          <small id="notiz-status" class="neben" role="status"></small></h2>
+        <textarea id="notiz-text" class="notiz-text" spellcheck="false" disabled aria-labelledby="notiz-titel"
           placeholder="Markdown. Claude liest und schreibt dieselben Notizen über MCP (notiz_lesen, notiz_schreiben)."></textarea>
-        <p class="neben">Beim Speichern bleibt die vorige Fassung als Sicherung auf dem Server (die 10 neuesten).</p>
+        <div id="notiz-ansicht" class="notiz-ansicht" hidden></div>
+        <p class="neben">Beim Speichern bleibt die vorige Fassung als Sicherung auf dem Server (die 10 neuesten). Strg+S speichert.</p>
       </article>
     </section>
 
@@ -858,12 +929,18 @@
     <section data-seite="aufgaben" hidden>
       <article class="karte">
         <form id="aufgabe-formular" class="zeile">
-          <select id="aufgabe-filter"><option value="">alle Projekte</option></select>
-          <input id="aufgabe-projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
-          <input id="aufgabe-titel" class="filter" placeholder="Neue Aufgabe …" maxlength="200" required>
-          <select id="aufgabe-prio"><option value="hoch">hoch</option><option value="normal" selected>normal</option><option value="niedrig">niedrig</option></select>
+          <select id="aufgabe-filter" aria-label="Projekt filtern"><option value="">alle Projekte</option></select>
+          <input id="aufgabe-projekt" aria-label="Projekt der neuen Aufgabe" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
+          <input id="aufgabe-titel" class="filter" placeholder="Neue Aufgabe …" maxlength="200" required aria-label="Titel der neuen Aufgabe">
+          <select id="aufgabe-prio" aria-label="Priorität"><option value="hoch">hoch</option><option value="normal" selected>normal</option><option value="niedrig">niedrig</option></select>
+          <input id="aufgabe-fällig" type="date" aria-label="Fällig am (optional)" title="Fällig am (optional)">
           <button type="submit" class="primär">Anlegen</button>
         </form>
+        <div class="zeile aufgabe-werkzeuge">
+          <input id="aufgabe-suche" class="filter" placeholder="Aufgaben durchsuchen …" aria-label="Aufgaben durchsuchen">
+          <select id="aufgabe-ansicht" aria-label="Ansicht"><option value="">alle</option><option value="hoch">nur hohe Priorität</option><option value="überfällig">nur überfällige</option></select>
+          <small id="aufgabe-info" class="neben"></small>
+        </div>
       </article>
       <div class="board">
         <div class="spalte"><h2>Offen <small id="anz-offen" class="neben"></small></h2><div id="spalte-offen"></div></div>
@@ -877,13 +954,14 @@
       <article class="karte breit">
         <h2>Ablage für Builds und Releases <small class="neben" id="ablage-belegung"></small></h2>
         <form id="ablage-formular" class="zeile">
-          <input id="ablage-projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
-          <input id="ablage-version" placeholder="Version, z. B. 1.4.2" maxlength="40">
-          <input id="ablage-notiz" class="filter" placeholder="Notiz (optional)" maxlength="500">
-          <input id="ablage-datei" type="file" required>
+          <input id="ablage-projekt" aria-label="Projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
+          <input id="ablage-version" aria-label="Version" placeholder="Version, z. B. 1.4.2" maxlength="40">
+          <input id="ablage-notiz" aria-label="Notiz zur Datei" class="filter" placeholder="Notiz (optional)" maxlength="500">
+          <input id="ablage-datei" aria-label="Datei" type="file" required>
           <button type="submit" class="primär">Hochladen</button>
         </form>
-        <p class="neben" id="ablage-fortschritt"></p>
+        <p class="neben" id="ablage-fortschritt" role="status"></p>
+        <input id="ablage-suche" class="filter ablage-suche" placeholder="Ablage durchsuchen (Projekt, Datei, Version) …" aria-label="Ablage durchsuchen">
         <table class="tabelle">
           <thead><tr><th>Projekt</th><th>Datei</th><th>Version</th><th>Größe</th><th>Zeit</th><th>SHA-256</th><th class="rechts">Aktionen</th></tr></thead>
           <tbody id="ablage-tabelle"></tbody>
@@ -899,9 +977,9 @@
         <p class="neben">Ein GET je Ziel im gewählten Abstand (mindestens 5 min), ohne Weiterleitungen, mit Kennung
           „baumeister-dashboard“ im User-Agent. Ab Werk leer – Ziele trägst nur du ein.</p>
         <form id="ziel-formular" class="zeile">
-          <input id="ziel-name" placeholder="Name" maxlength="40" required>
-          <input id="ziel-url" class="filter" placeholder="https://…" required>
-          <select id="ziel-minuten"><option value="5">alle 5 min</option><option value="15" selected>alle 15 min</option><option value="60">stündlich</option><option value="1440">täglich</option></select>
+          <input id="ziel-name" aria-label="Name des Ziels" placeholder="Name" maxlength="40" required>
+          <input id="ziel-url" aria-label="Adresse (https)" class="filter" placeholder="https://…" required>
+          <select id="ziel-minuten" aria-label="Prüfabstand"><option value="5">alle 5 min</option><option value="15" selected>alle 15 min</option><option value="60">stündlich</option><option value="1440">täglich</option></select>
           <button type="submit" class="primär">Hinzufügen</button>
         </form>
         <table class="tabelle">
@@ -916,8 +994,8 @@
       <article class="karte breit">
         <h2>MCP-Zugänge <small class="neben">für Claude Code und andere KI-Anwendungen</small></h2>
         <form id="mcpformular" class="zeile">
-          <input id="mcp-name" placeholder="Name, z. B. Claude Code PC" maxlength="40" required>
-          <select id="mcp-umfang">
+          <input id="mcp-name" aria-label="Name des Zugangs" placeholder="Name, z. B. Claude Code PC" maxlength="40" required>
+          <select id="mcp-umfang" aria-label="Umfang">
             <option value="lesen">nur lesen</option>
             <option value="verwalten">verwalten (Konsole, Spieler, Notizen, Ablage, Sicherung, Claude)</option>
             <option value="voll">voll (zusätzlich Neustarts, Einstellungen, Pakete)</option>
@@ -950,9 +1028,9 @@
       <article class="karte breit">
         <h2>API-Tester <small class="neben">mit deiner Sitzung, CSRF-Zeichen wird automatisch gesetzt</small></h2>
         <form id="apiformular" class="zeile">
-          <select id="api-methode"><option>GET</option><option>POST</option></select>
-          <input id="api-pfad" class="filter" value="status" placeholder="Pfad nach /api/">
-          <input id="api-felder" placeholder="feld=wert&amp;feld2=wert (nur POST)">
+          <select id="api-methode" aria-label="Methode"><option>GET</option><option>POST</option></select>
+          <input id="api-pfad" aria-label="Pfad nach /api/" class="filter" value="status" placeholder="Pfad nach /api/">
+          <input id="api-felder" aria-label="Formularfelder (nur POST)" placeholder="feld=wert&amp;feld2=wert (nur POST)">
           <button type="submit">Senden</button>
         </form>
         <pre id="api-antwort" class="log kurz"></pre>
@@ -961,6 +1039,15 @@
 
     <!-- ======================================================== Automatik -->
     <section data-seite="automatik" class="raster" hidden>
+      <article class="karte breit heute">
+        <h2>Überblick</h2>
+        <div class="heute-raster">
+          <div class="heute-kachel"><small>Alarme jetzt</small><strong id="ao-alarme">–</strong><span id="ao-alarme-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Nächster Neustart</small><strong id="ao-neustart">–</strong><span id="ao-neustart-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Nächster Tagesbericht</small><strong id="ao-bericht">–</strong><span id="ao-bericht-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Benachrichtigung</small><strong id="ao-webhook">–</strong><span id="ao-webhook-text" class="neben"></span></div>
+        </div>
+      </article>
       <article class="karte">
         <h2>Täglicher Neustart von Minecraft</h2>
         <form id="auto-neustart" class="stapel">
@@ -981,31 +1068,52 @@
         </form>
       </article>
       <article class="karte">
+        <h2>Benachrichtigung</h2>
+        <form id="auto-webhook" class="stapel">
+          <label for="auto-webhook-art">Dienst</label>
+          <select id="auto-webhook-art"><option value="discord">Discord-Webhook</option><option value="ntfy">ntfy</option><option value="json">JSON (eigener Dienst)</option></select>
+          <label for="auto-webhook-url">Adresse</label>
+          <input id="auto-webhook-url" type="password" placeholder="https://… (leer = aus)" autocomplete="off">
+          <p class="neben">Alarme und Automatik-Meldungen gehen zusätzlich dorthin (höchstens eine je Alarm und Minute). Nur https.</p>
+          <div class="zeile"><button type="submit">Speichern</button><button type="button" id="auto-test" class="leise">Testmeldung senden</button></div>
+          <p id="auto-webhook-stand" class="neben" role="status"></p>
+        </form>
+      </article>
+      <article class="karte breit">
         <h2>Alarme</h2>
         <form id="auto-alarme" class="stapel">
           <label class="schalter"><input type="checkbox" id="auto-alarme-an"> Alarme an</label>
-          <div class="zeile"><label for="auto-tps">TPS unter</label><input id="auto-tps" type="number" min="1" max="20" class="zahl">
-            <label for="auto-platte">Platte über %</label><input id="auto-platte" type="number" min="50" max="99" class="zahl">
-            <label for="auto-ram">RAM über %</label><input id="auto-ram" type="number" min="50" max="99" class="zahl">
-            <label for="auto-mspt">Tick über ms</label><input id="auto-mspt" type="number" min="10" max="500" class="zahl">
-            <label for="auto-sicherung">Sicherung älter als h</label><input id="auto-sicherung" type="number" min="6" max="336" class="zahl"></div>
-          <div class="zeile"><label class="schalter"><input type="checkbox" id="auto-grief-an"> Grief-Alarm</label>
-            <label for="auto-grief-grenze">ab Blöcken/Stunde</label><input id="auto-grief-grenze" type="number" min="50" max="100000" class="zahl">
-            <label for="auto-grief-takt">prüfen alle Min.</label><input id="auto-grief-takt" type="number" min="5" max="240" class="zahl">
-            <label for="auto-grief-frei">Ausnahmen</label><input id="auto-grief-frei" placeholder="Namen, mit Komma (Ops zählen ohnehin nicht)" maxlength="900"></div>
-          <p class="neben">Dazu immer: ausgefallene Dienste und gestörte Erreichbarkeits-Ziele. Grief-Alarm: wer kein Op ist und in einer Stunde so viele Blöcke abbaut (CoreProtect, geprüft nur solange jemand online ist). Jeder Alarm meldet sich beim Eintreten und bei der Erholung.</p>
-          <p class="neben" id="auto-aktiv"></p>
-          <button type="submit">Speichern</button>
+          <div class="einstell-gruppen">
+          <fieldset class="einstellraster">
+            <legend>Server</legend>
+            <label for="auto-tps">TPS unter</label><span><input id="auto-tps" type="number" min="1" max="20" class="zahl" aria-describedby="auto-tps-h"> <small id="auto-tps-h" class="neben">3 Messungen in Folge, nur mit Spielern</small></span>
+            <label for="auto-mspt">Rechenzeit je Tick über</label><span><input id="auto-mspt" type="number" min="10" max="500" class="zahl" aria-describedby="auto-mspt-h"> <small id="auto-mspt-h" class="neben">ms, Budget 50 ms</small></span>
+            <label for="auto-sicherung">Sicherung älter als</label><span><input id="auto-sicherung" type="number" min="6" max="336" class="zahl"> <small class="neben">Stunden</small></span>
+          </fieldset>
+          <fieldset class="einstellraster">
+            <legend>Rechner</legend>
+            <label for="auto-platte">Platte voller als</label><span><input id="auto-platte" type="number" min="50" max="99" class="zahl"> <small class="neben">%</small></span>
+            <label for="auto-ram">Arbeitsspeicher über</label><span><input id="auto-ram" type="number" min="50" max="99" class="zahl"> <small class="neben">%</small></span>
+          </fieldset>
+          <fieldset class="einstellraster">
+            <legend><label class="schalter"><input type="checkbox" id="auto-grief-an"> Grief-Alarm</label></legend>
+            <label for="auto-grief-grenze">ab abgebauten Blöcken</label><span><input id="auto-grief-grenze" type="number" min="50" max="100000" class="zahl"> <small class="neben">je Stunde</small></span>
+            <label for="auto-grief-takt">prüfen alle</label><span><input id="auto-grief-takt" type="number" min="5" max="240" class="zahl"> <small class="neben">Minuten</small></span>
+            <label for="auto-grief-frei">Ausnahmen</label><input id="auto-grief-frei" placeholder="Namen mit Komma (Ops zählen ohnehin nicht)" maxlength="900">
+          </fieldset>
+          </div>
+          <p class="neben">Dazu immer: ausgefallene Dienste, gestörte Erreichbarkeits-Ziele und das Claude-Budget. Jeder Alarm meldet sich beim Eintreten und bei der Erholung – nicht jede Minute neu. Die Ampeln der Übersicht nutzen dieselben Grenzen.</p>
+          <div class="zeile"><button type="submit" class="primär">Speichern</button></div>
         </form>
       </article>
-      <article class="karte">
-        <h2>Benachrichtigung</h2>
-        <form id="auto-webhook" class="stapel">
-          <select id="auto-webhook-art"><option value="discord">Discord-Webhook</option><option value="ntfy">ntfy</option><option value="json">JSON (eigener Dienst)</option></select>
-          <input id="auto-webhook-url" type="password" placeholder="https://… (leer = aus)" autocomplete="off">
-          <p class="neben">Alarme und Automatik-Meldungen gehen zusätzlich dorthin (höchstens eine je Alarm und Minute).</p>
-          <div class="zeile"><button type="submit">Speichern</button><button type="button" id="auto-test" class="leise">Testmeldung</button></div>
-        </form>
+      <article class="karte breit">
+        <div class="zeile"><h2>Alarmverlauf <small class="neben">bleibt über Neustarts erhalten, die letzten 300 Ereignisse</small></h2>
+          <select id="av-filter" class="filter" aria-label="Verlauf filtern"><option value="">alle</option><option value="offen">nur offene</option></select></div>
+        <p id="av-statistik" class="neben"></p>
+        <table class="tabelle">
+          <thead><tr><th>Zeit</th><th>Alarm</th><th>Was</th><th>Dauer</th></tr></thead>
+          <tbody id="av-liste"></tbody>
+        </table>
       </article>
       <article class="karte breit">
         <h2>Zeitplan <span class="neben">Ansagen und Befehle, täglich oder alle N Minuten</span></h2>
@@ -1052,7 +1160,7 @@
         <p id="fido-hinweis" class="hinweis" hidden></p>
         <ul id="fido-liste" class="dienstliste"></ul>
         <form id="fido-formular" class="zeile">
-          <input id="fido-name" maxlength="40" placeholder="Name, z. B. YubiKey 5 NFC (Schlüsselbund)" class="filter">
+          <input id="fido-name" aria-label="Name des Schlüssels" maxlength="40" placeholder="Name, z. B. YubiKey 5 NFC (Schlüsselbund)" class="filter">
           <button type="submit" class="primär">Schlüssel hinzufügen</button>
         </form>
         <label class="schalter"><input id="fido-nur" type="checkbox"> Nur noch mit Schlüssel anmelden (Passwort-Anmeldung und gemerkte Geräte sperren)</label>
@@ -1115,6 +1223,22 @@
       <button type="submit" id="bestätigen-ok" class="primär">Bestätigen</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="hilfe" aria-labelledby="hilfe-titel">
+  <h2 id="hilfe-titel">Tastaturkürzel</h2>
+  <dl class="werte hilfe-liste">
+    <dt><kbd>Strg</kbd>+<kbd>K</kbd></dt><dd>Befehlspalette: Seiten, Spieler, Aktionen</dd>
+    <dt><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>4</kbd></dt><dd>System, Minecraft, Werkstatt, MCP &amp; KI</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>in einer Reiterleiste: vorheriger/nächster Reiter</dd>
+    <dt><kbd>?</kbd></dt><dd>diese Hilfe</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Dialog, Menü, Messen oder Vollbild schließen</dd>
+    <dt>Karte</dt><dd>Pfeile verschieben, <kbd>+</kbd>/<kbd>−</kbd> zoomen, <kbd>0</kbd> Spawn, <kbd>F</kbd> Vollbild, <kbd>G</kbd> Gitter, <kbd>H</kbd> Heatmap, <kbd>M</kbd> Menü</dd>
+    <dt>Notizen</dt><dd><kbd>Strg</kbd>+<kbd>S</kbd> speichert</dd>
+    <dt>KI</dt><dd><kbd>Enter</kbd> sendet, <kbd>Umschalt</kbd>+<kbd>Enter</kbd> neue Zeile</dd>
+    <dt>Konsole</dt><dd><kbd>↑</kbd>/<kbd>↓</kbd> blättern durch frühere Befehle</dd>
+  </dl>
+  <div class="zeile rechts"><button id="hilfe-zu" class="primär">Schließen</button></div>
 </dialog>
 
 <dialog id="frage">

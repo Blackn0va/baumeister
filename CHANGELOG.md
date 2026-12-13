@@ -5,6 +5,66 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Übersicht mit Ampeln und Trend:** „Heute auf dev01“ zeigt oben eine Gesamtampel und je Bereich (Minecraft, Takt,
+  Rechner, Platten, Alarme, von außen) einen Chip mit Satz, der zur passenden Seite führt. Die Schwellen folgen denen
+  der Automatik, damit Ampel und Alarm nie widersprechen; fehlende Daten sind grau statt rot. Darunter der **Vergleich
+  bis jetzt** – Spielerstunden, Spitze, TPS, Antwortquote und CPU heute gegenüber gestern und demselben Wochentag
+  letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit (sonst sähe jeder Vormittag wie ein Einbruch aus). Der
+  Verlauf hält dafür 8 statt 7 Tage; die Heatmap zeigt weiter genau eine Woche.
+- **Robuster:** Ein Test schickt jeder GET- und POST-Route Müll (Pfade, Überläufe, Steuerzeichen, kaputte Escapes)
+  und leere Formulare – keine antwortet mit einem internen Fehler. Formulare mit mehr als 1000 Feldern werden vor dem
+  Zerlegen abgelehnt (413), Regionskoordinaten der Karte geprüft (400 statt int-Überlauf). Neu bestätigungspflichtig
+  (frische Anmeldung oder Schlüssel): Operator geben, Konsolenbefehle im Zeitplan, Knoten freigeben, Gegenstände
+  entfernen und neue Erreichbarkeits-Ziele.
+- **Bedienung für alle:** Reiterleisten mit Pfeiltasten (Pos1/Ende) und `aria-selected`, **Alt+1…4** wechselt den
+  Bereich, **?** zeigt alle Tastaturkürzel, Sprunglink „Zum Inhalt springen“, sichtbarer Fokus auch an Textfeldern,
+  Links und Karten, jedes Formularfeld mit Namen für Bildschirmleser (37 Felder hatten nur einen Platzhalter),
+  Symbol-Knöpfe (◎ ✕ ✎) heißen wie ihr Tooltip, Fehlermeldungen als `role=alert`. Ein schmaler **Ladebalken** zeigt
+  Anfragen über 400 ms. Fehlermeldungen sind Sätze statt Pfaden („Datei fehlt: config.yml – läuft der
+  Minecraft-Server mit dem Baumeister-Plugin …?“ statt „/srv/minecraft/plugins/Baumeister/config.yml“) und je
+  HTTP-Status verständlich. Handy: Kopf und Unterreiter in einer wischbaren Zeile, Kacheln zweispaltig, größere
+  Tippflächen; `prefers-reduced-motion` schaltet Animationen ab. Der Live-Feed fragt außerhalb des Leitstands nur
+  noch alle 7,5 statt 2,5 s. Ein Test prüft die Seite selbst (Beschriftungen, keine Inline-Stile, kein HTML aus
+  Zeichenketten, jede gesuchte Element-ID existiert).
+- **Werkstatt, KI und Ausbau bequemer:** Notizsuche mit mehreren Wörtern (alle müssen vorkommen, auch in
+  verschiedenen Zeilen), Trefferzahl je Notiz, höchstens 5 Zeilen je Notiz (eine lange verdrängt nicht mehr alle
+  anderen), Projektfilter, **Markdown-Vorschau** (ohne innerHTML, Links bleiben Text), Zeichenzähler und Warnung beim
+  Schließen mit ungespeicherten Änderungen. Aufgaben mit **Fälligkeit** (überfällige oben und rot), Suche, Ansicht
+  „nur hohe Priorität / nur überfällige“ und Bearbeiten direkt in der Karte statt im Browser-Dialog. Ablage mit
+  Suchfeld. KI-Seite: mehrzeilige Eingabe (Enter sendet, Umschalt+Enter neue Zeile), Antworten kopieren, Gespräch
+  **als Notiz speichern**, Gespräch übersteht Neuladen im selben Tab. Ausbau: Zeichenzähler, Vorlagen für Wünsche,
+  Filter der Läufe (laufend / mit / ohne Pull Request) mit Gesamtkosten, und ohne laufenden Agenten fragt die Seite nur
+  noch alle 30 statt 10 s nach.
+- **Automatik übersichtlicher, mit Alarmverlauf und echtem Webhook-Test:** Oben ein Überblick – aktive Alarme mit
+  lesbaren Namen, wann der tägliche Neustart und der Tagesbericht als Nächstes laufen, ob die letzte Meldung beim
+  Webhook ankam. Die Alarmgrenzen stehen gruppiert (Server, Rechner, Grief) mit Einheiten. Der **Alarmverlauf**
+  (`alarmverlauf.json`, 300 Ereignisse, übersteht Neustarts) zeigt Eintreten und Erholung mit Dauer, offene Alarme mit
+  „seit …“, Filter nach Alarm und eine 7-Tage-Statistik („Platte /srv 3× (2 h 10 min)“). **Testmeldung** wartet jetzt
+  bis 10 s auf den Dienst und sagt, was passiert ist (zugestellt mit HTTP-Status, 404 = Adresse prüfen, Verbindung
+  abgelehnt, DNS, TLS) – vorher ging sie still in den Hintergrund. Höchstens ein Test je 10 s, nur an die gespeicherte
+  Adresse.
+- **Spielerbuch und Wochenbilanz mit Wochenwerten:** Das Dashboard merkt sich einmal am Tag den Stand jedes Spielers
+  (Spielzeit, Abbau, Strecke, Monster, Tode, Fortschritte; `spielerstand.json`, 35 Tage). Daraus: **Ranglisten** „für
+  immer“ und „diese Woche“ im Spielerbuch und in der Wochenbilanz, Spielzeit dieser Woche je Spieler („Wer war da?“
+  sortiert nicht mehr nach Gesamtspielzeit, wo Veteranen jeden Neuen schlagen) und Spielzeit gegenüber der Vorwoche.
+  Profile zeigen den **Platz je Kategorie**, Raten je Spielstunde gegen den Median des Servers, einen **Spielertyp**
+  (Bergmann, Entdecker, Kämpfer, Handwerker, Allrounder, Neuling) und die letzten 7 Tage; „Vergleichen mit …“ stellt zwei
+  Spieler nebeneinander. Filter „in den letzten 7 Tagen da“ / „gerade online“, Spielerkarten per Tastatur öffnen.
+- **Leistung und Grief-Wache mit Einschätzung:** Die Leistungsseite sagt, was auffällt und was zu tun ist – Lag mit
+  Ursache (voller Chunk mit Knopf „Gegenstände entfernen“, bei Dorfbewohnern „im Leitstand zeigen“), einzelne lange
+  Ticks, Hänger über 1 s (→ Fehlerbild), Heap fast voll oder stetig wachsend, Speicherbereinigung, steigende
+  Rechenzeit, zu viele Chunks je Spieler (→ server.properties), langsame Leitung einzelner Spieler. Unter der Kurve
+  steht die letzte Stunde in Zahlen (Mittel, längster Tick mit Uhrzeit, tiefste TPS, Heap je Stunde). Die Grief-Wache
+  stuft jeden Spieler ein (verdächtig ab der Grenze des Grief-Alarms je Stunde, beobachten bei Abbau ohne Bauen oder
+  vielen Kistenentnahmen, vertraut für Ops und Ausnahmen), nennt die Gründe und einen Vorschlag, filtert auf
+  „nur auffällige“ und zeigt den **Verlauf** der stündlichen Auswertungen als Säulen mit Grenzlinie.
+- **Leitstand flüssiger und sparsamer:** Kartenregionen kommen mit ETag – nach 60 s fragt der Browser nach und bekommt
+  304, solange das Plugin die Region nicht neu geschrieben hat (kein Entpacken und Schattieren auf dem Server).
+  Regionen werden über eine Farbtabelle gezeichnet (ein Zugriff je Punkt statt Rechnung je Farbkanal), die Heatmap
+  rechnet ihren Höchstwert einmal beim Laden statt in jedem Bild. Spielerpositionen (zwei RCON-Befehle je Spieler) fragt
+  die Karte nur noch ab, wenn jemand online ist, die Plugin-Statusdatei jeden dritten Takt (außer während einer
+  Baustelle). Neu: **Entfernung messen** (Kontextmenü), Koordinaten unter dem Zeiger mit Chunk und Region, Hinweis
+  beim Überfahren der Heatmap, Menü per Taste **M** ohne Maus, und auf dem Handy klappen die Ebenen ein.
 - **Wochenbilanz:** neue Dashboard-Seite unter *System* (und MCP-Werkzeug `wochenbilanz`): die letzten sieben Tage
   mit Spielerstunden, Spitze, aktiven und neuen Spielern, Antwortquote des Servers, TPS mit Spielern, schlechtester
   Stunde, längster Zeit ohne Antwort und den Bauten der Woche, dazu Säulen je Tag. **Auszeichnungen** nach festen,

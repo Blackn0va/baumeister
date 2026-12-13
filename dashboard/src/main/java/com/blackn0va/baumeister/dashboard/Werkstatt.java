@@ -155,38 +155,127 @@ final class Werkstatt {
 
     /** Volltextsuche (ohne Groß/Klein) über alle Notizen: höchstens 30 Treffer mit Zeile. */
     synchronized List<Map<String, Object>> search(String query) throws IOException, Dashboard.UserError {
+        return search(query, null);
+    }
+
+    /** Je Notiz höchstens so viele Trefferzeilen – sonst füllt eine lange Notiz alle 30 Plätze. */
+    static final int HITS_PER_NOTE = 5;
+
+    /**
+     * Suche mit mehreren Wörtern (2026-12-13): Eine Notiz passt, wenn JEDES Wort in Name oder Text vorkommt; gezeigt
+     * werden die Zeilen mit einem der Wörter (je Notiz höchstens {@link #HITS_PER_NOTE}), „treffer“ zählt alle. Vorher
+     * war „release yubikey“ ein einziger Suchtext und fand nichts, wenn die Wörter in verschiedenen Zeilen standen;
+     * eine lange Notiz mit vielen Treffern verdrängte alle anderen. Optional nur ein Projekt.
+     */
+    synchronized List<Map<String, Object>> search(String query, String project) throws IOException, Dashboard.UserError {
         String q = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
         if (q.length() < 2) {
             throw new Dashboard.UserError(400, "Suchbegriff mit mindestens 2 Zeichen.");
         }
+        if (project != null && !project.isEmpty() && !PROJECT.matcher(project).matches()) {
+            throw new Dashboard.UserError(400, "Projektname nur aus a–z, 0–9 und Bindestrich.");
+        }
+        List<String> words = java.util.Arrays.stream(q.split("\\s+")).filter(x -> !x.isEmpty()).distinct().limit(8)
+                .toList();
         List<Map<String, Object>> hits = new ArrayList<>();
         for (Map<String, Object> n : noteList()) {
+            if (project != null && !project.isEmpty() && !project.equals(n.get("projekt"))) {
+                continue;
+            }
             Path f = notes.resolve((String) n.get("projekt")).resolve(n.get("name") + ".md");
-            List<String> lines = Files.readAllLines(f, StandardCharsets.UTF_8);
-            for (int i = 0; i < lines.size() && hits.size() < 30; i++) {
-                if (lines.get(i).toLowerCase(Locale.ROOT).contains(q)
-                        || ((String) n.get("name")).toLowerCase(Locale.ROOT).contains(q) && i == 0) {
-                    hits.add(Map.of("projekt", n.get("projekt"), "name", n.get("name"), "zeile", i + 1,
-                            "text", lines.get(i).length() > 200 ? lines.get(i).substring(0, 200) : lines.get(i)));
+            String name = ((String) n.get("name")).toLowerCase(Locale.ROOT);
+            String text = Files.readString(f, StandardCharsets.UTF_8);
+            String all = name + "\n" + text.toLowerCase(Locale.ROOT);
+            if (!words.stream().allMatch(all::contains)) {
+                continue;
+            }
+            List<String> lines = text.lines().toList();
+            List<Map<String, Object>> own = new ArrayList<>();
+            int count = 0;
+            for (int i = 0; i < lines.size(); i++) {
+                String l = lines.get(i).toLowerCase(Locale.ROOT);
+                if (words.stream().anyMatch(l::contains)) {
+                    count++;
+                    if (own.size() < HITS_PER_NOTE) {
+                        own.add(hit(n, i, lines.get(i)));
+                    }
+                }
+            }
+            if (own.isEmpty()) {
+                own.add(hit(n, 0, lines.isEmpty() ? "" : lines.get(0))); // nur der Name passte
+            }
+            for (Map<String, Object> h : own) {
+                h.put("treffer", Math.max(1, count));
+            }
+            for (Map<String, Object> h : own) {
+                if (hits.size() < 30) {
+                    hits.add(h);
                 }
             }
         }
         return hits;
     }
 
+    private static Map<String, Object> hit(Map<String, Object> note, int i, String line) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("projekt", note.get("projekt"));
+        m.put("name", note.get("name"));
+        m.put("zeile", i + 1);
+        m.put("text", line.length() > 200 ? line.substring(0, 200) : line);
+        return m;
+    }
+
     // ---------------------------------------------------------------- Aufgaben
 
     synchronized List<Map<String, Object>> tasks(String project) {
         List<Map<String, Object>> out = new ArrayList<>();
+        java.time.LocalDate heute = java.time.LocalDate.now(clock);
         for (Map<String, Object> t : tasks) {
             if (project == null || project.isEmpty() || project.equals(t.get("projekt"))) {
-                out.add(new LinkedHashMap<>(t));
+                Map<String, Object> c = new LinkedHashMap<>(t);
+                // Überfällig (2026-12-13): Fälligkeit vor heute und nicht erledigt – gerechnet, nicht gespeichert.
+                c.put("überfällig", überfällig(t.get("fällig"), t.get("status"), heute));
+                out.add(c);
             }
         }
         return out;
     }
 
     synchronized Map<String, Object> addTask(String project, String title, String text, String prio)
+            throws IOException, Dashboard.UserError {
+        return addTask(project, title, text, prio, null);
+    }
+
+    /** Von Hand verdorbene aufgaben.json (kein Datum) soll die Liste nicht sprengen – dann eben nicht überfällig. */
+    private static boolean überfällig(Object due, Object status, java.time.LocalDate heute) {
+        if (!(due instanceof String f) || f.isEmpty() || "erledigt".equals(status)) {
+            return false;
+        }
+        try {
+            return java.time.LocalDate.parse(f).isBefore(heute);
+        } catch (java.time.format.DateTimeParseException e) {
+            return false;
+        }
+    }
+
+    /** Fälligkeit: leer = keine, sonst JJJJ-MM-TT zwischen 2000 und 2100. */
+    static String fällig(String v) throws Dashboard.UserError {
+        String s = v == null ? "" : v.strip();
+        if (s.isEmpty()) {
+            return "";
+        }
+        try {
+            java.time.LocalDate d = java.time.LocalDate.parse(s);
+            if (d.getYear() >= 2000 && d.getYear() <= 2100) {
+                return d.toString();
+            }
+        } catch (java.time.format.DateTimeParseException e) {
+            // fällt unten in die Meldung
+        }
+        throw new Dashboard.UserError(400, "Fälligkeit als Datum JJJJ-MM-TT.");
+    }
+
+    synchronized Map<String, Object> addTask(String project, String title, String text, String prio, String due)
             throws IOException, Dashboard.UserError {
         if (project == null || !PROJECT.matcher(project).matches()) {
             throw new Dashboard.UserError(400, "Projektname nur aus a–z, 0–9 und Bindestrich.");
@@ -205,6 +294,7 @@ final class Werkstatt {
         m.put("text", text == null ? "" : text.length() > 20_000 ? text.substring(0, 20_000) : text);
         m.put("status", "offen");
         m.put("prio", prio(prio));
+        m.put("fällig", fällig(due));
         m.put("angelegt_ms", clock.millis());
         m.put("geändert_ms", clock.millis());
         tasks.add(m);
@@ -214,6 +304,13 @@ final class Werkstatt {
 
     synchronized Map<String, Object> updateTask(long id, String status, String title, String text, String prio)
             throws IOException, Dashboard.UserError {
+        return updateTask(id, status, title, text, prio, null);
+    }
+
+    /** Wie oben; due null = unverändert, "" = Fälligkeit entfernen. */
+    synchronized Map<String, Object> updateTask(long id, String status, String title, String text, String prio,
+            String due) throws IOException, Dashboard.UserError {
+        String dueChecked = due == null ? null : fällig(due);
         Map<String, Object> m = tasks.stream().filter(t -> ((Long) t.get("id")) == id).findFirst()
                 .orElseThrow(() -> new Dashboard.UserError(404, "Aufgabe " + id + " gibt es nicht."));
         if (status != null && !status.isEmpty()) {
@@ -230,6 +327,9 @@ final class Werkstatt {
         }
         if (prio != null && !prio.isEmpty()) {
             m.put("prio", prio(prio));
+        }
+        if (dueChecked != null) {
+            m.put("fällig", dueChecked);
         }
         m.put("geändert_ms", clock.millis());
         saveTasks();

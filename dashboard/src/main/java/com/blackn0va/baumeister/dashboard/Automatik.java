@@ -152,6 +152,13 @@ final class Automatik {
     private long griefAngestoßen;
     private long griefGelesen;
     private final List<String> gesendet = new ArrayList<>();
+    /** Alarmverlauf über Neustarts (2026-12-13); null = nur Live-Feed wie vorher. */
+    private Alarmverlauf verlauf;
+    /** Letzte Zustellung an den Webhook (Test oder echt): zeit_ms, ok, status/fehler, test. */
+    private Map<String, Object> zustellung = Map.of();
+    private long letzterTest = -1;
+    /** Zwischen zwei Testmeldungen mindestens so lange – ein Doppelklick soll Discord nicht zweimal klingeln lassen. */
+    static final long TEST_ABSTAND_MS = 10_000;
 
     Automatik(Path file, Clock clock, Ereignisse ereignisse, Quellen quellen, Aktionen aktionen) throws IOException {
         this.file = file;
@@ -203,7 +210,49 @@ final class Automatik {
 
     synchronized Map<String, Object> settings() {
         Map<String, Object> m = new LinkedHashMap<>(cfg);
-        m.put("alarme_aktiv", aktiv.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey).toList());
+        List<String> an = aktiv.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey).sorted().toList();
+        m.put("alarme_aktiv", an);
+        // Für die Seite (2026-12-13): lesbare Namen, letzte Zustellung, wann Neustart und Bericht als Nächstes laufen –
+        // vorher stand dort nur „neustart_zeit 05:00“, ob er heute schon lief, sah man nicht.
+        m.put("alarme_namen", an.stream().map(Ampel::alarmName).toList());
+        m.put("webhook_zuletzt", zustellung);
+        ZonedDateTime now = ZonedDateTime.now(clock);
+        m.put("nächster_neustart_ms", Boolean.TRUE.equals(cfg.get("neustart_an"))
+                ? nächsterLauf(now, (String) cfg.get("neustart_zeit"), (String) cfg.get("letzter_neustart")) : -1L);
+        m.put("nächster_bericht_ms", Boolean.TRUE.equals(cfg.get("bericht_an"))
+                ? nächsterLauf(now, (String) cfg.get("bericht_zeit"), (String) cfg.get("letzter_bericht")) : -1L);
+        return m;
+    }
+
+    /**
+     * Wann läuft eine tägliche Aufgabe als Nächstes (ms)? Heute zur Uhrzeit, wenn sie heute noch nicht lief und das
+     * Fenster von {@link #due} nicht vorbei ist, sonst morgen. Rein, testbar; Sommerzeit über die Zone.
+     */
+    static long nächsterLauf(ZonedDateTime now, String hhmm, String lastDay) {
+        LocalTime at = LocalTime.parse(hhmm);
+        ZonedDateTime heute = now.toLocalDate().atTime(at).atZone(now.getZone());
+        boolean heuteGelaufen = now.toLocalDate().toString().equals(lastDay);
+        boolean fensterVorbei = Duration.between(heute, now).toMinutes() >= 120;
+        ZonedDateTime next = heuteGelaufen || fensterVorbei ? now.toLocalDate().plusDays(1).atTime(at).atZone(now.getZone())
+                : heute;
+        return next.toInstant().toEpochMilli();
+    }
+
+    synchronized void alarmverlauf(Alarmverlauf v) {
+        this.verlauf = v;
+    }
+
+    /** Verlauf und Wochenstatistik der Alarme für die Seite; leer ohne Verlauf. */
+    synchronized Map<String, Object> verlauf(int max) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        if (verlauf == null) {
+            m.put("einträge", List.of());
+            m.put("statistik", List.of());
+            return m;
+        }
+        List<String> an = aktiv.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey).toList();
+        m.put("einträge", verlauf.list(clock.millis(), an, max));
+        m.put("statistik", verlauf.statistik(clock.millis(), 7));
         return m;
     }
 
@@ -767,6 +816,13 @@ final class Automatik {
         }
         aktiv.put(key, jetzt);
         ereignisse.add("alarm", (jetzt ? "Alarm: " : "Erledigt: ") + (jetzt ? meldung : erholt), jetzt ? "fehler" : "gut");
+        if (verlauf != null) {
+            try {
+                verlauf.add(clock.millis(), key, jetzt, jetzt ? meldung : erholt);
+            } catch (IOException e) {
+                LOG.warning("dashboard | alarmverlauf_fehler | grund=" + e.getMessage());
+            }
+        }
         LOG.warning("dashboard | alarm | schlüssel=" + key + " aktiv=" + jetzt);
         // Bremse je Schlüssel UND Richtung: Vorher teilten sich Alarm und Erholung eine Minute – erholte sich etwas
         // schnell, verschluckte die Bremse das „wieder in Ordnung“ und der Webhook zeigte den Alarm als offen
@@ -788,31 +844,107 @@ final class Automatik {
             return;
         }
         zuletztGesendet.put(key, now);
-        String art = (String) cfg.get("webhook_art");
+        HttpRequest req = request(url, (String) cfg.get("webhook_art"), text);
+        sender.submit(() -> {
+            try {
+                HttpResponse<Void> r = http.send(req, HttpResponse.BodyHandlers.discarding());
+                synchronized (this) {
+                    gesendet.add(r.statusCode() + " " + text);
+                    zustellung = zustellung(r.statusCode(), "", false);
+                }
+                if (r.statusCode() >= 300) {
+                    LOG.warning("dashboard | webhook_abgelehnt | status=" + r.statusCode());
+                }
+            } catch (IOException e) {
+                synchronized (this) {
+                    zustellung = zustellung(-1, fehlerText(e), false);
+                }
+                LOG.warning("dashboard | webhook_fehler | grund=" + e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    private static HttpRequest request(String url, String art, String text) {
         String body = switch (art) {
             case "ntfy" -> text;
             case "json" -> Json.write(Map.of("text", text, "quelle", "dev01"));
             default -> Json.write(Map.of("content", "**dev01** " + text));
         };
         String type = "ntfy".equals(art) ? "text/plain; charset=utf-8" : "application/json";
-        sender.submit(() -> {
-            try {
-                HttpResponse<Void> r = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
-                        .header("Content-Type", type).header("User-Agent", "baumeister-dashboard")
-                        .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build(),
-                        HttpResponse.BodyHandlers.discarding());
-                synchronized (this) {
-                    gesendet.add(r.statusCode() + " " + text);
-                }
-                if (r.statusCode() >= 300) {
-                    LOG.warning("dashboard | webhook_abgelehnt | status=" + r.statusCode());
-                }
-            } catch (IOException e) {
-                LOG.warning("dashboard | webhook_fehler | grund=" + e.getMessage());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+        return HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", type).header("User-Agent", "baumeister-dashboard")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
+    }
+
+    private Map<String, Object> zustellung(int status, String fehler, boolean test) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("zeit_ms", clock.millis());
+        m.put("ok", status >= 200 && status < 300);
+        m.put("status", status);
+        m.put("fehler", fehler);
+        m.put("test", test);
+        return m;
+    }
+
+    /** Verständlicher Grund statt Java-Ausnahme – die Adresse selbst (mit Geheimnis im Pfad) nie. */
+    static String fehlerText(IOException e) {
+        String n = e.getClass().getSimpleName();
+        if (e instanceof java.net.http.HttpTimeoutException) {
+            return "Keine Antwort innerhalb von 10 s.";
+        }
+        if (e instanceof java.net.ConnectException) {
+            return "Verbindung abgelehnt oder Ziel nicht erreichbar.";
+        }
+        if (e instanceof java.net.UnknownHostException || n.contains("UnresolvedAddress")) {
+            return "Name des Dienstes nicht auflösbar (DNS).";
+        }
+        if (e instanceof javax.net.ssl.SSLException) {
+            return "TLS-Fehler: Zertifikat des Dienstes nicht vertrauenswürdig.";
+        }
+        return "Netzfehler (" + n + ").";
+    }
+
+    /**
+     * Testmeldung sofort und mit Ergebnis (2026-12-13): Vorher ging „Testmeldung“ still in den Hintergrund – ob Discord
+     * sie annahm (204), die Adresse falsch war (404) oder ntfy gar nicht erreichbar, stand nur im Journal. Jetzt wartet
+     * die Seite höchstens 10 s auf die Antwort. Nur an die gespeicherte Adresse (die zu ändern braucht eine
+     * Bestätigung), höchstens alle {@link #TEST_ABSTAND_MS}.
+     */
+    Map<String, Object> testeWebhook() throws Dashboard.UserError {
+        String url;
+        String art;
+        synchronized (this) {
+            url = (String) cfg.get("webhook_url");
+            art = (String) cfg.get("webhook_art");
+            if (url == null || url.isBlank()) {
+                throw new Dashboard.UserError(400, "Kein Webhook eingetragen – erst Adresse speichern.");
             }
-        });
+            long now = clock.millis();
+            if (letzterTest >= 0 && now - letzterTest < TEST_ABSTAND_MS) {
+                throw new Dashboard.UserError(429, "Eben erst getestet – bitte ein paar Sekunden warten.");
+            }
+            letzterTest = now;
+        }
+        long t0 = System.nanoTime();
+        Map<String, Object> z;
+        try {
+            HttpResponse<Void> r = http.send(request(url, art, "🧪 Testmeldung vom Server-Dashboard – wenn du das liest, "
+                    + "kommen Alarme an."), HttpResponse.BodyHandlers.discarding());
+            z = zustellung(r.statusCode(), "", true);
+        } catch (IOException e) {
+            z = zustellung(-1, fehlerText(e), true);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Dashboard.UserError(503, "Abgebrochen.");
+        }
+        z.put("dauer_ms", (System.nanoTime() - t0) / 1_000_000);
+        synchronized (this) {
+            zustellung = z;
+        }
+        LOG.info("dashboard | webhook_test | status=" + z.get("status"));
+        return z;
     }
 
     synchronized List<String> gesendet() {

@@ -325,11 +325,14 @@ final class McpEndpoint {
                 + "Wert, änderbare mit Typ, Grenzen und Erklärung.", schema(), 0, 'L',
                 (a, c) -> dash.eigenschaften().read()));
         t.add(new Tool("server_heute", "Heute auf dev01", "Spieler heute, Bauten (davon mit Claude), Claude-Kosten "
-                + "im Monat, aktive Alarme, Erreichbarkeit von außen (Portfreigabe, DDNS).", schema(), 0, 'L',
+                + "im Monat, aktive Alarme, Erreichbarkeit von außen (Portfreigabe, DDNS), Vergleich mit gestern und "
+                + "der Vorwoche bis zur selben Uhrzeit.", schema(), 0, 'L',
                 (a, c) -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("aussen", dash.aussen().status(false));
                     m.put("verlauf", ls().metriken.today(System.currentTimeMillis(), java.time.ZoneId.systemDefault()));
+                    m.put("vergleich", ls().metriken.vergleich(System.currentTimeMillis(),
+                            java.time.ZoneId.systemDefault()));
                     m.put("baumeister", dash.baumeister().status());
                     return m;
                 }));

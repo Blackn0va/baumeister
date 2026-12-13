@@ -221,8 +221,8 @@ final class WebServer {
             } catch (IOException e) {
                 // Störung nach draußen (Helfer, systemctl, Log): eigene deutsche Texte ohne Geheimnisse – die Seite
                 // darf sie zeigen. 502, weil nicht das Dashboard kaputt ist, sondern das, was dahinter liegt.
-                LOG.warning("dashboard | störung | pfad=" + path + " grund=" + e.getMessage());
-                json(ex, 502, Map.of("ok", false, "fehler", e.getMessage() == null ? "Störung" : e.getMessage()));
+                LOG.warning("dashboard | störung | pfad=" + path + " grund=" + e);
+                json(ex, 502, Map.of("ok", false, "fehler", störungText(e)));
             } catch (RuntimeException e) {
                 // Anfragegrenze: alles abfangen, Text ohne Interna an die Seite, Einzelheiten ins Log.
                 LOG.log(Level.WARNING, "dashboard | anfrage_fehler | pfad=" + path + " grund=" + e, e);
@@ -244,8 +244,7 @@ final class WebServer {
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
         ex.getResponseHeaders().set("ETag", etag);
         ex.getResponseHeaders().set("Vary", "Accept-Encoding");
-        String inm = ex.getRequestHeaders().getFirst("If-None-Match");
-        if (inm != null && List.of(inm.split(",")).stream().map(String::strip).anyMatch(etag::equals)) {
+        if (etagMatches(ex.getRequestHeaders().getFirst("If-None-Match"), etag)) {
             ex.sendResponseHeaders(304, -1);
             return;
         }
@@ -304,6 +303,8 @@ final class WebServer {
                 case "sicherungen" -> json(ex, 200, ok(dash.backups()));
                 case "plugin/einstellungen" -> json(ex, 200, ok(dash.plugin().settings()));
                 case "automatik" -> json(ex, 200, ok(auto().settings()));
+                case "automatik/verlauf" -> json(ex, 200, ok(auto().verlauf((int) bounded(q.getOrDefault("anzahl",
+                        "100"), 1, Alarmverlauf.MAX, "anzahl"))));
                 case "plugins" -> json(ex, 200, ok(Map.of("plugins", dash.plugins().list())));
                 case "bericht" -> json(ex, 200, ok(Map.of("text", ls().bericht(java.time.LocalDate.now()))));
                 case "mcp/werkzeuge" -> {
@@ -325,7 +326,8 @@ final class WebServer {
                 case "werkstatt/notizen" -> json(ex, 200, ok(Map.of("notizen", shop().werkstatt().noteList())));
                 case "werkstatt/notiz" -> json(ex, 200, ok(Map.of("text",
                         shop().werkstatt().readNote(q.get("projekt"), q.get("name")))));
-                case "werkstatt/suche" -> json(ex, 200, ok(Map.of("treffer", shop().werkstatt().search(q.get("q")))));
+                case "werkstatt/suche" -> json(ex, 200, ok(Map.of("treffer", shop().werkstatt().search(q.get("q"),
+                        q.get("projekt")))));
                 case "werkstatt/aufgaben" -> json(ex, 200, ok(Map.of("aufgaben",
                         shop().werkstatt().tasks(q.get("projekt")))));
                 case "ablage" -> json(ex, 200, ok(Map.of("dateien", shop().ablage().list(), "belegung",
@@ -340,17 +342,45 @@ final class WebServer {
                     json(ex, 200, ok(Map.of("regionen", r)));
                 }
                 case "karte/region" -> {
-                    byte[] img = ls().karte.regionImage(q.get("welt"), (int) longOf(q.get("x"), 0),
-                            (int) longOf(q.get("z"), 0));
+                    // Regionskoordinaten: Weltrand 30 Mio. Blöcke / 512 – mehr gibt es nicht, also 400 statt Suche.
+                    int rx = (int) bounded(q.get("x"), -60_000, 60_000, "Regionskoordinate x");
+                    int rz = (int) bounded(q.get("z"), -60_000, 60_000, "Regionskoordinate z");
+                    String tag = ls().karte.regionTag(q.get("welt"), rx, rz);
+                    // ETag + max-age (2026-12-13): nach 60 s fragt der Browser nach und bekommt 304 ohne Inhalt,
+                    // solange das Plugin die Region nicht neu geschrieben hat – kein Entpacken und Schattieren.
                     ex.getResponseHeaders().set("Cache-Control", "private, max-age=60");
-                    send(ex, 200, "application/octet-stream", img);
+                    ex.getResponseHeaders().set("ETag", tag);
+                    if (etagMatches(ex.getRequestHeaders().getFirst("If-None-Match"), tag)) {
+                        ex.sendResponseHeaders(304, -1);
+                        return;
+                    }
+                    send(ex, 200, "application/octet-stream", ls().karte.regionImage(q.get("welt"), rx, rz));
                 }
                 case "karte/spieler" -> json(ex, 200, ok(Map.of("spieler", ls().positions())));
                 case "karte/spur" -> json(ex, 200, ok(ls().spuren.query(q.get("name"), System.currentTimeMillis(),
                         Math.max(1, Math.min(24, longOf(q.get("stunden"), 2))) * 3_600_000L)));
                 case "spielerbuch" -> json(ex, 200, ok(Map.of("spieler", ls().buch.all(), "online",
                         dash.minecraftNow().getOrDefault("spieler", List.of()))));
-                case "spielerbuch/profil" -> json(ex, 200, ok(ls().buch.detail(q.get("uuid"))));
+                case "spielerbuch/profil" -> {
+                    Map<String, Object> p = new LinkedHashMap<>(ls().buch.detail(q.get("uuid")));
+                    Map<String, Object> w = ls().spielerWoche(q.get("uuid"));
+                    if (w != null) {
+                        p.put("woche", w);
+                    }
+                    json(ex, 200, ok(p));
+                }
+                case "spielerbuch/vergleich" -> json(ex, 200, ok(ls().buch.vergleiche(q.get("a"), q.get("b"))));
+                case "spielerbuch/ranglisten" -> {
+                    // Ranglisten (2026-12-13): „für immer“ aus dem Buch, „diese Woche“ aus den Tagesständen.
+                    List<Map<String, Object>> alle = ls().buch.all();
+                    Map<String, Object> w = ls().woche(alle);
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("gesamt", Spielerbuch.ranglisten(alle, 5));
+                    m.put("woche", w != null && Boolean.TRUE.equals(w.get("vorhanden"))
+                            ? Wochenbilanz.wochenRanglisten(w, 5) : Map.of());
+                    m.put("woche_seit", w == null ? "" : w.getOrDefault("seit", ""));
+                    json(ex, 200, ok(m));
+                }
                 case "ereignisse" -> json(ex, 200, ok(Map.of("ereignisse", ls().ereignisse.since(longOf(q.get("ab"),
                         0), 200), "letzte", ls().ereignisse.lastId())));
                 case "metriken" -> json(ex, 200, ok(Map.of("punkte", ls().metriken.query(System.currentTimeMillis(),
@@ -374,7 +404,7 @@ final class WebServer {
                         java.time.LocalDate.now())));
                 case "baumeister" -> json(ex, 200, ok(dash.baumeister().status()));
                 case "leistung" -> json(ex, 200, ok(dash.leistung().status()));
-                case "schutz" -> json(ex, 200, ok(dash.schutz().status()));
+                case "schutz" -> json(ex, 200, ok(schutz()));
                 case "ausbau" -> json(ex, 200, ok(dash.ki().ausbau()));
                 case "ausbau/fassung" -> json(ex, 200, ok(dash.fassung()));
                 case "welt/regeln" -> json(ex, 200, ok(Map.of("regeln", dash.welt().rules())));
@@ -419,10 +449,10 @@ final class WebServer {
             case "werkstatt/notiz-löschen" -> json(ex, 200, Map.of("ok", true, "gelöscht",
                     shop().werkstatt().deleteNote(f.get("projekt"), f.get("name"))));
             case "werkstatt/aufgabe" -> json(ex, 200, ok(shop().werkstatt().addTask(f.get("projekt"), f.get("titel"),
-                    f.get("text"), f.get("prio"))));
+                    f.get("text"), f.get("prio"), f.get("fällig"))));
             case "werkstatt/aufgabe-ändern" -> json(ex, 200, ok(shop().werkstatt().updateTask(
                     Werkstatt.id(f.get("id")).orElse(-1L), f.get("status"), f.get("titel"), f.get("text"),
-                    f.get("prio"))));
+                    f.get("prio"), f.get("fällig"))));
             case "werkstatt/aufgabe-löschen" -> json(ex, 200, Map.of("ok", true, "gelöscht",
                     shop().werkstatt().deleteTask(Werkstatt.id(f.get("id")).orElse(-1L))));
             case "ablage/vorbereiten" -> {
@@ -463,8 +493,15 @@ final class WebServer {
             case "automatik/zeitplan-jetzt" -> json(ex, 200, Map.of("ok", true, "antwort",
                     auto().zeitplanJetzt(f.getOrDefault("nr", ""))));
             case "automatik/test" -> {
-                auto().melde("test-" + System.currentTimeMillis(), "Testmeldung vom Server-Dashboard.");
-                json(ex, 200, Map.of("ok", true, "antwort", "Testmeldung unterwegs (im Hintergrund)."));
+                Map<String, Object> z = auto().testeWebhook();
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("ok", true);
+                m.put("zustellung", z);
+                m.put("antwort", Boolean.TRUE.equals(z.get("ok")) ? "Zugestellt (HTTP " + z.get("status") + ", "
+                        + z.get("dauer_ms") + " ms)." : z.get("fehler") instanceof String grund && !grund.isEmpty()
+                        ? "Nicht zugestellt: " + grund : "Nicht zugestellt: Der Dienst antwortete mit HTTP " + z.get("status")
+                        + " – Adresse prüfen.");
+                json(ex, 200, m);
             }
             case "bericht" -> {
                 java.time.LocalDate tag = java.time.LocalDate.now();
@@ -737,6 +774,17 @@ final class WebServer {
                     "ausbau/zurück" -> true;
             case "pakete" -> "einspielen".equals(f.get("aktion"));
             case "plan" -> "rechner".equals(f.get("ziel"));
+            // Nachgezogen 2026-12-13 (Ausbau Robustheit), je mit Grund:
+            // Operator gibt einem Spieler alle Befehle des Servers - ein Zugang wie ein MCP-Zeichen.
+            case "spieler" -> "op".equals(f.get("aktion"));
+            // Ein Konsolenbefehl im Zeitplan läuft künftig ohne Zutun, immer wieder. Ansagen und An/Aus bleiben frei;
+            // ohne art zählt neuer Text vorsichtshalber als Befehl (Automatik prüft die Art erst danach).
+            case "automatik/zeitplan" -> f.containsKey("text") && !"ansage".equals(f.get("art"));
+            // Ein freigegebener Knoten rechnet Baupläne anderer Spieler auf einem fremden PC (Gedaechtnis, Rechenknoten).
+            case "knoten" -> "freigeben".equals(f.get("aktion"));
+            // Gegenstände im Chunk sind danach endgültig weg; ein neues Erreichbarkeits-Ziel lässt dev01 regelmäßig
+            // eine beliebige Adresse abrufen, auch im Heimnetz.
+            case "leistung/gegenstände", "erreichbarkeit" -> true;
             default -> false;
         };
     }
@@ -795,8 +843,15 @@ final class WebServer {
             m.put("claude_monat", st);
         }
         Automatik a = automatik;
-        m.put("alarme", a == null ? List.of() : a.settings().get("alarme_aktiv"));
-        m.put("aussen", dash.aussen().status(false));
+        Map<String, Object> autoCfg = a == null ? Map.of() : a.settings();
+        List<?> alarme = autoCfg.get("alarme_aktiv") instanceof List<?> al ? al : List.of();
+        m.put("alarme", alarme);
+        m.put("alarme_namen", alarme.stream().map(k -> Ampel.alarmName(String.valueOf(k))).toList());
+        Map<String, Object> aussen = dash.aussen().status(false);
+        m.put("aussen", aussen);
+        // Trend und Ampeln (2026-12-13): heute gegen gestern und Vorwoche zur selben Uhrzeit, Ampeln mit den
+        // Schwellen der Automatik – vorher standen nur die heutigen Zahlen ohne Maßstab da.
+        m.put("vergleich", l.metriken.vergleich(now, zone));
         // Takt und Vorgenerierung (2026-12-09) aus der Leistungsdatei des Plugins – nur die Kopfwerte, der Verlauf
         // bleibt auf der Leistungsseite.
         Map<String, Object> lg = dash.leistung().status();
@@ -807,7 +862,29 @@ final class WebServer {
             k.put("vorgenerierung", akt.get("vorgenerierung"));
             m.put("leistung", k);
         }
+        List<Map<String, Object>> signale = Ampel.bewerten(dash.stats().snapshot(), dash.minecraftNow(), lg, alarme,
+                aussen, autoCfg);
+        m.put("ampeln", signale);
+        m.put("gesamt", Ampel.gesamt(signale));
         return m;
+    }
+
+    /**
+     * Grief-Wache mit Einschätzung (2026-12-13): Grenze und Ausnahmen aus der Automatik, Ops vom Server – dieselben
+     * Regeln wie der Grief-Alarm, damit Seite und Alarm dasselbe sagen. Dazu der Verlauf der letzten Auswertungen.
+     */
+    private Map<String, Object> schutz() throws IOException {
+        Map<String, Object> s = dash.schutz().status();
+        Automatik a = automatik;
+        Map<String, Object> cfgA = a == null ? Automatik.defaults() : a.settings();
+        long grenze = cfgA.get("grief_grenze") instanceof Number n ? n.longValue() : 500;
+        java.util.Set<String> vertraut = new java.util.HashSet<>(dash.opsNames());
+        if (cfgA.get("grief_ausnahmen") instanceof List<?> l) {
+            l.forEach(o -> vertraut.add(String.valueOf(o)));
+        }
+        Map<String, Object> out = Schutz.bewerten(s, grenze, vertraut);
+        out.put("verlauf", dash.schutz().verlauf());
+        return out;
     }
 
     /** Herkunft, die WebAuthn erwartet: https://&lt;fido.name&gt;:&lt;port&gt; (Port 443 ohne Angabe). */
@@ -1150,7 +1227,32 @@ final class WebServer {
         if (body.length > MAX_BODY) {
             throw new Dashboard.UserError(413, "Anfrage zu groß.");
         }
-        return query(new String(body, StandardCharsets.UTF_8));
+        String raw = new String(body, StandardCharsets.UTF_8);
+        if (fieldCount(raw) > MAX_FIELDS) {
+            throw new Dashboard.UserError(413, "Zu viele Formularfelder (höchstens " + MAX_FIELDS + ").");
+        }
+        return query(raw);
+    }
+
+    /**
+     * Höchstens so viele Felder je Formular (2026-12-13). Das größte echte Formular (Plugin-Einstellungen) hat rund
+     * 150; ohne Grenze baute ein 2-MiB-Körper aus a&a&a… eine Million Einträge auf und hielt einen der acht Threads
+     * fest – bei mehreren gleichzeitig war das Dashboard für alle anderen weg.
+     */
+    static final int MAX_FIELDS = 1000;
+
+    /** Anzahl der Felder, ohne aufzuteilen (zählt die &-Zeichen). Rein, testbar. */
+    static int fieldCount(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return 0;
+        }
+        int n = 1;
+        for (int i = 0; i < raw.length(); i++) {
+            if (raw.charAt(i) == '&') {
+                n++;
+            }
+        }
+        return n;
     }
 
     static Map<String, String> query(String raw) {
@@ -1169,6 +1271,69 @@ final class WebServer {
             }
         }
         return m;
+    }
+
+    /**
+     * Verständlicher Text für eine Störung dahinter (2026-12-13, Ausbau „Fehlermeldungen“). Vorher ging die Meldung der
+     * Ausnahme ungefiltert an die Seite – bei einer fehlenden Datei stand dort nur ein nackter Pfad
+     * („/srv/minecraft/plugins/Baumeister/config.yml“), bei einer Zeitüberschreitung „null“. Eigene deutsche Texte
+     * (IOException mit Satz) bleiben, wie sie sind. Rein, testbar.
+     */
+    static String störungText(IOException e) {
+        String m = e.getMessage();
+        if (e instanceof java.nio.file.NoSuchFileException f) {
+            return "Datei fehlt: " + dateiname(f.getFile()) + " – läuft der Minecraft-Server mit dem Baumeister-Plugin, "
+                    + "und stimmt minecraft.ordner?";
+        }
+        if (e instanceof java.nio.file.AccessDeniedException f) {
+            return "Keine Leserechte für " + dateiname(f.getFile()) + " – der Dienst läuft als eigener Benutzer "
+                    + "(Gruppe minecraft?).";
+        }
+        if (e instanceof java.net.http.HttpTimeoutException || e instanceof java.net.SocketTimeoutException) {
+            return "Keine Antwort in der erwarteten Zeit – der Dienst dahinter ist ausgelastet oder hängt.";
+        }
+        if (e instanceof java.net.ConnectException) {
+            return "Dienst nicht erreichbar (Verbindung abgelehnt) – läuft er?";
+        }
+        if (m == null || m.isBlank()) {
+            return "Störung (" + e.getClass().getSimpleName() + ") – Einzelheiten im Journal des Dashboards.";
+        }
+        return m;
+    }
+
+    private static String dateiname(String pfad) {
+        return pfad == null ? "?" : pfad.substring(pfad.lastIndexOf('/') + 1);
+    }
+
+    /** If-None-Match (Liste, „*“, schwache Kennung W/) gegen die eigene Kennung. Rein, testbar. */
+    static boolean etagMatches(String ifNoneMatch, String etag) {
+        if (ifNoneMatch == null || etag == null) {
+            return false;
+        }
+        for (String part : ifNoneMatch.split(",")) {
+            String t = part.strip();
+            if (t.equals("*") || t.equals(etag) || t.startsWith("W/") && t.substring(2).equals(etag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Zahl aus einer Anfrage mit Grenzen (2026-12-13, Ausbau „Robustheit“): fehlt sie oder liegt sie außerhalb, gibt es
+     * 400 mit Namen statt einer stillen Vorgabe – vorher wurde aus „x=abc“ Region 0 und aus „x=99999999999“ ein
+     * übergelaufener int. Rein, testbar.
+     */
+    static long bounded(String s, long min, long max, String name) throws Dashboard.UserError {
+        try {
+            long v = Long.parseLong(s == null ? "" : s.strip());
+            if (v >= min && v <= max) {
+                return v;
+            }
+        } catch (NumberFormatException e) {
+            // fällt unten in die Meldung
+        }
+        throw new Dashboard.UserError(400, name + ": ganze Zahl von " + min + " bis " + max + ".");
     }
 
     private static long longOf(String s, long def) {

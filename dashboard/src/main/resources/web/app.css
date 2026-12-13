@@ -557,3 +557,194 @@ button.gefahr:hover { background: #3a1d20; }
 .bz-spieler > li:first-child .bz-platz { background: var(--akzent); border-color: var(--akzent); color: #fff; }
 .bz-tipps { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.45rem; }
 @media (prefers-reduced-motion: reduce) { .bz-säule i { transition: none; } }
+
+/* ---------------------------------------------------------------- Ampeln und Vergleich (2026-12-13)
+   Gesamtampel als Band oben in „Heute“, je Bereich ein Chip (Knopf → Seite). Farbe nie allein: Jeder Chip trägt Wort
+   und Text (aria-label), damit die Ampel auch ohne Farbsehen und mit Bildschirmleser lesbar bleibt. */
+.ampel-band { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.4rem 0.8rem; align-items: center;
+              padding: 0.7rem 0.9rem; margin-bottom: 0.8rem; border-radius: var(--radius); background: #ffffff08;
+              border: 1px solid var(--linie); border-left: 5px solid var(--leise); }
+.ampel-band.gut { border-left-color: var(--ok); }
+.ampel-band.warn { border-left-color: var(--warn); }
+.ampel-band.schlecht { border-left-color: var(--fehler); background: #2a171966; }
+.ampel-licht { width: 1rem; height: 1rem; border-radius: 50%; background: var(--leise); }
+.ampel-band.gut .ampel-licht { background: var(--ok); box-shadow: 0 0 0.7rem rgba(74, 222, 128, 0.6); }
+.ampel-band.warn .ampel-licht { background: var(--warn); box-shadow: 0 0 0.7rem rgba(251, 191, 36, 0.6); }
+.ampel-band.schlecht .ampel-licht { background: var(--fehler); box-shadow: 0 0 0.7rem rgba(248, 113, 113, 0.7); }
+.ampel-kopf { display: flex; flex-direction: column; min-width: 0; }
+.ampel-kopf strong { font-size: 1.05rem; }
+.ampel-signale { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.ampel-chip { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 1rem; padding: 0.2rem 0.65rem;
+              font-size: 0.82rem; background: var(--panel2); max-width: 100%; }
+.ampel-chip i { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--leise); flex: none; }
+.ampel-chip small { color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; }
+.ampel-chip.gut i { background: var(--ok); }
+.ampel-chip.warn { border-color: #7a5d17; }
+.ampel-chip.warn i { background: var(--warn); }
+.ampel-chip.schlecht { border-color: #7d2f2f; }
+.ampel-chip.schlecht i { background: var(--fehler); }
+.heute-vergleich { margin-top: 0.8rem; }
+.heute-vergleich summary { cursor: pointer; color: var(--leise); font-weight: 600; font-size: 0.9rem; }
+.tabelle.vergleich td small.trend { white-space: nowrap; color: var(--leise); }
+.tabelle.vergleich td small.trend.gut { color: var(--ok); }
+.tabelle.vergleich td small.trend.schlecht { color: var(--fehler); }
+@media (max-width: 640px) {
+  .ampel-chip small { display: none; }
+  .tabelle.vergleich th:nth-child(4), .tabelle.vergleich td:nth-child(4) { display: table-cell; }
+}
+
+
+/* ---------------------------------------------------------------- Leitstand 2026-12-13: Ebenen einklappbar, Messen */
+.ls-ebenen-wahl > summary { display: none; }
+.ls-ebenen-wahl[open] > summary { margin-bottom: 0.3rem; }
+@media (max-width: 600px) {
+  .ls-ebenen-wahl > summary { display: inline-flex; list-style: none; cursor: pointer; padding: 0.35rem 0.7rem;
+                              font-size: 0.85rem; user-select: none; }
+  .ls-ebenen-wahl > summary::-webkit-details-marker { display: none; }
+  .ls-ebenen-wahl > summary::after { content: ' ▾'; color: var(--leise); }
+  .ls-ebenen-wahl[open] > summary::after { content: ' ▴'; }
+  .ls-knöpfe button { width: 2.75rem; height: 2.75rem; }
+  .ls-unten.links { font-size: 0.72rem; max-width: calc(100% - 1.4rem); }
+}
+
+
+/* ---------------------------------------------------------------- Einschätzung Leistung/Schutz (2026-12-13) */
+.hinweis-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.hinweis-eintrag { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); gap: 0.6rem; align-items: start;
+                   padding: 0.6rem 0.75rem; border-radius: var(--radius); background: var(--panel2);
+                   border: 1px solid var(--linie); border-left: 4px solid var(--leise); }
+.hinweis-eintrag p { margin: 0.15rem 0 0.4rem; }
+.hinweis-eintrag.schlecht { border-left-color: var(--fehler); }
+.hinweis-eintrag.warn { border-left-color: var(--warn); }
+.hinweis-eintrag.info { border-left-color: #60a5fa; }
+.hinweis-eintrag.gut { border-left-color: var(--ok); }
+.hinweis-symbol { font-size: 1.15rem; line-height: 1.3; text-align: center; }
+.sz-zusammenfassung { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: center; margin-top: 0.6rem; }
+.sz-chip { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 0.05rem 0.5rem; margin-left: 0.4rem;
+           border-radius: 1rem; border: 1px solid var(--linie); background: var(--panel2); color: var(--leise); }
+.sz-zusammenfassung .sz-chip { margin-left: 0; font-size: 0.85rem; }
+.sz-chip.schlecht { color: #fecaca; border-color: #7d2f2f; background: #2a1719; }
+.sz-chip.warn { color: var(--warn); border-color: #7a5d17; background: #2a2210; }
+.sz-chip.gut { color: var(--ok); border-color: #2f6b45; background: #15281d; }
+.sz-karte.schlecht { border-color: #7d2f2f; }
+.sz-karte.warn { border-color: #7a5d17; }
+.sz-gründe { margin: 0; padding-left: 1.1rem; font-size: 0.86rem; color: var(--text); }
+.sz-vorschlag { margin: 0; font-size: 0.86rem; background: #ffffff08; border-radius: 0.45rem; padding: 0.45rem 0.6rem; }
+.sz-verlauf { width: 100%; height: 8rem; display: block; }
+.sz-verlauf .sz-säule { fill: #4c3a86; }
+.sz-verlauf .sz-säule.hoch { fill: var(--fehler); }
+.sz-verlauf .lg-budget { stroke: var(--warn); stroke-dasharray: 6 5; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.sz-verlauf .lg-leer { fill: var(--leise); font-size: 11px; }
+
+.sz-kopf { grid-template-columns: auto minmax(0, 1fr); }
+.sz-kopf .ls-tun { grid-column: 1 / -1; justify-content: flex-start; }
+
+/* ---------------------------------------------------------------- Ranglisten, Profil-Einordnung (2026-12-13) */
+.buch-ranglisten-karte { margin-top: 1rem; }
+.buch-ranglisten { display: grid; gap: 0.8rem 1.2rem; grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr)); }
+.buch-ranglisten.schmal { grid-template-columns: 1fr; }
+.rl-liste h3 { font-size: 0.82rem; color: var(--leise); margin: 0 0 0.3rem; font-weight: 600; }
+.rl-liste ol { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.1rem; }
+.rl-liste li { font-size: 0.88rem; }
+.rl-liste li::marker { color: var(--leise); font-variant-numeric: tabular-nums; }
+.rl-name { border: 0; padding: 0.05rem 0.3rem; margin-right: 0.3rem; font-weight: 600; max-width: 9rem; overflow: hidden;
+           text-overflow: ellipsis; vertical-align: middle; }
+.rl-name:hover { color: #c4b5fd; }
+.profil-typ { margin: -0.4rem 0 0.8rem; color: var(--leise); font-size: 0.9rem; }
+.profil-wert small:last-child:not(:first-child) { font-size: 0.72rem; }
+.profil-woche { background: var(--panel2); border: 1px solid var(--linie); border-radius: 0.45rem; padding: 0.55rem 0.7rem;
+                margin-bottom: 1rem; }
+.profil-woche h3 { font-size: 0.85rem; margin: 0 0 0.35rem; color: var(--leise); }
+.profil-woche-wert { font-size: 0.9rem; color: var(--leise); }
+.profil-woche-wert b { color: var(--text); }
+.profil-vergleich-wahl { margin-top: 0.8rem; }
+#profil-vergleich-tabelle td.vorn { color: var(--ok); font-weight: 600; }
+.spieler-karte:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
+.leer-hinweis { grid-column: 1 / -1; text-align: center; padding: 1.5rem; }
+
+/* ---------------------------------------------------------------- Automatik (2026-12-13): Einstellraster */
+.einstellraster { display: grid; grid-template-columns: minmax(9rem, auto) minmax(0, 1fr); gap: 0.45rem 0.8rem;
+                  align-items: center; border: 1px solid var(--linie); border-radius: 0.5rem; padding: 0.6rem 0.8rem; margin: 0; }
+.einstellraster legend { padding: 0 0.3rem; color: var(--text); font-weight: 600; font-size: 0.88rem; }
+.einstellraster > span { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+@media (max-width: 520px) { .einstellraster { grid-template-columns: 1fr; } }
+.einstell-gruppen { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); align-items: start; }
+.einstellraster > span { flex-wrap: nowrap; }
+.einstellraster > span small { white-space: normal; }
+
+/* ---------------------------------------------------------------- Werkstatt, KI, Ausbau (2026-12-13) */
+.notiz-eintrag { all: unset; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem;
+                 width: 100%; cursor: pointer; border-radius: 0.35rem; padding: 0.3rem 0.4rem; }
+.notiz-eintrag:focus-visible { outline: 2px solid var(--akzent); outline-offset: 1px; }
+.notizliste li { padding: 0; }
+.notizliste li .zustand { width: 100%; margin-left: 0; }
+.notiz-ansicht { min-height: 55vh; max-height: 75vh; overflow: auto; background: #0d0c12; border: 1px solid var(--linie);
+                 border-radius: 0.45rem; padding: 0.7rem 1rem; line-height: 1.55; }
+.notiz-ansicht h3, .notiz-ansicht h4, .notiz-ansicht h5, .notiz-ansicht h6 { color: var(--text); margin: 0.9rem 0 0.4rem; }
+.notiz-ansicht h3 { font-size: 1.25rem; }
+.notiz-ansicht p { margin: 0.35rem 0; }
+.notiz-ansicht ul { margin: 0.3rem 0; padding-left: 1.3rem; }
+.notiz-ansicht code { background: var(--panel2); padding: 0 0.3rem; border-radius: 0.25rem; font-size: 0.88em; }
+.notiz-ansicht blockquote { margin: 0.4rem 0; padding-left: 0.8rem; border-left: 3px solid var(--akzent); color: var(--leise); }
+.aufgabe-werkzeuge { margin-top: 0.6rem; }
+.aufgabe.überfällig { border-color: #7d2f2f; }
+.aufgabe .fällig { color: var(--leise); }
+.aufgabe .fällig.schlecht { color: #fecaca; font-weight: 600; }
+.aufgabe-editor input, .aufgabe-editor textarea { width: 100%; font: inherit; color: var(--text); background: var(--panel);
+                 border: 1px solid var(--linie); border-radius: 0.45rem; padding: 0.4rem 0.6rem; }
+.spalte > p.neben { margin: 0.3rem 0; }
+.ablage-suche { margin: 0.4rem 0 0; width: min(28rem, 100%); }
+.ki-eingabe { align-items: stretch; }
+.ki-eingabe textarea { flex: 1; resize: vertical; min-height: 2.6rem; font: inherit; color: var(--text); background: var(--panel2);
+                       border: 1px solid var(--linie); border-radius: 0.45rem; padding: 0.45rem 0.8rem; }
+.ki-eingabe textarea:focus { outline: 2px solid var(--akzent); outline-offset: 1px; }
+.ki-wer { display: flex; align-items: center; gap: 0.5rem; }
+.ki-kopieren { margin-left: auto; font-size: 0.72rem; padding: 0 0.45rem; }
+.ki-leer { margin: auto; text-align: center; max-width: 32rem; }
+.ab-hilfen { gap: 0.4rem; }
+.ab-filter { gap: 0.3rem; }
+.ab-filter button.aktiv, .bereich-wahl button.aktiv { border-color: var(--akzent); background: #2a2140; color: var(--text); }
+#aufgabe-titel { flex: 1 1 14rem; margin-left: 0; width: auto; }
+.aufgabe-werkzeuge .filter { margin-left: 0; }
+[data-seite="notizen"].raster { grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); }
+[data-seite="notizen"] .breit2 { grid-column: auto; }
+@media (max-width: 800px) { [data-seite="notizen"].raster { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- Querschnitt (2026-12-13)
+   Sprunglink, Ladebalken, Fokus überall sichtbar, Handykopf in einer Zeile, weniger Bewegung auf Wunsch. */
+.sprung { position: absolute; left: 0.6rem; top: -3rem; z-index: 60; background: var(--akzent); color: #fff;
+          padding: 0.45rem 0.8rem; border-radius: 0.45rem; text-decoration: none; transition: top 0.15s; }
+.sprung:focus { top: 0.6rem; }
+main:focus { outline: none; }
+.ladebalken { position: fixed; left: 0; right: 0; top: 0; height: 3px; z-index: 70; pointer-events: none; opacity: 0;
+              background: linear-gradient(90deg, transparent, var(--akzent), #c4b5fd, transparent); background-size: 50% 100%;
+              background-repeat: no-repeat; transition: opacity 0.2s; }
+body.lädt .ladebalken { opacity: 1; animation: lade-lauf 1.1s linear infinite; }
+@keyframes lade-lauf { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+textarea:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
+kbd { font: 0.82em ui-monospace, Consolas, monospace; background: var(--panel2); border: 1px solid var(--linie);
+      border-bottom-width: 2px; border-radius: 0.3rem; padding: 0.05rem 0.35rem; }
+.hilfe-liste { grid-template-columns: auto 1fr; gap: 0.45rem 1rem; margin: 0.4rem 0 1rem; }
+.hilfe-liste dt { white-space: nowrap; }
+#hilfe { width: min(34rem, 94vw); }
+#ki-balken { width: 0; }
+@media (max-width: 640px) {
+  .kopf { gap: 0.4rem 0.6rem; }
+  .kopf .marke span { display: none; }
+  .reiter.gruppen { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; order: 3; width: 100%; }
+  .kopf-rechts { gap: 0.35rem; }
+  .kopf-rechts button { padding: 0.35rem 0.55rem; font-size: 0.85rem; }
+  #palette-knopf { display: none; }
+  .unterreiter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 0.4rem 0.7rem;
+                 scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+  .unterreiter button { scroll-snap-align: start; flex: none; }
+  .heute-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+  .heute-kachel strong { font-size: 1.35rem; }
+  button, select, input { min-height: 2.5rem; }
+  button.klein { min-height: 2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+                           transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+@media (max-width: 640px) { .tabelle.vergleich td small.trend { display: block; } .tabelle.vergleich { font-size: 0.85rem; } }

@@ -49,6 +49,79 @@ final class Wochenbilanz {
      */
     static Map<String, Object> build(long now, ZoneId zone, List<Metriken.Point> punkte,
             List<Map<String, Object>> spieler, List<?> chronik, List<Map<String, Object>> ereignisse) {
+        return build(now, zone, punkte, spieler, chronik, ereignisse, null);
+    }
+
+    /**
+     * Wie oben, dazu die Wochenwerte je Spieler aus den Tagesständen ({@link Spielerstand#zeitraum}, darf null sein):
+     * Ranglisten der Woche und Spielzeit je Spieler in dieser Woche statt nur „gesamt“ (2026-12-13).
+     */
+    static Map<String, Object> build(long now, ZoneId zone, List<Metriken.Point> punkte,
+            List<Map<String, Object>> spieler, List<?> chronik, List<Map<String, Object>> ereignisse,
+            Map<String, Object> woche) {
+        Map<String, Object> out = grund(now, zone, punkte, spieler, chronik, ereignisse);
+        if (woche == null || !Boolean.TRUE.equals(woche.get("vorhanden"))) {
+            out.put("woche", Map.of("vorhanden", false, "seit", woche == null ? "" : woche.getOrDefault("seit", "")));
+            return out;
+        }
+        Map<String, Object> w = new LinkedHashMap<>();
+        w.put("vorhanden", true);
+        w.put("seit", woche.get("seit"));
+        w.put("vollständig", woche.get("vollständig"));
+        w.put("summe", woche.get("summe"));
+        if (woche.get("vorher_spielzeit_s") instanceof Number v) {
+            w.put("vorher_spielzeit_s", v.longValue());
+        }
+        w.put("ranglisten", wochenRanglisten(woche, 5));
+        out.put("woche", w);
+        // Spielzeit dieser Woche an die aktiven Spieler hängen und danach sortieren – „gesamt“ bevorzugte Veteranen.
+        Map<String, Long> proSpieler = new HashMap<>();
+        if (woche.get("spieler") instanceof List<?> l) {
+            for (Object o : l) {
+                if (o instanceof Map<?, ?> m && m.get("uuid") instanceof String u && m.get("spielzeit_s") instanceof Number s) {
+                    proSpieler.put(u, s.longValue());
+                }
+            }
+        }
+        if (out.get("aktive_spieler") instanceof List<?> aktiv) {
+            List<Map<String, Object>> neu = new ArrayList<>();
+            for (Object o : aktiv) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> m = new LinkedHashMap<>((Map<String, Object>) o);
+                m.put("woche_s", proSpieler.getOrDefault(String.valueOf(m.get("uuid")), 0L));
+                neu.add(m);
+            }
+            neu.sort(Comparator.comparingLong((Map<String, Object> m) -> (Long) m.get("woche_s")).reversed());
+            out.put("aktive_spieler", neu);
+        }
+        return out;
+    }
+
+    /** Top {@code n} der Woche je Kategorie aus den Wochenwerten (nur wer dort etwas hat). Rein, testbar. */
+    static Map<String, Object> wochenRanglisten(Map<String, Object> woche, int n) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<Map<String, Object>> l = new ArrayList<>();
+        if (woche.get("spieler") instanceof List<?> raw) {
+            for (Object o : raw) {
+                if (o instanceof Map<?, ?> m) {
+                    Map<String, Object> c = new LinkedHashMap<>();
+                    m.forEach((k, v) -> c.put(String.valueOf(k), v));
+                    l.add(c);
+                }
+            }
+        }
+        for (String k : List.of("spielzeit_s", "abgebaut", "strecke_km", "mob_kills", "fortschritte")) {
+            List<Object> top = new ArrayList<>();
+            l.stream().filter(m -> m.get(k) instanceof Number x && x.doubleValue() > 0)
+                    .sorted((a, b) -> Double.compare(((Number) b.get(k)).doubleValue(), ((Number) a.get(k)).doubleValue()))
+                    .limit(n).forEach(m -> top.add(Map.of("name", m.get("name"), "uuid", m.get("uuid"), "wert", m.get(k))));
+            out.put(k, top);
+        }
+        return out;
+    }
+
+    private static Map<String, Object> grund(long now, ZoneId zone, List<Metriken.Point> punkte,
+            List<Map<String, Object>> spieler, List<?> chronik, List<Map<String, Object>> ereignisse) {
         LocalDate heute = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
         LocalDate erster = heute.minusDays(TAGE - 1L);
         long von = erster.atStartOfDay(zone).toInstant().toEpochMilli();
@@ -378,6 +451,18 @@ final class Wochenbilanz {
                     .append(")\n");
             if (!String.valueOf(bau.get("fleißigster")).isEmpty()) {
                 b.append("- Fleißigster Bauherr: ").append(bau.get("fleißigster")).append('\n');
+            }
+        }
+        if (w.get("woche") instanceof Map<?, ?> wo && Boolean.TRUE.equals(wo.get("vorhanden"))
+                && wo.get("ranglisten") instanceof Map<?, ?> r && r.get("spielzeit_s") instanceof List<?> top
+                && !top.isEmpty()) {
+            b.append("\n## Meiste Spielzeit diese Woche\n");
+            int platz = 1;
+            for (Object o : top) {
+                Map<?, ?> m = (Map<?, ?>) o;
+                long s = ((Number) m.get("wert")).longValue();
+                b.append(platz++).append(". ").append(m.get("name")).append(" – ").append(s / 3600).append(" h ")
+                        .append(s % 3600 / 60).append(" min\n");
             }
         }
         if (w.get("auszeichnungen") instanceof List<?> l && !l.isEmpty()) {

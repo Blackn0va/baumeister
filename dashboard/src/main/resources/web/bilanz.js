@@ -64,10 +64,24 @@ function zeichneBilanz() {
     el('span', {}, el('strong', { text: p.titel }), el('small', { class: 'neben', text: p.text })))));
   if (!preise.length) $('bz-preise').append(el('p', { class: 'neben', text: 'Diese Woche noch keine – vielleicht ja morgen.' }));
 
+  // Woche aus den Tagesständen (2026-12-13): Spielzeit dieser Woche statt „gesamt“, Ranglisten, Vergleich zur Vorwoche.
+  const wo = d.woche || {};
+  $('bz-spieler-info').textContent = wo.vorhanden ? 'nach Spielzeit dieser Woche' : 'nach Spielzeit gesamt';
+  $('bz-rl-seit').textContent = wo.vorhanden ? 'seit ' + bilanzDatum(wo.seit) + (wo['vollständig'] ? '' : ' (noch keine volle Woche)') : '';
+  zeichneRanglisten($('bz-ranglisten'), wo.vorhanden ? wo.ranglisten : {}, 'Ab morgen: Das Dashboard merkt sich einmal am Tag den Stand jedes Spielers und zeigt dann, wer diese Woche am meisten gespielt, abgebaut und erkundet hat.');
+  if (wo.vorhanden && wo.summe) {
+    let t = 'laut Spielstatistik ' + zahl(wo.summe.spielzeit_s / 3600, 1) + ' h';
+    if (wo.vorher_spielzeit_s != null && wo.vorher_spielzeit_s > 0) {
+      const p = Math.round((wo.summe.spielzeit_s - wo.vorher_spielzeit_s) / wo.vorher_spielzeit_s * 100);
+      t += ' · Vorwoche ' + zahl(wo.vorher_spielzeit_s / 3600, 1) + ' h (' + (p > 0 ? '+' : '') + p + ' %)';
+    }
+    $('bz-stunden-text').textContent += ' · ' + t;
+  }
   const spieler = d.aktive_spieler || [];
   $('bz-spieler').replaceChildren(...spieler.map((p, i) => el('li', {},
     el('span', { class: 'bz-platz', text: String(i + 1) }),
-    el('span', { class: 'ls-wer' }, el('strong', { text: p.name }), el('small', { class: 'neben', text: 'zuletzt ' + bilanzWann(p.zuletzt_ms) + ' · gesamt ' + dauerLang(p.spielzeit_s) })),
+    el('span', { class: 'ls-wer' }, el('strong', { text: p.name }), el('small', { class: 'neben', text: 'zuletzt ' + bilanzWann(p.zuletzt_ms)
+      + (p.woche_s != null ? ' · diese Woche ' + dauerLang(p.woche_s) : '') + ' · gesamt ' + dauerLang(p.spielzeit_s) })),
     p.uuid ? el('span', { class: 'ls-tun' }, el('button', { class: 'klein leise', text: 'Profil', onclick: () => { wechsle('spielerbuch'); zeigeProfil(p.uuid); } })) : null)));
   if (!spieler.length) $('bz-spieler').append(el('li', { class: 'neben', text: 'Diese Woche war niemand da.' }));
 

@@ -27,6 +27,10 @@ function el(tag, attrs, ...kinder) {
       else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
       else e.setAttribute(k, v);
     }
+    // Barrierefreiheit (2026-12-13): Knöpfe mit nur einem Zeichen (◎, ✕, ✎, +) lasen Bildschirmleser als „Kreis“
+    // oder gar nicht vor. Hat so ein Knopf einen title, wird der auch sein Name.
+    if (attrs.title && !attrs['aria-label'] && typeof attrs.text === 'string' && attrs.text.trim().length <= 2
+      && !/[A-Za-z0-9ÄÖÜäöü]/.test(attrs.text)) e.setAttribute('aria-label', attrs.title);
   }
   for (const k of kinder) {
     if (k == null) continue;
@@ -41,6 +45,32 @@ class Fehler extends Error {
   constructor(status, text) { super(text); this.status = status; }
 }
 
+// Ladeanzeige (2026-12-13): ein schmaler Balken oben, sobald eine Anfrage länger als 400 ms dauert. Vorher sah man
+// bei langsamen Antworten (Speicher messen, CoreProtect, Claude) nichts und klickte doppelt. Schnelle Abfragen des
+// Takts blitzen dank der Verzögerung nicht.
+let laufend = 0;
+let ladeTimer = null;
+function ladeStart() {
+  laufend++;
+  if (!ladeTimer) ladeTimer = setTimeout(() => document.body.classList.add('lädt'), 400);
+}
+function ladeEnde() {
+  laufend = Math.max(0, laufend - 1);
+  if (!laufend) { clearTimeout(ladeTimer); ladeTimer = null; document.body.classList.remove('lädt'); }
+}
+
+/**
+ * Verständliche Meldung je HTTP-Status (2026-12-13). Der Server liefert meist einen eigenen Satz – dann bleibt der.
+ * Ohne Satz (Proxy, abgestürzter Dienst, kaputtes JSON) stand vorher nur „Fehler 502“.
+ */
+function fehlerText(status, text) {
+  if (text && !/^Fehler \d+$/.test(text) && text !== 'Antwort unlesbar.') return text;
+  return { 0: 'Dashboard nicht erreichbar – Netz oder Dienst prüfen.', 400: 'Eingabe ungültig.', 403: 'Nicht erlaubt – Seite neu laden.',
+    404: 'Nicht gefunden.', 413: 'Zu groß.', 429: 'Zu viele Versuche – kurz warten.', 500: 'Fehler im Dashboard – Einzelheiten im Journal.',
+    502: 'Ein Dienst hinter dem Dashboard antwortet nicht.', 503: 'Gerade nicht verfügbar – gleich noch einmal.',
+    504: 'Zeitüberschreitung – der Dienst braucht zu lange.' }[status] || ('Fehler ' + status);
+}
+
 async function api(pfad, felder, wiederholt) {
   const opt = { credentials: 'same-origin', headers: {} };
   if (felder) {
@@ -50,15 +80,20 @@ async function api(pfad, felder, wiederholt) {
     opt.body = new URLSearchParams(felder).toString();
   }
   let antwort;
-  try {
-    antwort = await fetch('/api/' + pfad, opt);
-  } catch (e) {
-    verbindung('fehler');
-    throw new Fehler(0, 'Dashboard nicht erreichbar.');
-  }
-  verbindung('ok');
   let daten = {};
-  try { daten = await antwort.json(); } catch (e) { daten = { ok: false, fehler: 'Antwort unlesbar.' }; }
+  ladeStart();
+  try {
+    try {
+      antwort = await fetch('/api/' + pfad, opt);
+    } catch (e) {
+      verbindung('fehler');
+      throw new Fehler(0, fehlerText(0));
+    }
+    verbindung('ok');
+    try { daten = await antwort.json(); } catch (e) { daten = { ok: false, fehler: 'Antwort unlesbar.' }; }
+  } finally {
+    ladeEnde();
+  }
   if (antwort.status === 401 && pfad !== 'anmelden') {
     zeigeAnmeldung();
     throw new Fehler(401, 'Nicht angemeldet.');
@@ -69,7 +104,7 @@ async function api(pfad, felder, wiederholt) {
     throw new Fehler(428, 'Nicht bestätigt – Aktion abgebrochen.');
   }
   if (!antwort.ok || daten.ok === false) {
-    throw new Fehler(antwort.status, daten.fehler || ('Fehler ' + antwort.status));
+    throw new Fehler(antwort.status, fehlerText(antwort.status, daten.fehler));
   }
   return daten;
 }
@@ -84,6 +119,8 @@ function melde(text, fehler) {
   const m = $('meldung');
   m.textContent = text;
   m.className = 'meldung' + (fehler ? ' fehler' : '');
+  // Fehler als alert: Bildschirmleser unterbrechen dafür, gewöhnliche Meldungen warten (status).
+  m.setAttribute('role', fehler ? 'alert' : 'status');
   m.hidden = false;
   clearTimeout(meldungTimer);
   meldungTimer = setTimeout(() => { m.hidden = true; }, fehler ? 9000 : 5000);
@@ -187,12 +224,19 @@ function wechsle(name) {
   history.replaceState(null, '', '#' + encodeURIComponent(name));
   const gruppe = bereichVon(name);
   zuletzt[gruppe] = name;
-  for (const b of document.querySelectorAll('[data-gruppe]')) b.classList.toggle('aktiv', b.dataset.gruppe === gruppe);
+  for (const b of document.querySelectorAll('[data-gruppe]')) {
+    b.classList.toggle('aktiv', b.dataset.gruppe === gruppe);
+    b.setAttribute('aria-selected', String(b.dataset.gruppe === gruppe));
+    b.tabIndex = b.dataset.gruppe === gruppe ? 0 : -1;
+  }
   $('konto-knopf').classList.toggle('aktiv', gruppe === 'konto');
   const unter = $('unterreiter');
   unter.replaceChildren(...BEREICHE[gruppe].map(([seite, text]) => el('button', {
     role: 'tab', class: seite === name ? 'aktiv' : '', text, onclick: () => wechsle(seite),
+    'aria-selected': String(seite === name), tabindex: seite === name ? '0' : '-1', 'aria-controls': 'inhalt',
   })));
+  const aktiv = unter.querySelector('.aktiv');
+  if (aktiv && aktiv.scrollIntoView && unter.scrollWidth > unter.clientWidth) aktiv.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   unter.hidden = BEREICHE[gruppe].length < 2;
   for (const s of document.querySelectorAll('[data-seite]')) s.hidden = s.dataset.seite !== name;
   if (name === 'konsole') { starteLog(); $('befehl').focus(); } else { stoppeLog(); }
@@ -225,6 +269,42 @@ function wechsle(name) {
   if (name === 'erreichbarkeit') ladeErreichbarkeit();
 }
 
+// ---------------------------------------------------------------- Tastatur (2026-12-13)
+
+// Reiterleisten mit Pfeiltasten (WAI-ARIA Tabs): Links/Rechts wandern und öffnen, Pos1/Ende springen. Vorher musste
+// man sich mit Tab durch bis zu zwölf Unterreiter hangeln.
+document.addEventListener('keydown', (ev) => {
+  const leiste = ev.target.closest && ev.target.closest('[role="tablist"]');
+  if (!leiste || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+  const reiter = [...leiste.querySelectorAll('[role="tab"]')].filter((x) => !x.hidden);
+  const i = reiter.indexOf(ev.target);
+  if (i < 0) return;
+  ev.preventDefault();
+  const j = ev.key === 'Home' ? 0 : ev.key === 'End' ? reiter.length - 1 : (i + (ev.key === 'ArrowRight' ? 1 : -1) + reiter.length) % reiter.length;
+  reiter[j].click();
+  const neu = [...leiste.querySelectorAll('[role="tab"]')].filter((x) => !x.hidden)[j];
+  if (neu) neu.focus();
+});
+
+function inEingabe(t) {
+  return t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+}
+
+// Kurzbefehle: ? zeigt die Hilfe, Alt+1…4 wechselt den Bereich. Nicht in Eingabefeldern, nicht über Dialogen.
+document.addEventListener('keydown', (ev) => {
+  if ($('app').hidden || document.querySelector('dialog[open]')) return;
+  if (ev.key === '?' && !inEingabe(ev.target)) { ev.preventDefault(); $('hilfe').showModal(); return; }
+  if (ev.altKey && !ev.ctrlKey && /^[1-4]$/.test(ev.key)) {
+    ev.preventDefault();
+    const g = ['system', 'minecraft', 'werkstatt', 'mcp'][Number(ev.key) - 1];
+    wechsle(zuletzt[g]);
+    const t = document.querySelector('[data-gruppe="' + g + '"]');
+    if (t) t.focus();
+  }
+});
+$('hilfe-zu').addEventListener('click', () => $('hilfe').close());
+$('hilfe-knopf').addEventListener('click', () => $('hilfe').showModal());
+
 // ---------------------------------------------------------------- Takt
 
 // Seiten, die Zustand aus /api/status zeigen (Rechner, Dienste, Minecraft, Spieler online). Vorher fragte jeder offene
@@ -241,6 +321,8 @@ function starteTakt() {
     if (document.hidden) return;
     taktZähler++;
     if (STATUS_SEITEN.has(zustand.reiter) || !$('planleiste').hidden || taktZähler % 3 === 0) ladeÜbersicht();
+    // Ampeln und Vergleich ändern sich langsam: auf der Übersicht jede Minute statt nur beim Seitenwechsel.
+    if (zustand.reiter === 'übersicht' && taktZähler % 12 === 0) ladeHeute();
   }, 5000);
 }
 
@@ -855,7 +937,11 @@ async function ladeKnoten() {
 
 // ---------------------------------------------------------------- KI
 
-const ki = { verlauf: [] };
+// Gespräch überlebt Seitenwechsel und Neuladen im selben Tab (sessionStorage, 2026-12-13) – vorher war es nach einem
+// versehentlichen F5 weg, samt der Kosten, die es gekostet hat. Nur im Tab, nie auf dem Server.
+const KI_SPEICHER = 'ki.verlauf';
+const ki = { verlauf: (() => { try { return JSON.parse(sessionStorage.getItem(KI_SPEICHER) || '[]'); } catch (e) { return []; } })() };
+function merkeKi() { try { sessionStorage.setItem(KI_SPEICHER, JSON.stringify(ki.verlauf.slice(-60))); } catch (e) { /* voll oder privat: dann eben nicht */ } }
 
 async function ladeKi() {
   let d;
@@ -883,10 +969,31 @@ async function ladeKi() {
 function zeichneKi() {
   const box = $('ki-verlauf');
   box.replaceChildren(...ki.verlauf.map((t) => el('div', { class: 'ki-nachricht ' + t.rolle },
-    el('div', { class: 'ki-wer', text: t.rolle === 'user' ? 'Du' : (t.wer || 'KI') }),
+    el('div', { class: 'ki-wer' }, t.rolle === 'user' ? 'Du' : (t.wer || 'KI'),
+      t.rolle === 'assistant' ? el('button', { class: 'klein leise ki-kopieren', text: 'Kopieren', 'aria-label': 'Antwort kopieren', onclick: async () => {
+        try { await navigator.clipboard.writeText(t.text); melde('Antwort kopiert.'); } catch (e) { melde('Kopieren nicht erlaubt – Text markieren und Strg+C.', true); }
+      } }) : null),
     el('div', { class: 'ki-text', text: t.text }))));
+  if (!ki.verlauf.length) box.append(el('p', { class: 'neben ki-leer', text: 'Noch keine Frage. Tipp: Enter sendet, Umschalt+Enter macht eine neue Zeile; das Gespräch bleibt in diesem Tab erhalten.' }));
   box.scrollTop = box.scrollHeight;
+  $('ki-notiz').disabled = !ki.verlauf.length;
+  merkeKi();
 }
+zeichneKi();
+$('ki-frage').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $('kiformular').requestSubmit(); }
+});
+$('ki-frage').addEventListener('input', () => {
+  const n = $('ki-frage').value.length;
+  $('ki-zähler').textContent = n > 500 ? n.toLocaleString('de-DE') + ' / 20.000 Zeichen' : '';
+});
+$('ki-notiz').addEventListener('click', (e) => aktion(e.target, async () => {
+  const jetzt = new Date();
+  const name = 'KI-Gespräch ' + jetzt.toISOString().slice(0, 10) + ' ' + String(jetzt.getHours()).padStart(2, '0') + '-' + String(jetzt.getMinutes()).padStart(2, '0');
+  const text = '# ' + name + '\n\n' + ki.verlauf.map((t) => '## ' + (t.rolle === 'user' ? 'Frage' : 'Antwort' + (t.wer ? ' (' + t.wer + ')' : '')) + '\n\n' + t.text).join('\n\n') + '\n';
+  await api('werkstatt/notiz', { projekt: 'dev01', name, text });
+  return 'Als Notiz gespeichert: dev01 / ' + name;
+}));
 
 $('ki-ziel').addEventListener('change', () => {
   $('ki-modell').hidden = $('ki-ziel').value !== 'claude';
@@ -1046,22 +1153,87 @@ $('apiformular').addEventListener('submit', async (ev) => {
 
 // ---------------------------------------------------------------- Werkstatt: Notizen
 
-const notiz = { projekt: '', name: '', original: '' };
+const notiz = { projekt: '', name: '', original: '', alle: [] };
 
 async function ladeNotizen() {
   let d;
   try { d = await api('werkstatt/notizen'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
-  zeigeNotizListe(d.notizen.map((n) => ({ projekt: n.projekt, name: n.name, unter: bytes(n.bytes) + ' · ' + zeit(n['geändert_ms']) })));
+  notiz.alle = d.notizen;
+  // Projektfilter (2026-12-13): Bei vielen Projekten war die Liste ein Durcheinander nach Änderungszeit.
+  const sel = $('notiz-projekt-filter');
+  const projekte = [...new Set(d.notizen.map((n) => n.projekt))].sort();
+  const alt = sel.value;
+  sel.replaceChildren(el('option', { value: '', text: 'alle Projekte' }), ...projekte.map((x) => el('option', { value: x, text: x })));
+  sel.value = projekte.includes(alt) ? alt : '';
+  if ($('notiz-suche').value.trim().length >= 2) { sucheNotizen(); return; }
+  zeigeNotizListe(d.notizen.filter((n) => !sel.value || n.projekt === sel.value)
+    .map((n) => ({ projekt: n.projekt, name: n.name, unter: bytes(n.bytes) + ' · ' + zeit(n['geändert_ms']) })));
 }
 
 function zeigeNotizListe(liste) {
   const ul = $('notiz-liste');
+  // Tastatur (2026-12-13): Einträge sind jetzt Knöpfe – vorher nur per Maus wählbar.
   ul.replaceChildren(...liste.map((n) => el('li', {
     class: n.projekt === notiz.projekt && n.name === notiz.name ? 'gewählt' : '',
-    onclick: () => öffneNotiz(n.projekt, n.name),
-  }, el('span', { class: 'projekt-marke', text: n.projekt }), n.name, el('span', { class: 'zustand', text: n.unter || '' }))));
-  if (!liste.length) ul.append(el('li', { class: 'neben', text: 'Noch keine Notizen.' }));
+  }, el('button', { class: 'notiz-eintrag', 'aria-current': n.projekt === notiz.projekt && n.name === notiz.name ? 'true' : 'false',
+    onclick: () => öffneNotiz(n.projekt, n.name) },
+  el('span', { class: 'projekt-marke', text: n.projekt }), ' ', n.name, el('span', { class: 'zustand', text: n.unter || '' })))));
+  if (!liste.length) ul.append(el('li', { class: 'neben', text: $('notiz-suche').value.trim() ? 'Keine Notiz enthält alle Wörter.' : 'Noch keine Notizen – unten eine anlegen.' }));
 }
+
+// Markdown-Vorschau ohne innerHTML (2026-12-13): Überschriften, Listen, Zitate, Codeblöcke, `Code` und **fett** als
+// DOM-Knoten mit textContent. Links bleiben Text – eine Notiz kann von Claude über MCP kommen, ein href wäre ein Weg
+// für javascript:-Adressen. Vorher gab es nur das Eingabefeld; lange Notizen waren schwer zu lesen.
+function inlineMarkdown(text) {
+  const frag = document.createDocumentFragment();
+  const teile = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/);
+  for (const t of teile) {
+    if (!t) continue;
+    if (t.startsWith('`') && t.endsWith('`') && t.length > 2) frag.append(el('code', { text: t.slice(1, -1) }));
+    else if (t.startsWith('**') && t.endsWith('**') && t.length > 4) frag.append(el('strong', { text: t.slice(2, -2) }));
+    else frag.append(t);
+  }
+  return frag;
+}
+function markdownAnsicht(text) {
+  const frag = document.createDocumentFragment();
+  const zeilen = text.split('\n');
+  let liste = null;
+  let code = null;
+  for (const z of zeilen) {
+    if (z.trim().startsWith('```')) {
+      if (code) { frag.append(code); code = null; } else { liste = null; code = el('pre', { class: 'log kurz' }); }
+      continue;
+    }
+    if (code) { code.append(z + '\n'); continue; }
+    const h = /^(#{1,4})\s+(.*)$/.exec(z);
+    const li = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(z);
+    if (h) { liste = null; frag.append(el('h' + Math.min(6, h[1].length + 2), null, inlineMarkdown(h[2]))); continue; }
+    if (li) {
+      if (!liste) { liste = el('ul'); frag.append(liste); }
+      liste.append(el('li', null, inlineMarkdown(li[1].replace(/^\[( |x)\]\s*/i, (m, x) => (x.trim() ? '☑ ' : '☐ ')))));
+      continue;
+    }
+    liste = null;
+    if (z.startsWith('>')) { frag.append(el('blockquote', null, inlineMarkdown(z.replace(/^>\s?/, '')))); continue; }
+    if (z.trim()) frag.append(el('p', null, inlineMarkdown(z)));
+  }
+  if (code) frag.append(code);
+  return frag;
+}
+function zeigeVorschau(an) {
+  $('notiz-vorschau').setAttribute('aria-pressed', String(an));
+  $('notiz-vorschau').textContent = an ? 'Bearbeiten' : 'Vorschau';
+  $('notiz-ansicht').hidden = !an;
+  $('notiz-text').hidden = an;
+  if (an) $('notiz-ansicht').replaceChildren(markdownAnsicht($('notiz-text').value));
+}
+$('notiz-vorschau').addEventListener('click', () => zeigeVorschau($('notiz-ansicht').hidden));
+$('notiz-projekt-filter').addEventListener('change', ladeNotizen);
+// Ungespeicherte Notiz: beim Schließen oder Neuladen des Tabs nachfragen (der Browser zeigt seinen eigenen Text).
+window.addEventListener('beforeunload', (ev) => {
+  if (notiz.name && !$('notiz-text').disabled && $('notiz-text').value !== notiz.original) { ev.preventDefault(); ev.returnValue = ''; }
+});
 
 async function öffneNotiz(projekt, name) {
   if (notiz.name && $('notiz-text').value !== notiz.original
@@ -1078,11 +1250,18 @@ function setzeNotiz(projekt, name, text) {
   $('notiz-text').value = text;
   $('notiz-text').disabled = false;
   $('notiz-löschen').disabled = false;
+  $('notiz-vorschau').disabled = false;
   $('notiz-speichern').disabled = true;
+  $('notiz-status').textContent = text.length.toLocaleString('de-DE') + ' Zeichen';
+  zeigeVorschau(false);
   ladeNotizen();
 }
 
-$('notiz-text').addEventListener('input', () => { $('notiz-speichern').disabled = $('notiz-text').value === notiz.original; });
+$('notiz-text').addEventListener('input', () => {
+  const geändert = $('notiz-text').value !== notiz.original;
+  $('notiz-speichern').disabled = !geändert;
+  $('notiz-status').textContent = $('notiz-text').value.length.toLocaleString('de-DE') + ' Zeichen' + (geändert ? ' · ungespeichert' : '');
+});
 $('notiz-text').addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); $('notiz-speichern').click(); }
 });
@@ -1090,6 +1269,7 @@ $('notiz-speichern').addEventListener('click', (ev) => aktion(ev.target, async (
   await api('werkstatt/notiz', { projekt: notiz.projekt, name: notiz.name, text: $('notiz-text').value });
   notiz.original = $('notiz-text').value;
   $('notiz-speichern').disabled = true;
+  $('notiz-status').textContent = 'gespeichert ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   ladeNotizen();
   return 'Gespeichert.';
 }));
@@ -1100,6 +1280,9 @@ $('notiz-löschen').addEventListener('click', async (ev) => {
     Object.assign(notiz, { projekt: '', name: '', original: '' });
     $('notiz-text').value = '';
     $('notiz-text').disabled = true;
+    $('notiz-vorschau').disabled = true;
+    zeigeVorschau(false);
+    $('notiz-status').textContent = '';
     $('notiz-titel').textContent = 'Keine Notiz gewählt';
     ladeNotizen();
     return 'Gelöscht.';
@@ -1117,16 +1300,17 @@ $('notiz-neu-formular').addEventListener('submit', (ev) => {
   });
 });
 let suchTimer = null;
+async function sucheNotizen() {
+  const q = $('notiz-suche').value.trim();
+  if (q.length < 2) { ladeNotizen(); return; }
+  try {
+    const d = await api('werkstatt/suche?q=' + encodeURIComponent(q) + '&projekt=' + encodeURIComponent($('notiz-projekt-filter').value));
+    zeigeNotizListe(d.treffer.map((t) => ({ projekt: t.projekt, name: t.name, unter: 'Z. ' + t.zeile + ': ' + t.text + (t.treffer > 1 ? ' (' + t.treffer + ' Treffer)' : '') })));
+  } catch (e) { melde(e.message, true); }
+}
 $('notiz-suche').addEventListener('input', () => {
   clearTimeout(suchTimer);
-  suchTimer = setTimeout(async () => {
-    const q = $('notiz-suche').value.trim();
-    if (q.length < 2) { ladeNotizen(); return; }
-    try {
-      const d = await api('werkstatt/suche?q=' + encodeURIComponent(q));
-      zeigeNotizListe(d.treffer.map((t) => ({ projekt: t.projekt, name: t.name, unter: 'Z. ' + t.zeile + ': ' + t.text })));
-    } catch (e) { melde(e.message, true); }
-  }, 300);
+  suchTimer = setTimeout(sucheNotizen, 300);
 });
 
 // ---------------------------------------------------------------- Werkstatt: Aufgaben
@@ -1139,44 +1323,94 @@ async function ladeAufgaben() {
   const projekte = [...new Set(d.aufgaben.map((a) => a.projekt))].sort();
   filter.replaceChildren(el('option', { value: '', text: 'alle Projekte' }), ...projekte.map((p) => el('option', { value: p, text: p })));
   filter.value = projekte.includes(gewählt) ? gewählt : '';
+  aufgaben.alle = d.aufgaben;
+  zeigeAufgaben();
+}
+
+// Suche, Ansicht und Fälligkeit (2026-12-13): Bei vielen Aufgaben fand man nichts, und „bis Freitag“ stand
+// höchstens im Text. Gefiltert wird im Browser – die Liste ist ohnehin vollständig geladen.
+const aufgaben = { alle: [], bearbeiten: null };
+function zeigeAufgaben() {
+  const filter = $('aufgabe-filter').value;
+  const q = $('aufgabe-suche').value.toLowerCase().trim();
+  const ansicht = $('aufgabe-ansicht').value;
   const rang = { hoch: 0, normal: 1, niedrig: 2 };
-  const liste = d.aufgaben.filter((a) => !filter.value || a.projekt === filter.value)
-    .sort((a, b) => rang[a.prio] - rang[b.prio] || b['geändert_ms'] - a['geändert_ms']);
+  const liste = aufgaben.alle.filter((a) => (!filter || a.projekt === filter)
+      && (!q || (a.titel + ' ' + (a.text || '') + ' #' + a.id).toLowerCase().includes(q))
+      && (ansicht !== 'hoch' || a.prio === 'hoch') && (ansicht !== 'überfällig' || a['überfällig']))
+    .sort((a, b) => (b['überfällig'] - a['überfällig']) || rang[a.prio] - rang[b.prio] || b['geändert_ms'] - a['geändert_ms']);
   for (const st of ['offen', 'läuft', 'erledigt']) {
     const teil = liste.filter((a) => a.status === st);
     $('anz-' + st).textContent = teil.length;
     $('spalte-' + st).replaceChildren(...teil.map(aufgabenKarte));
+    if (!teil.length) $('spalte-' + st).append(el('p', { class: 'neben', text: st === 'erledigt' ? 'Noch nichts erledigt.' : 'Nichts hier.' }));
   }
+  const über = aufgaben.alle.filter((a) => a['überfällig']).length;
+  $('aufgabe-info').textContent = liste.length + ' von ' + aufgaben.alle.length + ' Aufgaben' + (über ? ' · ' + über + ' überfällig' : '');
+}
+
+function fälligText(a) {
+  if (!a['fällig']) return '';
+  const [y, m, d] = a['fällig'].split('-');
+  return (a['überfällig'] ? '⚠ überfällig seit ' : 'fällig ') + d + '.' + m + '.' + (y !== String(new Date().getFullYear()) ? y : '');
 }
 
 function aufgabenKarte(a) {
+  if (aufgaben.bearbeiten === a.id) return aufgabenEditor(a);
   const weiter = { offen: ['läuft', 'Starten'], 'läuft': ['erledigt', 'Erledigt'], erledigt: ['offen', 'Wieder öffnen'] }[a.status];
-  return el('div', { class: 'aufgabe prio-' + a.prio },
+  return el('div', { class: 'aufgabe prio-' + a.prio + (a['überfällig'] ? ' überfällig' : '') },
     el('div', { class: 'zeile' }, el('span', { class: 'projekt-marke', text: a.projekt }), el('strong', { text: a.titel })),
     a.text ? el('p', { class: 'neben', text: a.text }) : null,
+    a['fällig'] ? el('small', { class: a['überfällig'] ? 'fällig schlecht' : 'fällig', text: fälligText(a) }) : null,
     el('div', { class: 'zeile' },
       el('small', { class: 'neben', text: '#' + a.id + ' · ' + a.prio + ' · ' + zeit(a['geändert_ms']) }),
       el('button', { class: 'klein', text: weiter[1], onclick: (e) => aktion(e.target, async () => {
         await api('werkstatt/aufgabe-ändern', { id: a.id, status: weiter[0] }); ladeAufgaben(); return null;
       }) }),
-      el('button', { class: 'klein leise', text: '✎', title: 'Beschreibung bearbeiten', onclick: async (e) => {
-        const text = prompt('Beschreibung', a.text || '');
-        if (text === null) return;
-        aktion(e.target, async () => { await api('werkstatt/aufgabe-ändern', { id: a.id, text }); ladeAufgaben(); return null; });
+      el('button', { class: 'klein leise', text: '✎', title: 'Bearbeiten', 'aria-label': 'Aufgabe ' + a.titel + ' bearbeiten', onclick: () => {
+        aufgaben.bearbeiten = a.id; zeigeAufgaben();
+        const t = document.querySelector('.aufgabe-editor input'); if (t) t.focus();
       } }),
-      el('button', { class: 'klein gefahr', text: '✕', title: 'Löschen', onclick: async (e) => {
+      el('button', { class: 'klein gefahr', text: '✕', title: 'Löschen', 'aria-label': 'Aufgabe ' + a.titel + ' löschen', onclick: async (e) => {
         if (!await frage('Aufgabe löschen?', a.titel)) return;
         aktion(e.target, async () => { await api('werkstatt/aufgabe-löschen', { id: a.id }); ladeAufgaben(); return null; });
       } })));
 }
 
-$('aufgabe-filter').addEventListener('change', ladeAufgaben);
+/** Bearbeiten direkt in der Karte statt prompt(): Titel, Text, Priorität, Fälligkeit; Esc bricht ab. */
+function aufgabenEditor(a) {
+  const titel = el('input', { value: a.titel, maxlength: '200', 'aria-label': 'Titel', required: 'required' });
+  const text = el('textarea', { rows: '3', maxlength: '20000', 'aria-label': 'Beschreibung' });
+  text.value = a.text || '';
+  const prio = el('select', { 'aria-label': 'Priorität' }, ...['hoch', 'normal', 'niedrig'].map((x) => el('option', { value: x, text: x })));
+  prio.value = a.prio;
+  const fällig = el('input', { type: 'date', value: a['fällig'] || '', 'aria-label': 'Fällig am' });
+  const form = el('form', { class: 'aufgabe aufgabe-editor stapel' }, titel, text, el('div', { class: 'zeile' }, prio, fällig),
+    el('div', { class: 'zeile' }, el('button', { type: 'submit', class: 'klein primär', text: 'Speichern' }),
+      el('button', { type: 'button', class: 'klein leise', text: 'Abbrechen', onclick: () => { aufgaben.bearbeiten = null; zeigeAufgaben(); } })));
+  form.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { aufgaben.bearbeiten = null; zeigeAufgaben(); } });
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    aktion(ev.submitter, async () => {
+      await api('werkstatt/aufgabe-ändern', { id: a.id, titel: titel.value.trim(), text: text.value, prio: prio.value, 'fällig': fällig.value });
+      aufgaben.bearbeiten = null;
+      ladeAufgaben();
+      return 'Gespeichert.';
+    });
+  });
+  return form;
+}
+
+$('aufgabe-filter').addEventListener('change', zeigeAufgaben);
+$('aufgabe-suche').addEventListener('input', zeigeAufgaben);
+$('aufgabe-ansicht').addEventListener('change', zeigeAufgaben);
 $('aufgabe-formular').addEventListener('submit', (ev) => {
   ev.preventDefault();
   aktion(ev.submitter, async () => {
     await api('werkstatt/aufgabe', { projekt: $('aufgabe-projekt').value.trim(), titel: $('aufgabe-titel').value.trim(),
-      prio: $('aufgabe-prio').value });
+      prio: $('aufgabe-prio').value, 'fällig': $('aufgabe-fällig').value });
     $('aufgabe-titel').value = '';
+    $('aufgabe-fällig').value = '';
     ladeAufgaben();
     return null;
   });
@@ -1207,8 +1441,18 @@ async function ladeAblage() {
         if (!await frage('Datei löschen?', f.projekt + ' / ' + f.name + ' ' + f.version)) return;
         aktion(e.target, async () => { await api('ablage/löschen', { id: f.id }); ladeAblage(); return 'Gelöscht.'; });
       } })))));
-  if (!d.dateien.length) $('ablage-tabelle').append(el('tr', null, el('td', { colspan: '7', class: 'neben', text: 'Noch leer.' })));
+  if (!d.dateien.length) $('ablage-tabelle').append(el('tr', null, el('td', { colspan: '7', class: 'neben', text: 'Noch leer – oben eine Datei hochladen.' })));
+  filtereAblage();
 }
+
+// Suche in der Ablage (2026-12-13): blendet Zeilen aus, statt neu zu laden – die Liste ist vollständig da.
+function filtereAblage() {
+  const q = $('ablage-suche').value.toLowerCase().trim();
+  for (const tr of $('ablage-tabelle').children) {
+    if (tr.children.length > 1) tr.hidden = !!q && !tr.textContent.toLowerCase().includes(q);
+  }
+}
+$('ablage-suche').addEventListener('input', filtereAblage);
 
 $('ablage-formular').addEventListener('submit', (ev) => {
   ev.preventDefault();
@@ -1352,10 +1596,19 @@ function hinweis(e) {
   while (stapel.children.length > 4) stapel.firstChild.remove();
 }
 
+/**
+ * Ereignisse alle 2,5 s im Leitstand (Live-Reiter), sonst alle 7,5 s (2026-12-13). Vorher fragte jeder offene Tab auf
+ * jeder Seite alle 2,5 s nach – für Hinweise unten rechts reicht ein Drittel davon.
+ */
 function starteLive() {
   clearInterval(live.timer);
   holeEreignisse();
-  live.timer = setInterval(() => { if (!document.hidden && !$('app').hidden) holeEreignisse(); }, 2500);
+  let n = 0;
+  live.timer = setInterval(() => {
+    n++;
+    if (document.hidden || $('app').hidden) return;
+    if (zustand.reiter === 'leitstand' || n % 3 === 0) holeEreignisse();
+  }, 2500);
 }
 
 // ---------------------------------------------------------------- Verlauf (Übersicht)
@@ -1504,14 +1757,60 @@ async function ladeSpielerbuch() {
   buch.spieler = d.spieler;
   buch.online = d.online || [];
   zeichneSpielerbuch();
+  ladeRanglisten();
+}
+
+// Ranglisten (2026-12-13): „für immer“ aus dem Spielerbuch, „diese Woche“ aus den Tagesständen (Spielerstand.java).
+// Vorher gab es nur die sortierte Kartenliste – wer in welcher Disziplin vorn liegt, sah man nur einzeln.
+const RL_NAMEN = { spielzeit_s: 'Spielzeit', abgebaut: 'Abgebaut', strecke_km: 'Strecke', mob_kills: 'Monster besiegt',
+  hergestellt: 'Hergestellt', fortschritte: 'Fortschritte', tode: 'Tode' };
+function rlWert(k, v) {
+  if (k === 'spielzeit_s') return dauerLang(v);
+  if (k === 'strecke_km') return zahl(v, 1) + ' km';
+  return Number(v).toLocaleString('de-DE');
+}
+function zeichneRanglisten(box, listen, leerText) {
+  const karten = Object.entries(listen || {}).filter(([, l]) => l.length).map(([k, l]) => el('div', { class: 'rl-liste' },
+    el('h3', { text: RL_NAMEN[k] || k }),
+    el('ol', null, ...l.map((x) => el('li', null, el('button', { class: 'leise rl-name', text: x.name, title: 'Profil öffnen',
+      onclick: () => { if (x.uuid) { if (zustand.reiter !== 'spielerbuch') wechsle('spielerbuch'); zeigeProfil(x.uuid); } } }),
+    el('span', { class: 'neben', text: rlWert(k, x.wert) }))))));
+  box.replaceChildren(...karten);
+  if (!karten.length) box.append(el('p', { class: 'neben', text: leerText }));
+}
+buch.rl = 'gesamt';
+async function ladeRanglisten() {
+  let d;
+  try { d = await api('spielerbuch/ranglisten'); } catch (e) { return; }
+  buch.ranglisten = d;
+  zeigeRanglisten();
+}
+function zeigeRanglisten() {
+  const d = buch.ranglisten;
+  if (!d) return;
+  const woche = buch.rl === 'woche';
+  $('buch-rl-info').textContent = woche ? (d.woche_seit ? 'seit ' + bilanzDatum(d.woche_seit) : '') : 'seit dem ersten Besuch';
+  zeichneRanglisten($('buch-ranglisten'), woche ? d.woche : d.gesamt, woche
+    ? 'Noch keine Wochenwerte – das Dashboard merkt sich einmal am Tag den Stand und vergleicht ab dem zweiten Tag.'
+    : 'Noch keine Spieler im Buch.');
+}
+for (const b of document.querySelectorAll('[data-rl]')) {
+  b.addEventListener('click', () => {
+    buch.rl = b.dataset.rl;
+    for (const x of document.querySelectorAll('[data-rl]')) { x.classList.toggle('aktiv', x === b); x.setAttribute('aria-pressed', String(x === b)); }
+    zeigeRanglisten();
+  });
 }
 
 function zeichneSpielerbuch() {
   const q = $('buch-suche').value.toLowerCase().trim();
   const nach = $('buch-sortierung').value;
-  const liste = buch.spieler.filter((p) => !q || p.name.toLowerCase().includes(q))
+  const zr = $('buch-zeitraum').value;
+  const wocheAb = Date.now() - 7 * 86400000;
+  const liste = buch.spieler.filter((p) => (!q || p.name.toLowerCase().includes(q))
+      && (zr !== 'online' || buch.online.includes(p.name)) && (zr !== 'woche' || buch.online.includes(p.name) || p.zuletzt_ms >= wocheAb))
     .sort((a, b) => (b[nach] || 0) - (a[nach] || 0));
-  $('buch-anzahl').textContent = buch.spieler.length + ' Spieler · ' + buch.online.length + ' online';
+  $('buch-anzahl').textContent = buch.spieler.length + ' Spieler · ' + buch.online.length + ' online' + (liste.length !== buch.spieler.length ? ' · ' + liste.length + ' gezeigt' : '');
   const max = Math.max(1, ...liste.map((p) => p[nach] || 0));
   $('buch-raster').replaceChildren(...liste.map((p, i) => {
     const on = buch.online.includes(p.name);
@@ -1522,16 +1821,21 @@ function zeichneSpielerbuch() {
     const füllung = el('div');
     füllung.style.width = (nach === 'zuletzt_ms' ? 100 : 100 * (p[nach] || 0) / max).toFixed(1) + '%';
     balken.append(füllung);
-    return el('article', { class: 'karte spieler-karte' + (on ? ' online' : ''), onclick: () => zeigeProfil(p.uuid) },
+    // Tastatur (2026-12-13): Karten waren nur per Maus zu öffnen – jetzt fokussierbar, Enter/Leertaste öffnet.
+    return el('article', { class: 'karte spieler-karte' + (on ? ' online' : ''), tabindex: '0', role: 'button',
+      'aria-label': p.name + ' – Profil öffnen', onclick: () => zeigeProfil(p.uuid),
+      onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); zeigeProfil(p.uuid); } } },
       el('div', { class: 'zeile' }, el('span', { class: 'rang', text: '#' + (i + 1) }), spielerBild(p),
         el('div', null, el('strong', { text: p.name }), el('div', { class: 'neben', text: on ? '● online' : vorWann(p.zuletzt_ms) }))),
       el('div', { class: 'großwert klein-wert', text: wert }), balken,
       el('div', { class: 'neben', text: dauerLang(p.spielzeit_s) + ' · ' + p.tode + ' Tode · ' + zahl(p.strecke_km, 0) + ' km' }));
   }));
+  if (!liste.length) $('buch-raster').append(el('p', { class: 'neben leer-hinweis', text: buch.spieler.length ? 'Niemand passt zu Suche und Auswahl.' : 'Noch keine Spieler – das Buch liest world/players/stats des Servers.' }));
 }
 
 $('buch-suche').addEventListener('input', zeichneSpielerbuch);
 $('buch-sortierung').addEventListener('change', zeichneSpielerbuch);
+$('buch-zeitraum').addEventListener('change', zeichneSpielerbuch);
 
 async function zeigeProfil(uuid) {
   let p;
@@ -1542,13 +1846,38 @@ async function zeigeProfil(uuid) {
   $('profil-marken').replaceChildren(...[on ? ['online', 'ok'] : null, p.op ? ['OP', 'warn'] : null,
     p.whitelist ? ['Whitelist', ''] : null, p['gebannt'] ? ['gebannt', 'fehler'] : null].filter(Boolean)
     .map(([t, k]) => el('span', { class: 'projekt-marke ' + k, text: t })));
-  const werte = [['Spielzeit', dauerLang(p.spielzeit_s)], ['Zuletzt', on ? 'jetzt' : (p.zuletzt_ms ? zeit(p.zuletzt_ms) : '–')],
-    ['Tode', p.tode], ['Monster besiegt', p.mob_kills], ['Spieler besiegt', p.spieler_kills],
-    ['Strecke', zahl(p.strecke_km, 1) + ' km'], ['Abgebaut', p.abgebaut.toLocaleString('de-DE')],
-    ['Hergestellt', p.hergestellt.toLocaleString('de-DE')], ['Sprünge', (p['sprünge'] || 0).toLocaleString('de-DE')],
-    ['Fortschritte', p.fortschritte], ['Geld', p.geld != null ? p.geld.toLocaleString('de-DE') : '–'],
-    ['Letzter Ort', p.ort ? p.ort.welt + ' ' + p.ort.x + ' / ' + p.ort.z : '–']];
-  $('profil-werte').replaceChildren(...werte.map(([k, v]) => el('div', { class: 'profil-wert' }, el('small', { class: 'neben', text: k }), el('strong', { text: String(v) }))));
+  // Einordnung (2026-12-13, Spielerbuch.einordnung): Platz je Kategorie, Raten je Stunde gegen den Server-Median,
+  // Spielertyp. Vorher Summen ohne Maßstab – „12 000 abgebaut“ sagt nichts, „Platz 2 von 14“ schon.
+  const ein = p.einordnung || {};
+  const rang = (k) => (ein['ränge'] && ein['ränge'][k] ? 'Platz ' + ein['ränge'][k].platz + ' von ' + ein['ränge'][k].von : '');
+  const typ = ein.typ || {};
+  $('profil-typ').replaceChildren(...(typ.name ? [el('span', { class: 'projekt-marke', text: typ.name }), ' ' + typ.text
+    + (ein.kills_je_tod >= 0 ? ' · ' + zahl(ein.kills_je_tod, 1) + ' Monster je Tod' : '')] : []));
+  const js = ein.je_stunde || {};
+  const med = ein.median_je_stunde || {};
+  const jeH = (k, einheit) => (js[k] != null ? zahl(js[k], k === 'strecke_km' ? 1 : 0) + einheit + ' je Stunde' + (med[k] ? ' (Server: ' + zahl(med[k], k === 'strecke_km' ? 1 : 0) + ')' : '') : '');
+  const werte = [['Spielzeit', dauerLang(p.spielzeit_s), rang('spielzeit_s')], ['Zuletzt', on ? 'jetzt' : (p.zuletzt_ms ? zeit(p.zuletzt_ms) : '–'), ''],
+    ['Tode', p.tode, rang('tode')], ['Monster besiegt', p.mob_kills, [rang('mob_kills'), jeH('mob_kills', '')].filter(Boolean).join(' · ')],
+    ['Spieler besiegt', p.spieler_kills, ''],
+    ['Strecke', zahl(p.strecke_km, 1) + ' km', [rang('strecke_km'), jeH('strecke_km', ' km')].filter(Boolean).join(' · ')],
+    ['Abgebaut', p.abgebaut.toLocaleString('de-DE'), [rang('abgebaut'), jeH('abgebaut', '')].filter(Boolean).join(' · ')],
+    ['Hergestellt', p.hergestellt.toLocaleString('de-DE'), rang('hergestellt')], ['Sprünge', (p['sprünge'] || 0).toLocaleString('de-DE'), ''],
+    ['Fortschritte', p.fortschritte, rang('fortschritte')], ['Geld', p.geld != null ? p.geld.toLocaleString('de-DE') : '–', ''],
+    ['Letzter Ort', p.ort ? p.ort.welt + ' ' + p.ort.x + ' / ' + p.ort.z : '–', '']];
+  $('profil-werte').replaceChildren(...werte.map(([k, v, unter]) => el('div', { class: 'profil-wert' }, el('small', { class: 'neben', text: k }),
+    el('strong', { text: String(v) }), unter ? el('small', { class: 'neben', text: unter }) : null)));
+  const w = p.woche;
+  $('profil-woche').hidden = !w;
+  if (w) {
+    $('profil-woche').replaceChildren(el('h3', { text: 'Letzte 7 Tage' + (w.seit ? ' (seit ' + bilanzDatum(w.seit) + ')' : '') }),
+      el('div', { class: 'zeile' }, ...[['spielzeit_s', 'gespielt'], ['abgebaut', 'abgebaut'], ['strecke_km', 'gelaufen'], ['mob_kills', 'Monster'], ['tode', 'Tode'], ['fortschritte', 'Fortschritte']]
+        .map(([k, t]) => el('span', { class: 'profil-woche-wert' }, el('b', { text: rlWert(k, w[k] || 0) }), ' ' + t))));
+  }
+  const auswahl = $('profil-vergleich');
+  auswahl.replaceChildren(el('option', { value: '', text: '– Spieler wählen –' }),
+    ...buch.spieler.filter((x) => x.uuid !== p.uuid).map((x) => el('option', { value: x.uuid, text: x.name })));
+  auswahl.dataset.uuid = p.uuid;
+  $('profil-vergleich-tabelle').hidden = true;
   const akt = (text, art, klasse) => el('button', { class: 'klein ' + (klasse || ''), text, onclick: (e) => spieler(e.target, art, p.name) });
   $('profil-aktionen').replaceChildren(...[
     el('button', { class: 'klein primär', text: 'Auf der Karte', onclick: () => {
@@ -1572,6 +1901,22 @@ async function zeigeProfil(uuid) {
 }
 
 $('profil-zu').addEventListener('click', () => $('profil').close());
+// Vergleich zweier Spieler (2026-12-13): Server rechnet, wer je Kategorie vorn liegt (bei Toden: weniger).
+$('profil-vergleich').addEventListener('change', async (ev) => {
+  const b = ev.target.value;
+  const t = $('profil-vergleich-tabelle');
+  if (!b) { t.hidden = true; return; }
+  let d;
+  try { d = await api('spielerbuch/vergleich?a=' + encodeURIComponent(ev.target.dataset.uuid) + '&b=' + encodeURIComponent(b)); } catch (e) { melde(e.message, true); return; }
+  $('pv-a').textContent = d.a.name;
+  $('pv-b').textContent = d.b.name;
+  const typ = (x) => (x.einordnung && x.einordnung.typ ? x.einordnung.typ.name : '–');
+  $('pv-zeilen').replaceChildren(el('tr', null, el('td', { text: 'Spielertyp' }), el('td', { class: 'rechts', text: typ(d.a) }), el('td', { class: 'rechts', text: typ(d.b) })),
+    ...d.kategorien.map((k) => el('tr', null, el('td', { text: k.name }),
+      el('td', { class: 'rechts' + (k.vorn === 'a' ? ' vorn' : ''), text: rlWert(k['schlüssel'], k.a) + (k.vorn === 'a' ? ' ★' : '') }),
+      el('td', { class: 'rechts' + (k.vorn === 'b' ? ' vorn' : ''), text: rlWert(k['schlüssel'], k.b) + (k.vorn === 'b' ? ' ★' : '') }))));
+  t.hidden = false;
+});
 $('profil').addEventListener('click', (ev) => { if (ev.target === $('profil')) $('profil').close(); });
 
 // ---------------------------------------------------------------- Automatik
@@ -1596,10 +1941,75 @@ async function ladeAutomatik() {
   $('auto-grief-frei').value = (d.grief_ausnahmen || []).join(', ');
   $('auto-webhook-art').value = d.webhook_art;
   $('auto-webhook-url').value = d.webhook_url;
-  $('auto-aktiv').textContent = d.alarme_aktiv.length ? 'Aktiv: ' + d.alarme_aktiv.join(', ') : 'Kein Alarm aktiv.';
+  zeigeAutomatikÜberblick(d);
   zeigeZeitplan(d.zeitplan || []);
   ladeBericht();
+  ladeAlarmverlauf();
 }
+
+// Überblick (2026-12-13): was gerade los ist und was als Nächstes passiert – vorher stand nur „Aktiv: platte:/srv“ als
+// roher Schlüssel unter dem Formular, ob der Neustart heute schon lief, sah man nicht.
+function wannText(ms) {
+  if (!ms || ms < 0) return ['aus', ''];
+  const d = new Date(ms);
+  const heute = new Date();
+  const morgen = new Date(heute.getTime() + 86400000);
+  const tag = d.toDateString() === heute.toDateString() ? 'heute' : d.toDateString() === morgen.toDateString() ? 'morgen' : d.toLocaleDateString('de-DE');
+  return [d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr', tag];
+}
+function zustellText(z) {
+  if (!z || !z.zeit_ms) return '';
+  return (z.ok ? '✓ zugestellt' : '✗ nicht zugestellt') + (z.test ? ' (Test)' : '') + ' · ' + vorWann(z.zeit_ms)
+    + (z.ok ? ' · HTTP ' + z.status : ' · ' + (z.fehler || 'HTTP ' + z.status));
+}
+function zeigeAutomatikÜberblick(d) {
+  const namen = d.alarme_namen || [];
+  $('ao-alarme').textContent = d.alarme_an ? String(namen.length) : 'aus';
+  $('ao-alarme').className = !d.alarme_an ? 'warn-text' : namen.length ? 'schlecht' : 'gut';
+  $('ao-alarme-text').textContent = !d.alarme_an ? 'Alarme sind abgeschaltet' : namen.length ? namen.join(', ') : 'alles ruhig';
+  const [nz, nt] = wannText(d['nächster_neustart_ms']);
+  $('ao-neustart').textContent = nz;
+  $('ao-neustart-text').textContent = d.neustart_an ? nt + ' · Vorlauf ' + Math.round(d.neustart_vorlauf_s / 60) + ' min mit Ansage' : 'täglicher Neustart ist aus';
+  const [bz2, bt] = wannText(d['nächster_bericht_ms']);
+  $('ao-bericht').textContent = bz2;
+  $('ao-bericht-text').textContent = d.bericht_an ? bt + ' · als Notiz „dev01 / Bericht …“' : 'Tagesbericht ist aus';
+  const z = d.webhook_zuletzt || {};
+  const eingetragen = !!d.webhook_url;
+  $('ao-webhook').textContent = !eingetragen ? 'aus' : !z.zeit_ms ? d.webhook_art : z.ok ? '✓ ' + d.webhook_art : '✗ ' + d.webhook_art;
+  $('ao-webhook').className = !eingetragen ? '' : !z.zeit_ms ? '' : z.ok ? 'gut' : 'schlecht';
+  $('ao-webhook-text').textContent = !eingetragen ? 'keine Adresse eingetragen' : z.zeit_ms ? zustellText(z) : 'noch nichts gesendet – Testmeldung probieren';
+  $('auto-webhook-stand').textContent = eingetragen ? (z.zeit_ms ? 'Zuletzt: ' + zustellText(z) : '') : '';
+}
+
+// Alarmverlauf (2026-12-13, Alarmverlauf.java): Eintreten und Erholung mit Dauer, über Neustarts erhalten.
+const av = { einträge: [], statistik: [] };
+async function ladeAlarmverlauf() {
+  let d;
+  try { d = await api('automatik/verlauf?anzahl=200'); } catch (e) { return; }
+  av.einträge = d['einträge'] || [];
+  av.statistik = d.statistik || [];
+  zeigeAlarmverlauf();
+}
+function zeigeAlarmverlauf() {
+  const f = $('av-filter').value;
+  const namen = [...new Set(av.einträge.map((e) => e.name))].sort();
+  const sel = $('av-filter');
+  if (sel.options.length !== namen.length + 2) {
+    sel.replaceChildren(el('option', { value: '', text: 'alle' }), el('option', { value: 'offen', text: 'nur offene' }),
+      ...namen.map((n) => el('option', { value: 'n:' + n, text: n })));
+    sel.value = [...sel.options].some((o) => o.value === f) ? f : '';
+  }
+  const liste = av.einträge.filter((e) => !sel.value || (sel.value === 'offen' ? e.offen_s != null : e.name === sel.value.slice(2)));
+  $('av-liste').replaceChildren(...liste.map((e) => el('tr', null,
+    el('td', { text: zeit(e.zeit_ms) }),
+    el('td', null, el('span', { class: 'marke-status ' + (e.an ? 'fehler' : 'ok'), text: e.an ? '⚠ ' : '✓ ' }), e.name),
+    el('td', { text: e.text }),
+    el('td', { text: e.offen_s != null ? 'seit ' + dauer(e.offen_s) : e.dauer_s != null ? dauer(e.dauer_s) : '–' }))));
+  if (!liste.length) $('av-liste').append(el('tr', null, el('td', { colspan: '4', class: 'neben', text: av.einträge.length ? 'Nichts in diesem Filter.' : 'Noch kein Alarm aufgezeichnet – gut so.' })));
+  $('av-statistik').textContent = av.statistik.length ? 'Letzte 7 Tage: ' + av.statistik.map((s) => s.name + ' ' + s.anzahl + '×'
+    + (s.dauer_s ? ' (' + dauer(s.dauer_s) + ')' : '')).join(' · ') : '';
+}
+$('av-filter').addEventListener('change', zeigeAlarmverlauf);
 
 function zeigeZeitplan(liste) {
   const tb = $('zp-liste');
@@ -1676,7 +2086,23 @@ $('auto-alarme').addEventListener('submit', (ev) => speichereAutomatik(ev, () =>
   grief_ausnahmen: $('auto-grief-frei').value })));
 $('auto-webhook').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ webhook_art: $('auto-webhook-art').value,
   webhook_url: $('auto-webhook-url').value })));
-$('auto-test').addEventListener('click', (e) => aktion(e.target, async () => (await api('automatik/test', {})).antwort));
+// Testmeldung wartet auf die Antwort des Dienstes (Automatik.testeWebhook) und zeigt sie neben dem Knopf.
+$('auto-test').addEventListener('click', async (e) => {
+  const knopf = e.target;
+  knopf.disabled = true;
+  $('auto-webhook-stand').textContent = 'Sende Testmeldung …';
+  try {
+    const r = await api('automatik/test', {});
+    $('auto-webhook-stand').textContent = r.antwort;
+    melde(r.antwort, !(r.zustellung && r.zustellung.ok));
+    ladeAutomatik();
+  } catch (x) {
+    $('auto-webhook-stand').textContent = x.message;
+    if (x.status !== 401) melde(x.message, true);
+  } finally {
+    knopf.disabled = false;
+  }
+});
 $('bericht-jetzt').addEventListener('click', (e) => aktion(e.target, async () => { await api('bericht', {}); ladeBericht(); return 'Bericht als Notiz gespeichert.'; }));
 $('bericht-neu').addEventListener('click', ladeBericht);
 
@@ -1817,6 +2243,58 @@ async function ladeHeute() {
   $('heute-takt').className = lg.veraltet || !t.ticks ? '' : t.tps >= 19.5 && t.mspt < 30 ? 'gut' : t.tps >= 18 ? 'warn-text' : 'schlecht';
   $('heute-takt-text').textContent = (t.mspt >= 0 ? 'Ø ' + zahl(t.mspt, 1) + ' ms je Tick' : (lg.veraltet ? 'Plugin schreibt nicht' : ''))
     + (vg && vg['läuft'] ? ' · Vorgenerierung ' + zahl(vg.fertig / vg.gesamt * 100, 0) + ' %' : '');
+  if (d.alarme_namen && d.alarme_namen.length) $('heute-alarme-text').textContent = d.alarme_namen.slice(0, 3).join(', ');
+  zeigeAmpeln(d.ampeln || [], d.gesamt || {});
+  zeigeVergleich(d.vergleich);
+}
+
+// Ampeln (2026-12-13): eine Gesamtampel und je Bereich ein Chip, der zur passenden Seite führt. Stufen und Texte
+// rechnet der Server (Ampel.java, mit den Schwellen der Automatik) – die Seite färbt nur.
+const AMPEL_WORT = { gut: 'gut', warn: 'beobachten', schlecht: 'handeln', grau: 'keine Daten' };
+function zeigeAmpeln(signale, gesamt) {
+  const band = $('heute-ampel');
+  band.className = 'ampel-band ' + (gesamt.stufe || 'grau');
+  $('heute-gesamt').textContent = gesamt.text || '–';
+  const schlimm = signale.filter((x) => x.stufe === 'schlecht' || x.stufe === 'warn');
+  $('heute-gesamt-text').textContent = schlimm.length ? schlimm.map((x) => x.bereich + ': ' + x.text).join(' · ') : '';
+  $('heute-signale').replaceChildren(...signale.map((x) => el('button', {
+    class: 'ampel-chip ' + x.stufe, role: 'listitem', title: x.bereich + ' – ' + AMPEL_WORT[x.stufe] + ': ' + x.text,
+    'aria-label': x.bereich + ', ' + AMPEL_WORT[x.stufe] + ': ' + x.text, onclick: () => wechsle(x.seite),
+  }, el('i', { 'aria-hidden': 'true' }), el('span', { text: x.bereich }), el('small', { text: x.text }))));
+}
+
+// Vergleich heute / gestern / Vorwoche bis zur selben Uhrzeit (Metriken.vergleich). Pfeil und Farbe aus der Richtung
+// des Servers; „besser“ hängt von der Kennzahl ab (mehr Spieler gut, mehr CPU nicht).
+const VERGLEICH = [
+  ['spielerstunden', 'Spielerstunden', 1, '', true],
+  ['spitze_spieler', 'Höchstens gleichzeitig', 0, '', true],
+  ['tps_mittel', 'TPS im Mittel', 1, '', true],
+  ['antwort_prozent', 'Server antwortete', 1, ' %', true],
+  ['cpu_mittel', 'Prozessor im Mittel', 0, ' %', false],
+];
+function trendZelle(wert, tr, stellen, einheit, mehrIstGut) {
+  const td = el('td', { class: 'rechts' }, wert < 0 ? '–' : zahl(wert, stellen) + einheit);
+  if (tr) {
+    const pfeil = tr.richtung === 'hoch' ? '▲' : tr.richtung === 'runter' ? '▼' : '＝';
+    const gut = tr.richtung === 'gleich' ? '' : (tr.richtung === 'hoch') === mehrIstGut ? 'gut' : 'schlecht';
+    // Vorzeichen selbst setzen: zahl() zeigt negative Werte als „–“ (dort heißt -1 „fehlt“).
+    const mitVz = (v, st) => (v > 0 ? '+' : v < 0 ? '−' : '±') + zahl(Math.abs(v), st);
+    const text = tr.richtung === 'gleich' ? 'gleich' : mitVz(tr.differenz, stellen) + einheit
+      + (tr.prozent != null && einheit !== ' %' ? ' (' + mitVz(tr.prozent, 0) + ' %)' : '');
+    td.append(el('small', { class: 'trend ' + gut, text: ' ' + pfeil + ' ' + text }));
+  }
+  return td;
+}
+function zeigeVergleich(v) {
+  const tb = $('heute-vergleich');
+  if (!v) { tb.replaceChildren(el('tr', null, el('td', { colspan: '4', class: 'neben', text: 'Noch kein Verlauf.' }))); return; }
+  tb.replaceChildren(...VERGLEICH.map(([k, name, stellen, einheit, mehr]) => {
+    const t = (v.trend || {})[k] || {};
+    return el('tr', null, el('td', { text: name }),
+      el('td', { class: 'rechts' }, el('strong', { text: v.heute[k] < 0 ? '–' : zahl(v.heute[k], stellen) + einheit })),
+      trendZelle(v.gestern[k], t.gestern, stellen, einheit, mehr), trendZelle(v.vorwoche[k], t.vorwoche, stellen, einheit, mehr));
+  }));
+  if (v.vorwoche.gemessen_min < 30) tb.append(el('tr', null, el('td', { colspan: '4', class: 'neben', text: 'Für die Vorwoche fehlen Messwerte – der Verlauf reicht 8 Tage zurück, sobald das Dashboard so lange läuft.' })));
 }
 $('heute-takt-k').addEventListener('click', () => wechsle('leistung'));
 
