@@ -1577,6 +1577,7 @@ async function ladeAutomatik() {
   $('auto-grief-an').checked = d.grief_an;
   $('auto-grief-grenze').value = d.grief_grenze;
   $('auto-grief-takt').value = d.grief_takt_min;
+  $('auto-grief-frei').value = (d.grief_ausnahmen || []).join(', ');
   $('auto-webhook-art').value = d.webhook_art;
   $('auto-webhook-url').value = d.webhook_url;
   $('auto-aktiv').textContent = d.alarme_aktiv.length ? 'Aktiv: ' + d.alarme_aktiv.join(', ') : 'Kein Alarm aktiv.';
@@ -1655,7 +1656,8 @@ $('auto-bericht').addEventListener('submit', (ev) => speichereAutomatik(ev, () =
   bericht_zeit: $('auto-bericht-zeit').value })));
 $('auto-alarme').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ alarme_an: $('auto-alarme-an').checked ? 'ja' : 'nein',
   tps_unter: $('auto-tps').value, 'platte_über': $('auto-platte').value, 'ram_über': $('auto-ram').value,
-  'mspt_über': $('auto-mspt').value, sicherung_max_h: $('auto-sicherung').value, grief_an: $('auto-grief-an').checked ? 'ja' : 'nein', grief_grenze: $('auto-grief-grenze').value, grief_takt_min: $('auto-grief-takt').value })));
+  'mspt_über': $('auto-mspt').value, sicherung_max_h: $('auto-sicherung').value, grief_an: $('auto-grief-an').checked ? 'ja' : 'nein', grief_grenze: $('auto-grief-grenze').value, grief_takt_min: $('auto-grief-takt').value,
+  grief_ausnahmen: $('auto-grief-frei').value })));
 $('auto-webhook').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ webhook_art: $('auto-webhook-art').value,
   webhook_url: $('auto-webhook-url').value })));
 $('auto-test').addEventListener('click', (e) => aktion(e.target, async () => (await api('automatik/test', {})).antwort));

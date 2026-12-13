@@ -240,6 +240,52 @@ class AutomatikTest {
         assertEquals(-1, Automatik.sicherungAlterS(Map.of("sicherungen", List.of()), now));
     }
 
+    @Test
+    void griefExceptionsAndRecoveryWithoutPlayers() throws Exception {
+        ZoneClock clock = new ZoneClock("2026-12-13T12:00:00Z", ZoneOffset.UTC);
+        Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
+        Map<String, Object> report = new HashMap<>();
+        List<String> befehle = new ArrayList<>();
+        Automatik a = new Automatik(dir.resolve("a.json"), clock, e, new Automatik.Quellen(() -> host, () -> mc,
+                () -> dienste, List::of, Map::of, () -> report, java.util.Set::of), new Automatik.Aktionen() {
+                    @Override
+                    public void neustartPlanen(int vorlaufS) {
+                    }
+
+                    @Override
+                    public void berichtSchreiben(LocalDate tag) {
+                    }
+
+                    @Override
+                    public String befehl(String command) {
+                        befehle.add(command);
+                        return "";
+                    }
+                });
+        a.update(Map.of("grief_ausnahmen", "Blackkn0va, .Bedrock_Admin"));
+        assertEquals(List.of("Blackkn0va", ".Bedrock_Admin"), a.settings().get("grief_ausnahmen"));
+        assertThrows(Dashboard.UserError.class, () -> a.update(Map.of("grief_ausnahmen", "ok, x;op y")));
+        mc.put("online", 1);
+        a.tick();
+        report.putAll(Map.of("zeit_ms", 1L, "stunden", 1L, "spieler", List.of(
+                Map.of("name", "blackkn0va", "abgebaut", 9000L, "orte", List.of()),
+                Map.of("name", "Griefer_42", "abgebaut", 900L, "orte", List.of()))));
+        a.tick();
+        assertFalse(texte(e).stream().anyMatch(t -> t.contains("blackkn0va")), "Ausnahme, auch klein geschrieben");
+        assertTrue(texte(e).stream().anyMatch(t -> t.contains("Grief-Verdacht: Griefer_42")));
+        // Griefer geht – trotzdem nach dem Takt neu auswerten, damit sich der Alarm erholen kann
+        mc.put("online", 0);
+        clock.now = clock.now.plus(Duration.ofMinutes(16));
+        a.tick();
+        assertEquals(2, befehle.size(), "auswerten, solange ein Grief-Alarm offen ist");
+        report.putAll(Map.of("zeit_ms", 2L, "stunden", 1L, "spieler", List.of()));
+        a.tick();
+        assertTrue(texte(e).stream().anyMatch(t -> t.contains("Grief-Verdacht Griefer_42 erledigt")));
+        clock.now = clock.now.plus(Duration.ofMinutes(16));
+        a.tick();
+        assertEquals(2, befehle.size(), "kein offener Alarm, niemand online: keine Auswertung mehr");
+    }
+
     private static List<String> texte(Ereignisse e) {
         return e.since(0, 100).stream().map(x -> String.valueOf(x.get("text"))).toList();
     }

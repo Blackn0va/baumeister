@@ -195,6 +195,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   Abweisungen von außen bleiben bei 20 Zeilen je Minute.
 
 ### Behoben
+- Grief-Alarm meldete den Admin selbst (dev01: Rechte über LuckPerms, `ops.json` leer) und blieb nach dem Abmelden
+  tagelang offen. Jetzt gibt es eine Ausnahmeliste (Automatik-Seite), und solange ein Grief-Alarm offen ist, wird
+  auch ohne Spieler weiter ausgewertet – er erholt sich nach einer Stunde.
 - Spielernamen in Chatzeilen gingen unverändert an die KI; sie werden jetzt durch das Pseudonym ersetzt.
 - Baufelder mit Gärtnerin: Nach ihrem Wegkreuz durch die Feldmitte passte nur noch eine Laterne nach der anderen. Wege dürfen jetzt im Rand eines Baus liegen (nie darunter), und die Ecken liegen symmetrisch zur Mitte – auch Marktstand, Beet und Hütte finden wieder Platz.
 - Bewohner liefen auf die Laterne eines Bewohner-Baus hinauf statt davor stehen zu bleiben.

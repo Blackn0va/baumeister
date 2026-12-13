@@ -40,6 +40,10 @@ import java.util.regex.Pattern;
  * - Grief-Alarm (2026-12-09): Solange jemand online ist, alle grief_takt_min Minuten „bm protokoll 1“ (CoreProtect,
  *   letzte Stunde, siehe Schutz/BlockLogReport). Wer kein Op ist und in dieser Stunde mindestens grief_grenze Blöcke
  *   abgebaut hat, löst „grief:&lt;name&gt;“ aus – Hinweis auf jeder Seite, Webhook, Erholung, sobald er darunter fällt.
+ *   Nachtrag 2026-12-13 (gemessen auf dev01): ops.json ist dort leer, Rechte laufen über LuckPerms – der Admin selbst
+ *   löste am 2026-12-09 19:07 „grief:Blackkn0va“ aus, und der Alarm stand bis 2026-12-12 18:55, weil ohne Spieler
+ *   keine neue Auswertung kam. Jetzt: Ausnahmeliste grief_ausnahmen (zusätzlich zu den Ops), und solange ein
+ *   Grief-Alarm offen ist, wird auch ohne Spieler weiter ausgewertet – so erholt er sich nach einer Stunde.
  *   Ops zählen nicht: Der Admin baut selbst am meisten ab (dev01: ~900 Blöcke je Stunde im Mittel der letzten Woche).
  * - Takt-Alarm (2026-12-09): Rechenzeit je Tick (MSPT aus der Leistungsdatei des Plugins) über mspt_über, drei
  *   Messungen in Folge, nur mit Spielern online. Die Meldung nennt den Chunk mit den meisten Objekten – vorher hieß ein
@@ -182,6 +186,7 @@ final class Automatik {
         m.put("grief_an", true);
         m.put("grief_grenze", 500L);
         m.put("grief_takt_min", 15L);
+        m.put("grief_ausnahmen", List.of());
         m.put("webhook_url", "");
         m.put("webhook_art", "discord");
         m.put("letzter_neustart", "");
@@ -219,6 +224,9 @@ final class Automatik {
         num(f, n, "sicherung_max_h", 6, 24 * 14);
         num(f, n, "grief_grenze", 50, 100_000);
         num(f, n, "grief_takt_min", 5, 240);
+        if (f.containsKey("grief_ausnahmen")) {
+            n.put("grief_ausnahmen", names(f.get("grief_ausnahmen")));
+        }
         if (f.containsKey("webhook_art")) {
             if (!List.of("discord", "ntfy", "json").contains(f.get("webhook_art"))) {
                 throw new Dashboard.UserError(400, "Webhook-Art: discord, ntfy oder json.");
@@ -237,6 +245,26 @@ final class Automatik {
         }
         cfg = n;
         save();
+    }
+
+    /** „A, B c“ → [A, B, c]; jeder Name wie Minecraft, höchstens 50. Rein, testbar. */
+    static List<String> names(String text) throws Dashboard.UserError {
+        List<String> out = new ArrayList<>();
+        for (String part : (text == null ? "" : text).split("[,\\s]+")) {
+            if (part.isBlank()) {
+                continue;
+            }
+            if (!Dashboard.PLAYER.matcher(part).matches()) {
+                throw new Dashboard.UserError(400, "Ungültiger Spielername: " + part);
+            }
+            if (!out.contains(part)) {
+                out.add(part);
+            }
+        }
+        if (out.size() > 50) {
+            throw new Dashboard.UserError(400, "Höchstens 50 Ausnahmen.");
+        }
+        return out;
     }
 
     static void num(Map<String, String> f, Map<String, Object> n, String k, long min, long max)
@@ -638,7 +666,8 @@ final class Automatik {
         }
         long now = clock.millis();
         long takt = ((Number) cfg.get("grief_takt_min")).longValue() * 60_000;
-        if (online > 0 && now - griefAngestoßen >= takt) {
+        boolean offen = aktiv.entrySet().stream().anyMatch(e -> e.getKey().startsWith("grief:") && e.getValue());
+        if ((online > 0 || offen) && now - griefAngestoßen >= takt) {
             griefAngestoßen = now;
             try {
                 aktionen.befehl("bm protokoll 1");
@@ -652,8 +681,11 @@ final class Automatik {
             return;  // nur frische Einstunden-Auswertungen; eine 7-Tage-Auswertung von Hand löst nichts aus
         }
         griefGelesen = z.longValue();
-        Map<String, String> verdacht = griefVerdacht(r, quellen.ops().get(),
-                ((Number) cfg.get("grief_grenze")).longValue());
+        java.util.Set<String> frei = new java.util.HashSet<>(quellen.ops().get());
+        if (cfg.get("grief_ausnahmen") instanceof List<?> l) {
+            l.forEach(o -> frei.add(String.valueOf(o)));
+        }
+        Map<String, String> verdacht = griefVerdacht(r, frei, ((Number) cfg.get("grief_grenze")).longValue());
         verdacht.forEach((name, text) -> setze("grief:" + name, true, text, ""));
         for (String key : new ArrayList<>(aktiv.keySet())) {
             String name = key.startsWith("grief:") ? key.substring(6) : null;
