@@ -557,3 +557,39 @@ button.gefahr:hover { background: #3a1d20; }
 .bz-spieler > li:first-child .bz-platz { background: var(--akzent); border-color: var(--akzent); color: #fff; }
 .bz-tipps { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.45rem; }
 @media (prefers-reduced-motion: reduce) { .bz-säule i { transition: none; } }
+
+/* ---------------------------------------------------------------- Ampeln und Vergleich (2026-12-13)
+   Gesamtampel als Band oben in „Heute“, je Bereich ein Chip (Knopf → Seite). Farbe nie allein: Jeder Chip trägt Wort
+   und Text (aria-label), damit die Ampel auch ohne Farbsehen und mit Bildschirmleser lesbar bleibt. */
+.ampel-band { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.4rem 0.8rem; align-items: center;
+              padding: 0.7rem 0.9rem; margin-bottom: 0.8rem; border-radius: var(--radius); background: #ffffff08;
+              border: 1px solid var(--linie); border-left: 5px solid var(--leise); }
+.ampel-band.gut { border-left-color: var(--ok); }
+.ampel-band.warn { border-left-color: var(--warn); }
+.ampel-band.schlecht { border-left-color: var(--fehler); background: #2a171966; }
+.ampel-licht { width: 1rem; height: 1rem; border-radius: 50%; background: var(--leise); }
+.ampel-band.gut .ampel-licht { background: var(--ok); box-shadow: 0 0 0.7rem rgba(74, 222, 128, 0.6); }
+.ampel-band.warn .ampel-licht { background: var(--warn); box-shadow: 0 0 0.7rem rgba(251, 191, 36, 0.6); }
+.ampel-band.schlecht .ampel-licht { background: var(--fehler); box-shadow: 0 0 0.7rem rgba(248, 113, 113, 0.7); }
+.ampel-kopf { display: flex; flex-direction: column; min-width: 0; }
+.ampel-kopf strong { font-size: 1.05rem; }
+.ampel-signale { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.ampel-chip { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 1rem; padding: 0.2rem 0.65rem;
+              font-size: 0.82rem; background: var(--panel2); max-width: 100%; }
+.ampel-chip i { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--leise); flex: none; }
+.ampel-chip small { color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; }
+.ampel-chip.gut i { background: var(--ok); }
+.ampel-chip.warn { border-color: #7a5d17; }
+.ampel-chip.warn i { background: var(--warn); }
+.ampel-chip.schlecht { border-color: #7d2f2f; }
+.ampel-chip.schlecht i { background: var(--fehler); }
+.heute-vergleich { margin-top: 0.8rem; }
+.heute-vergleich summary { cursor: pointer; color: var(--leise); font-weight: 600; font-size: 0.9rem; }
+.tabelle.vergleich td small.trend { white-space: nowrap; color: var(--leise); }
+.tabelle.vergleich td small.trend.gut { color: var(--ok); }
+.tabelle.vergleich td small.trend.schlecht { color: var(--fehler); }
+@media (max-width: 640px) {
+  .ampel-chip small { display: none; }
+  .tabelle.vergleich th:nth-child(4), .tabelle.vergleich td:nth-child(4) { display: table-cell; }
+}
+

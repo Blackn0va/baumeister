@@ -5,6 +5,12 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Übersicht mit Ampeln und Trend:** „Heute auf dev01“ zeigt oben eine Gesamtampel und je Bereich (Minecraft, Takt,
+  Rechner, Platten, Alarme, von außen) einen Chip mit Satz, der zur passenden Seite führt. Die Schwellen folgen denen
+  der Automatik, damit Ampel und Alarm nie widersprechen; fehlende Daten sind grau statt rot. Darunter der **Vergleich
+  bis jetzt** – Spielerstunden, Spitze, TPS, Antwortquote und CPU heute gegenüber gestern und demselben Wochentag
+  letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit (sonst sähe jeder Vormittag wie ein Einbruch aus). Der
+  Verlauf hält dafür 8 statt 7 Tage; die Heatmap zeigt weiter genau eine Woche.
 - **Wochenbilanz:** neue Dashboard-Seite unter *System* (und MCP-Werkzeug `wochenbilanz`): die letzten sieben Tage
   mit Spielerstunden, Spitze, aktiven und neuen Spielern, Antwortquote des Servers, TPS mit Spielern, schlechtester
   Stunde, längster Zeit ohne Antwort und den Bauten der Woche, dazu Säulen je Tag. **Auszeichnungen** nach festen,

@@ -241,6 +241,8 @@ function starteTakt() {
     if (document.hidden) return;
     taktZähler++;
     if (STATUS_SEITEN.has(zustand.reiter) || !$('planleiste').hidden || taktZähler % 3 === 0) ladeÜbersicht();
+    // Ampeln und Vergleich ändern sich langsam: auf der Übersicht jede Minute statt nur beim Seitenwechsel.
+    if (zustand.reiter === 'übersicht' && taktZähler % 12 === 0) ladeHeute();
   }, 5000);
 }
 
@@ -1817,6 +1819,56 @@ async function ladeHeute() {
   $('heute-takt').className = lg.veraltet || !t.ticks ? '' : t.tps >= 19.5 && t.mspt < 30 ? 'gut' : t.tps >= 18 ? 'warn-text' : 'schlecht';
   $('heute-takt-text').textContent = (t.mspt >= 0 ? 'Ø ' + zahl(t.mspt, 1) + ' ms je Tick' : (lg.veraltet ? 'Plugin schreibt nicht' : ''))
     + (vg && vg['läuft'] ? ' · Vorgenerierung ' + zahl(vg.fertig / vg.gesamt * 100, 0) + ' %' : '');
+  if (d.alarme_namen && d.alarme_namen.length) $('heute-alarme-text').textContent = d.alarme_namen.slice(0, 3).join(', ');
+  zeigeAmpeln(d.ampeln || [], d.gesamt || {});
+  zeigeVergleich(d.vergleich);
+}
+
+// Ampeln (2026-12-13): eine Gesamtampel und je Bereich ein Chip, der zur passenden Seite führt. Stufen und Texte
+// rechnet der Server (Ampel.java, mit den Schwellen der Automatik) – die Seite färbt nur.
+const AMPEL_WORT = { gut: 'gut', warn: 'beobachten', schlecht: 'handeln', grau: 'keine Daten' };
+function zeigeAmpeln(signale, gesamt) {
+  const band = $('heute-ampel');
+  band.className = 'ampel-band ' + (gesamt.stufe || 'grau');
+  $('heute-gesamt').textContent = gesamt.text || '–';
+  const schlimm = signale.filter((x) => x.stufe === 'schlecht' || x.stufe === 'warn');
+  $('heute-gesamt-text').textContent = schlimm.length ? schlimm.map((x) => x.bereich + ': ' + x.text).join(' · ') : '';
+  $('heute-signale').replaceChildren(...signale.map((x) => el('button', {
+    class: 'ampel-chip ' + x.stufe, role: 'listitem', title: x.bereich + ' – ' + AMPEL_WORT[x.stufe] + ': ' + x.text,
+    'aria-label': x.bereich + ', ' + AMPEL_WORT[x.stufe] + ': ' + x.text, onclick: () => wechsle(x.seite),
+  }, el('i', { 'aria-hidden': 'true' }), el('span', { text: x.bereich }), el('small', { text: x.text }))));
+}
+
+// Vergleich heute / gestern / Vorwoche bis zur selben Uhrzeit (Metriken.vergleich). Pfeil und Farbe aus der Richtung
+// des Servers; „besser“ hängt von der Kennzahl ab (mehr Spieler gut, mehr CPU nicht).
+const VERGLEICH = [
+  ['spielerstunden', 'Spielerstunden', 1, '', true],
+  ['spitze_spieler', 'Höchstens gleichzeitig', 0, '', true],
+  ['tps_mittel', 'TPS im Mittel', 1, '', true],
+  ['antwort_prozent', 'Server antwortete', 1, ' %', true],
+  ['cpu_mittel', 'Prozessor im Mittel', 0, ' %', false],
+];
+function trendZelle(wert, tr, stellen, einheit, mehrIstGut) {
+  const td = el('td', { class: 'rechts' }, wert < 0 ? '–' : zahl(wert, stellen) + einheit);
+  if (tr) {
+    const pfeil = tr.richtung === 'hoch' ? '▲' : tr.richtung === 'runter' ? '▼' : '＝';
+    const gut = tr.richtung === 'gleich' ? '' : (tr.richtung === 'hoch') === mehrIstGut ? 'gut' : 'schlecht';
+    const text = tr.richtung === 'gleich' ? 'gleich' : (tr.differenz > 0 ? '+' : '') + zahl(tr.differenz, stellen) + einheit
+      + (tr.prozent != null && einheit !== ' %' ? ' (' + (tr.prozent > 0 ? '+' : '') + zahl(tr.prozent, 0) + ' %)' : '');
+    td.append(el('small', { class: 'trend ' + gut, text: ' ' + pfeil + ' ' + text }));
+  }
+  return td;
+}
+function zeigeVergleich(v) {
+  const tb = $('heute-vergleich');
+  if (!v) { tb.replaceChildren(el('tr', null, el('td', { colspan: '4', class: 'neben', text: 'Noch kein Verlauf.' }))); return; }
+  tb.replaceChildren(...VERGLEICH.map(([k, name, stellen, einheit, mehr]) => {
+    const t = (v.trend || {})[k] || {};
+    return el('tr', null, el('td', { text: name }),
+      el('td', { class: 'rechts' }, el('strong', { text: v.heute[k] < 0 ? '–' : zahl(v.heute[k], stellen) + einheit })),
+      trendZelle(v.gestern[k], t.gestern, stellen, einheit, mehr), trendZelle(v.vorwoche[k], t.vorwoche, stellen, einheit, mehr));
+  }));
+  if (v.vorwoche.gemessen_min < 30) tb.append(el('tr', null, el('td', { colspan: '4', class: 'neben', text: 'Für die Vorwoche fehlen Messwerte – der Verlauf reicht 8 Tage zurück, sobald das Dashboard so lange läuft.' })));
 }
 $('heute-takt-k').addEventListener('click', () => wechsle('leistung'));
 

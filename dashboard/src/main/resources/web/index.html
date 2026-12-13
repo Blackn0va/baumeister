@@ -66,6 +66,11 @@
     <section data-seite="übersicht" class="raster">
       <article class="karte breit heute">
         <div class="zeile"><h2>Heute auf dev01</h2><span id="heute-zeit" class="neben"></span></div>
+        <div id="heute-ampel" class="ampel-band grau" role="status" aria-live="polite">
+          <span class="ampel-licht" aria-hidden="true"></span>
+          <div class="ampel-kopf"><strong id="heute-gesamt">Werte werden geladen …</strong><small id="heute-gesamt-text" class="neben"></small></div>
+          <div id="heute-signale" class="ampel-signale" role="list" aria-label="Bereiche"></div>
+        </div>
         <div class="heute-raster">
           <div class="heute-kachel"><small>Spieler heute</small><strong id="heute-spieler">–</strong><span id="heute-spieler-text" class="neben"></span></div>
           <div class="heute-kachel"><small>Bauten heute</small><strong id="heute-bauten">–</strong><span id="heute-bauten-text" class="neben"></span></div>
@@ -74,6 +79,13 @@
           <div class="heute-kachel klickbar" id="heute-takt-k" title="Zur Leistungsseite"><small>Server-Takt</small><strong id="heute-takt">–</strong><span id="heute-takt-text" class="neben"></span></div>
           <div class="heute-kachel"><small>Alarme</small><strong id="heute-alarme">–</strong><span id="heute-alarme-text" class="neben"></span></div>
         </div>
+        <details class="heute-vergleich" id="heute-vergleich-box" open>
+          <summary>Vergleich bis jetzt <small class="neben">heute · gestern · gleicher Wochentag letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit</small></summary>
+          <table class="tabelle vergleich">
+            <thead><tr><th>Kennzahl</th><th class="rechts">heute</th><th class="rechts">gestern</th><th class="rechts">Vorwoche</th></tr></thead>
+            <tbody id="heute-vergleich"></tbody>
+          </table>
+        </details>
       </article>
       <article class="karte">
         <h2>Prozessor</h2>

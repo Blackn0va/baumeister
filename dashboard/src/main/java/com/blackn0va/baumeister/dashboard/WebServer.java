@@ -795,8 +795,15 @@ final class WebServer {
             m.put("claude_monat", st);
         }
         Automatik a = automatik;
-        m.put("alarme", a == null ? List.of() : a.settings().get("alarme_aktiv"));
-        m.put("aussen", dash.aussen().status(false));
+        Map<String, Object> autoCfg = a == null ? Map.of() : a.settings();
+        List<?> alarme = autoCfg.get("alarme_aktiv") instanceof List<?> al ? al : List.of();
+        m.put("alarme", alarme);
+        m.put("alarme_namen", alarme.stream().map(k -> Ampel.alarmName(String.valueOf(k))).toList());
+        Map<String, Object> aussen = dash.aussen().status(false);
+        m.put("aussen", aussen);
+        // Trend und Ampeln (2026-12-13): heute gegen gestern und Vorwoche zur selben Uhrzeit, Ampeln mit den
+        // Schwellen der Automatik – vorher standen nur die heutigen Zahlen ohne Maßstab da.
+        m.put("vergleich", l.metriken.vergleich(now, zone));
         // Takt und Vorgenerierung (2026-12-09) aus der Leistungsdatei des Plugins – nur die Kopfwerte, der Verlauf
         // bleibt auf der Leistungsseite.
         Map<String, Object> lg = dash.leistung().status();
@@ -807,6 +814,10 @@ final class WebServer {
             k.put("vorgenerierung", akt.get("vorgenerierung"));
             m.put("leistung", k);
         }
+        List<Map<String, Object>> signale = Ampel.bewerten(dash.stats().snapshot(), dash.minecraftNow(), lg, alarme,
+                aussen, autoCfg);
+        m.put("ampeln", signale);
+        m.put("gesamt", Ampel.gesamt(signale));
         return m;
     }
 

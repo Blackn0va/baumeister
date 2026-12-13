@@ -16,11 +16,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Verlauf über 7 Tage: je Minute CPU %, RAM %, Spieler, TPS (1 min). Vorher gab es nur 30 Minuten im Speicher
+ * Verlauf über 8 Tage: je Minute CPU %, RAM %, Spieler, TPS (1 min). Vorher gab es nur 30 Minuten im Speicher
  * (HostStats) – „war heute Nacht jemand online, und lief der Server dabei rund?“ ließ sich nicht beantworten.
  *
- * 10 080 Punkte zu je 5 Zahlen; gespeichert alle 10 Minuten als Textdatei (eine Zeile je Minute, ~400 KB), atomar
- * ersetzt. Nach einem Neustart des Dashboards geht höchstens das letzte 10-Minuten-Stück verloren.
+ * 11 520 Punkte zu je 5 Zahlen; gespeichert alle 10 Minuten als Textdatei (eine Zeile je Minute, ~460 KB), atomar
+ * ersetzt. Acht statt sieben Tage (2026-12-13): Der Vergleich „heute gegenüber demselben Wochentag letzte Woche“
+ * braucht den Tag vor sieben Tagen ab Mitternacht – mit genau sieben Tagen fehlte dessen Vormittag immer. Nach einem Neustart des Dashboards geht höchstens das letzte 10-Minuten-Stück verloren.
  * Abfrage verdichtet auf höchstens 600 Punkte (Mittelwert je Fach), damit die Seite auch für 7 Tage schnell zeichnet.
  *
  * Threads: record() aus dem Takt (1 × je Minute), query() von HTTP-Threads; synchronized.
@@ -28,7 +29,11 @@ import java.util.Map;
  */
 final class Metriken {
 
-    static final int KEEP = 7 * 24 * 60;
+    static final int KEEP = 8 * 24 * 60;
+    /** Die Heatmap zeigt genau eine Woche – jede Zelle steht für einen Tag, nicht für einen Durchschnitt. */
+    static final long HEATMAP_MS = 7 * 86_400_000L;
+    /** Ein Vergleichsfenster mit weniger Messminuten taugt nicht für einen Trend (Dashboard lief da nicht). */
+    static final int MIN_VERGLEICH_MIN = 30;
     static final int MAX_POINTS = 600;
 
     /** zeit_ms, cpu, ram, spieler, tps – fehlend = -1. */
@@ -146,8 +151,15 @@ final class Metriken {
      * Sieben Tage heißt: jede Zelle steht für genau einen Tag – die Karte zeigt die letzte Woche, keinen Durchschnitt.
      */
     synchronized Map<String, Object> heatmap(ZoneId zone) {
+        // Seit es acht Tage Verlauf gibt, fiele der älteste Tag sonst auf dieselben Zellen wie heute.
+        long from = points.isEmpty() ? 0 : points.getLast().time - HEATMAP_MS;
         double[][] cell = new double[7 * 24][6]; // minuten, mit_spielern, summe_spieler, spitze, summe_tps, n_tps
+        int counted = 0;
         for (Point p : points) {
+            if (p.time <= from) {
+                continue;
+            }
+            counted++;
             ZonedDateTime t = Instant.ofEpochMilli(p.time).atZone(zone);
             double[] c = cell[(t.getDayOfWeek().getValue() - 1) * 24 + t.getHour()];
             c[0]++;
@@ -182,7 +194,7 @@ final class Metriken {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("zellen", cells);
         out.put("zeitzone", zone.getId());
-        out.put("minuten", points.size());
+        out.put("minuten", counted);
         out.put("voll", busiestIdx < 0 ? List.of() : List.of(busiestIdx / 24 + 1, busiestIdx % 24));
         return out;
     }
@@ -222,6 +234,106 @@ final class Metriken {
         m.put("tps_mittel", tpsN == 0 ? -1 : Math.round(tpsSum / tpsN * 10) / 10.0);
         m.put("cpu_mittel", cpuN == 0 ? -1 : Math.round(cpuSum / cpuN * 10) / 10.0);
         return m;
+    }
+
+    /**
+     * Heute gegenüber gestern und demselben Wochentag letzte Woche (2026-12-13, Ausbau „Übersicht“): je dasselbe
+     * Fenster von Mitternacht bis zur jetzigen Uhrzeit – sonst stünde ein halber Tag gegen einen ganzen, und um 9 Uhr
+     * sähe jeder Tag wie ein Einbruch aus. Tage über die Zone gerechnet (Sommerzeit: 23 oder 25 Stunden).
+     *
+     * Ergebnis: heute/gestern/vorwoche je {@link #fenster}, dazu „trend“ je Kennzahl mit Unterschied zu gestern und
+     * Vorwoche (null, wenn eines der Fenster kaum gemessen ist – kein Trend aus Lücken).
+     */
+    synchronized Map<String, Object> vergleich(long now, ZoneId zone) {
+        ZonedDateTime jetzt = Instant.ofEpochMilli(now).atZone(zone);
+        ZonedDateTime mitternacht = jetzt.toLocalDate().atStartOfDay(zone);
+        Map<String, Object> heute = fenster(mitternacht.toInstant().toEpochMilli(), now);
+        Map<String, Object> gestern = fenster(mitternacht.minusDays(1).toInstant().toEpochMilli(),
+                jetzt.minusDays(1).toInstant().toEpochMilli());
+        Map<String, Object> vorwoche = fenster(mitternacht.minusDays(7).toInstant().toEpochMilli(),
+                jetzt.minusDays(7).toInstant().toEpochMilli());
+        Map<String, Object> trend = new LinkedHashMap<>();
+        for (String k : List.of("spielerstunden", "spitze_spieler", "tps_mittel", "cpu_mittel", "antwort_prozent")) {
+            Map<String, Object> t = new LinkedHashMap<>();
+            t.put("gestern", trend(heute, gestern, k));
+            t.put("vorwoche", trend(heute, vorwoche, k));
+            trend.put(k, t);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("heute", heute);
+        out.put("gestern", gestern);
+        out.put("vorwoche", vorwoche);
+        out.put("trend", trend);
+        return out;
+    }
+
+    /**
+     * Kennzahlen eines Zeitfensters [from, to]: gemessene Minuten, Spielerstunden, Spitze, Minuten mit Spielern, TPS-
+     * und CPU-Mittel, Anteil der Minuten, in denen der Server antwortete (TPS bekannt). Fehlend = -1.
+     */
+    synchronized Map<String, Object> fenster(long from, long to) {
+        int minutes = 0;
+        int answered = 0;
+        int withPlayers = 0;
+        double playerMinutes = 0;
+        double peak = 0;
+        double tpsSum = 0;
+        int tpsN = 0;
+        double cpuSum = 0;
+        int cpuN = 0;
+        for (Point p : points) {
+            if (p.time < from || p.time > to) {
+                continue;
+            }
+            minutes++;
+            if (p.tps >= 0) {
+                answered++;
+                tpsSum += p.tps;
+                tpsN++;
+            }
+            if (p.players > 0) {
+                withPlayers++;
+                playerMinutes += p.players;
+            }
+            peak = Math.max(peak, p.players);
+            if (p.cpu >= 0) {
+                cpuSum += p.cpu;
+                cpuN++;
+            }
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("gemessen_min", minutes);
+        m.put("spielerstunden", Math.round(playerMinutes / 60.0 * 10) / 10.0);
+        m.put("spitze_spieler", (long) peak);
+        m.put("minuten_mit_spielern", withPlayers);
+        m.put("tps_mittel", tpsN == 0 ? -1 : Math.round(tpsSum / tpsN * 10) / 10.0);
+        m.put("cpu_mittel", cpuN == 0 ? -1 : Math.round(cpuSum / cpuN * 10) / 10.0);
+        m.put("antwort_prozent", minutes == 0 ? -1 : Math.round(1000.0 * answered / minutes) / 10.0);
+        return m;
+    }
+
+    /**
+     * Unterschied einer Kennzahl zwischen zwei Fenstern: {differenz, prozent (oder null bei 0 vorher), richtung
+     * hoch/runter/gleich}. null, wenn eines der Fenster unter {@link #MIN_VERGLEICH_MIN} gemessenen Minuten liegt oder
+     * der Wert fehlt (-1). „gleich“ unter 2 % bzw. 0,05 – sonst flackerten Pfeile bei Rundungsrauschen. Rein, testbar.
+     */
+    static Map<String, Object> trend(Map<String, Object> jetzt, Map<String, Object> vorher, String key) {
+        if (((Number) jetzt.get("gemessen_min")).intValue() < MIN_VERGLEICH_MIN
+                || ((Number) vorher.get("gemessen_min")).intValue() < MIN_VERGLEICH_MIN) {
+            return null;
+        }
+        double a = ((Number) jetzt.get(key)).doubleValue();
+        double b = ((Number) vorher.get(key)).doubleValue();
+        if (a < 0 || b < 0) {
+            return null;
+        }
+        double diff = Math.round((a - b) * 10) / 10.0;
+        Map<String, Object> t = new LinkedHashMap<>();
+        t.put("differenz", diff);
+        t.put("prozent", b == 0 ? null : Math.round((a - b) / b * 1000) / 10.0);
+        boolean gleich = Math.abs(a - b) < 0.05 || b != 0 && Math.abs(a - b) / b < 0.02;
+        t.put("richtung", gleich ? "gleich" : a > b ? "hoch" : "runter");
+        return t;
     }
 
     synchronized int size() {
