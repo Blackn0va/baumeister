@@ -358,7 +358,26 @@ final class WebServer {
                         Math.max(1, Math.min(24, longOf(q.get("stunden"), 2))) * 3_600_000L)));
                 case "spielerbuch" -> json(ex, 200, ok(Map.of("spieler", ls().buch.all(), "online",
                         dash.minecraftNow().getOrDefault("spieler", List.of()))));
-                case "spielerbuch/profil" -> json(ex, 200, ok(ls().buch.detail(q.get("uuid"))));
+                case "spielerbuch/profil" -> {
+                    Map<String, Object> p = new LinkedHashMap<>(ls().buch.detail(q.get("uuid")));
+                    Map<String, Object> w = ls().spielerWoche(q.get("uuid"));
+                    if (w != null) {
+                        p.put("woche", w);
+                    }
+                    json(ex, 200, ok(p));
+                }
+                case "spielerbuch/vergleich" -> json(ex, 200, ok(ls().buch.vergleiche(q.get("a"), q.get("b"))));
+                case "spielerbuch/ranglisten" -> {
+                    // Ranglisten (2026-12-13): „für immer“ aus dem Buch, „diese Woche“ aus den Tagesständen.
+                    List<Map<String, Object>> alle = ls().buch.all();
+                    Map<String, Object> w = ls().woche(alle);
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("gesamt", Spielerbuch.ranglisten(alle, 5));
+                    m.put("woche", w != null && Boolean.TRUE.equals(w.get("vorhanden"))
+                            ? Wochenbilanz.wochenRanglisten(w, 5) : Map.of());
+                    m.put("woche_seit", w == null ? "" : w.getOrDefault("seit", ""));
+                    json(ex, 200, ok(m));
+                }
                 case "ereignisse" -> json(ex, 200, ok(Map.of("ereignisse", ls().ereignisse.since(longOf(q.get("ab"),
                         0), 200), "letzte", ls().ereignisse.lastId())));
                 case "metriken" -> json(ex, 200, ok(Map.of("punkte", ls().metriken.query(System.currentTimeMillis(),

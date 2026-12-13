@@ -11,6 +11,13 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   bis jetzt** – Spielerstunden, Spitze, TPS, Antwortquote und CPU heute gegenüber gestern und demselben Wochentag
   letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit (sonst sähe jeder Vormittag wie ein Einbruch aus). Der
   Verlauf hält dafür 8 statt 7 Tage; die Heatmap zeigt weiter genau eine Woche.
+- **Spielerbuch und Wochenbilanz mit Wochenwerten:** Das Dashboard merkt sich einmal am Tag den Stand jedes Spielers
+  (Spielzeit, Abbau, Strecke, Monster, Tode, Fortschritte; `spielerstand.json`, 35 Tage). Daraus: **Ranglisten** „für
+  immer“ und „diese Woche“ im Spielerbuch und in der Wochenbilanz, Spielzeit dieser Woche je Spieler („Wer war da?“
+  sortiert nicht mehr nach Gesamtspielzeit, wo Veteranen jeden Neuen schlagen) und Spielzeit gegenüber der Vorwoche.
+  Profile zeigen den **Platz je Kategorie**, Raten je Spielstunde gegen den Median des Servers, einen **Spielertyp**
+  (Bergmann, Entdecker, Kämpfer, Handwerker, Allrounder, Neuling) und die letzten 7 Tage; „Vergleichen mit …“ stellt zwei
+  Spieler nebeneinander. Filter „in den letzten 7 Tagen da“ / „gerade online“, Spielerkarten per Tastatur öffnen.
 - **Leistung und Grief-Wache mit Einschätzung:** Die Leistungsseite sagt, was auffällt und was zu tun ist – Lag mit
   Ursache (voller Chunk mit Knopf „Gegenstände entfernen“, bei Dorfbewohnern „im Leitstand zeigen“), einzelne lange
   Ticks, Hänger über 1 s (→ Fehlerbild), Heap fast voll oder stetig wachsend, Speicherbereinigung, steigende

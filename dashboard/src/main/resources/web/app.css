@@ -638,3 +638,26 @@ button.gefahr:hover { background: #3a1d20; }
 
 .sz-kopf { grid-template-columns: auto minmax(0, 1fr); }
 .sz-kopf .ls-tun { grid-column: 1 / -1; justify-content: flex-start; }
+
+/* ---------------------------------------------------------------- Ranglisten, Profil-Einordnung (2026-12-13) */
+.buch-ranglisten-karte { margin-top: 1rem; }
+.buch-ranglisten { display: grid; gap: 0.8rem 1.2rem; grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr)); }
+.buch-ranglisten.schmal { grid-template-columns: 1fr; }
+.rl-liste h3 { font-size: 0.82rem; color: var(--leise); margin: 0 0 0.3rem; font-weight: 600; }
+.rl-liste ol { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.1rem; }
+.rl-liste li { font-size: 0.88rem; }
+.rl-liste li::marker { color: var(--leise); font-variant-numeric: tabular-nums; }
+.rl-name { border: 0; padding: 0.05rem 0.3rem; margin-right: 0.3rem; font-weight: 600; max-width: 9rem; overflow: hidden;
+           text-overflow: ellipsis; vertical-align: middle; }
+.rl-name:hover { color: #c4b5fd; }
+.profil-typ { margin: -0.4rem 0 0.8rem; color: var(--leise); font-size: 0.9rem; }
+.profil-wert small:last-child:not(:first-child) { font-size: 0.72rem; }
+.profil-woche { background: var(--panel2); border: 1px solid var(--linie); border-radius: 0.45rem; padding: 0.55rem 0.7rem;
+                margin-bottom: 1rem; }
+.profil-woche h3 { font-size: 0.85rem; margin: 0 0 0.35rem; color: var(--leise); }
+.profil-woche-wert { font-size: 0.9rem; color: var(--leise); }
+.profil-woche-wert b { color: var(--text); }
+.profil-vergleich-wahl { margin-top: 0.8rem; }
+#profil-vergleich-tabelle td.vorn { color: var(--ok); font-weight: 600; }
+.spieler-karte:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
+.leer-hinweis { grid-column: 1 / -1; text-align: center; padding: 1.5rem; }

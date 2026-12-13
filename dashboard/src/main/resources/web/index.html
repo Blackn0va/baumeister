@@ -165,8 +165,12 @@
         <div id="bz-preise" class="bz-preise"></div>
       </article>
       <article class="karte">
-        <h2>Wer war da? <small class="neben">nach Spielzeit gesamt</small></h2>
+        <h2>Wer war da? <small class="neben" id="bz-spieler-info">nach Spielzeit gesamt</small></h2>
         <ul id="bz-spieler" class="ls-liste bz-spieler"></ul>
+      </article>
+      <article class="karte breit">
+        <h2>Ranglisten der Woche <small id="bz-rl-seit" class="neben"></small></h2>
+        <div id="bz-ranglisten" class="buch-ranglisten"></div>
       </article>
       <article class="karte breit">
         <h2>Hinweise für nächste Woche</h2>
@@ -313,8 +317,13 @@
       <article class="karte">
         <div class="zeile">
           <h2>Spielerbuch <small id="buch-anzahl" class="neben"></small></h2>
-          <input id="buch-suche" class="filter" placeholder="Spieler suchen …">
-          <select id="buch-sortierung">
+          <input id="buch-suche" class="filter" placeholder="Spieler suchen …" aria-label="Spieler suchen">
+          <select id="buch-zeitraum" aria-label="Welche Spieler">
+            <option value="alle">alle Spieler</option>
+            <option value="woche">in den letzten 7 Tagen da</option>
+            <option value="online">gerade online</option>
+          </select>
+          <select id="buch-sortierung" aria-label="Sortierung">
             <option value="spielzeit_s">nach Spielzeit</option>
             <option value="zuletzt_ms">zuletzt online</option>
             <option value="abgebaut">abgebaute Blöcke</option>
@@ -324,6 +333,13 @@
             <option value="fortschritte">Fortschritte</option>
           </select>
         </div>
+      </article>
+      <article class="karte buch-ranglisten-karte">
+        <div class="zeile"><h2>Ranglisten <small id="buch-rl-info" class="neben"></small></h2>
+          <span class="zeile bereich-wahl" role="group" aria-label="Zeitraum der Ranglisten">
+            <button class="klein aktiv" data-rl="gesamt" aria-pressed="true">für immer</button><button class="klein" data-rl="woche" aria-pressed="false">diese Woche</button>
+          </span></div>
+        <div id="buch-ranglisten" class="buch-ranglisten"></div>
       </article>
       <div id="buch-raster" class="buch-raster"></div>
     </section>
@@ -337,8 +353,18 @@
         </div>
         <button id="profil-zu" class="leise klein">Schließen</button>
       </div>
+      <p id="profil-typ" class="profil-typ"></p>
       <div id="profil-werte" class="profil-werte"></div>
+      <div id="profil-woche" class="profil-woche" hidden></div>
       <div class="zeile" id="profil-aktionen"></div>
+      <div class="zeile profil-vergleich-wahl">
+        <label for="profil-vergleich">Vergleichen mit</label>
+        <select id="profil-vergleich"></select>
+      </div>
+      <table id="profil-vergleich-tabelle" class="tabelle" hidden>
+        <thead><tr><th>Kategorie</th><th class="rechts" id="pv-a"></th><th class="rechts" id="pv-b"></th></tr></thead>
+        <tbody id="pv-zeilen"></tbody>
+      </table>
       <div id="profil-listen" class="profil-listen"></div>
     </dialog>
 

@@ -1506,14 +1506,60 @@ async function ladeSpielerbuch() {
   buch.spieler = d.spieler;
   buch.online = d.online || [];
   zeichneSpielerbuch();
+  ladeRanglisten();
+}
+
+// Ranglisten (2026-12-13): „für immer“ aus dem Spielerbuch, „diese Woche“ aus den Tagesständen (Spielerstand.java).
+// Vorher gab es nur die sortierte Kartenliste – wer in welcher Disziplin vorn liegt, sah man nur einzeln.
+const RL_NAMEN = { spielzeit_s: 'Spielzeit', abgebaut: 'Abgebaut', strecke_km: 'Strecke', mob_kills: 'Monster besiegt',
+  hergestellt: 'Hergestellt', fortschritte: 'Fortschritte', tode: 'Tode' };
+function rlWert(k, v) {
+  if (k === 'spielzeit_s') return dauerLang(v);
+  if (k === 'strecke_km') return zahl(v, 1) + ' km';
+  return Number(v).toLocaleString('de-DE');
+}
+function zeichneRanglisten(box, listen, leerText) {
+  const karten = Object.entries(listen || {}).filter(([, l]) => l.length).map(([k, l]) => el('div', { class: 'rl-liste' },
+    el('h3', { text: RL_NAMEN[k] || k }),
+    el('ol', null, ...l.map((x) => el('li', null, el('button', { class: 'leise rl-name', text: x.name, title: 'Profil öffnen',
+      onclick: () => { if (x.uuid) { if (zustand.reiter !== 'spielerbuch') wechsle('spielerbuch'); zeigeProfil(x.uuid); } } }),
+    el('span', { class: 'neben', text: rlWert(k, x.wert) }))))));
+  box.replaceChildren(...karten);
+  if (!karten.length) box.append(el('p', { class: 'neben', text: leerText }));
+}
+buch.rl = 'gesamt';
+async function ladeRanglisten() {
+  let d;
+  try { d = await api('spielerbuch/ranglisten'); } catch (e) { return; }
+  buch.ranglisten = d;
+  zeigeRanglisten();
+}
+function zeigeRanglisten() {
+  const d = buch.ranglisten;
+  if (!d) return;
+  const woche = buch.rl === 'woche';
+  $('buch-rl-info').textContent = woche ? (d.woche_seit ? 'seit ' + bilanzDatum(d.woche_seit) : '') : 'seit dem ersten Besuch';
+  zeichneRanglisten($('buch-ranglisten'), woche ? d.woche : d.gesamt, woche
+    ? 'Noch keine Wochenwerte – das Dashboard merkt sich einmal am Tag den Stand und vergleicht ab dem zweiten Tag.'
+    : 'Noch keine Spieler im Buch.');
+}
+for (const b of document.querySelectorAll('[data-rl]')) {
+  b.addEventListener('click', () => {
+    buch.rl = b.dataset.rl;
+    for (const x of document.querySelectorAll('[data-rl]')) { x.classList.toggle('aktiv', x === b); x.setAttribute('aria-pressed', String(x === b)); }
+    zeigeRanglisten();
+  });
 }
 
 function zeichneSpielerbuch() {
   const q = $('buch-suche').value.toLowerCase().trim();
   const nach = $('buch-sortierung').value;
-  const liste = buch.spieler.filter((p) => !q || p.name.toLowerCase().includes(q))
+  const zr = $('buch-zeitraum').value;
+  const wocheAb = Date.now() - 7 * 86400000;
+  const liste = buch.spieler.filter((p) => (!q || p.name.toLowerCase().includes(q))
+      && (zr !== 'online' || buch.online.includes(p.name)) && (zr !== 'woche' || buch.online.includes(p.name) || p.zuletzt_ms >= wocheAb))
     .sort((a, b) => (b[nach] || 0) - (a[nach] || 0));
-  $('buch-anzahl').textContent = buch.spieler.length + ' Spieler · ' + buch.online.length + ' online';
+  $('buch-anzahl').textContent = buch.spieler.length + ' Spieler · ' + buch.online.length + ' online' + (liste.length !== buch.spieler.length ? ' · ' + liste.length + ' gezeigt' : '');
   const max = Math.max(1, ...liste.map((p) => p[nach] || 0));
   $('buch-raster').replaceChildren(...liste.map((p, i) => {
     const on = buch.online.includes(p.name);
@@ -1524,16 +1570,21 @@ function zeichneSpielerbuch() {
     const füllung = el('div');
     füllung.style.width = (nach === 'zuletzt_ms' ? 100 : 100 * (p[nach] || 0) / max).toFixed(1) + '%';
     balken.append(füllung);
-    return el('article', { class: 'karte spieler-karte' + (on ? ' online' : ''), onclick: () => zeigeProfil(p.uuid) },
+    // Tastatur (2026-12-13): Karten waren nur per Maus zu öffnen – jetzt fokussierbar, Enter/Leertaste öffnet.
+    return el('article', { class: 'karte spieler-karte' + (on ? ' online' : ''), tabindex: '0', role: 'button',
+      'aria-label': p.name + ' – Profil öffnen', onclick: () => zeigeProfil(p.uuid),
+      onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); zeigeProfil(p.uuid); } } },
       el('div', { class: 'zeile' }, el('span', { class: 'rang', text: '#' + (i + 1) }), spielerBild(p),
         el('div', null, el('strong', { text: p.name }), el('div', { class: 'neben', text: on ? '● online' : vorWann(p.zuletzt_ms) }))),
       el('div', { class: 'großwert klein-wert', text: wert }), balken,
       el('div', { class: 'neben', text: dauerLang(p.spielzeit_s) + ' · ' + p.tode + ' Tode · ' + zahl(p.strecke_km, 0) + ' km' }));
   }));
+  if (!liste.length) $('buch-raster').append(el('p', { class: 'neben leer-hinweis', text: buch.spieler.length ? 'Niemand passt zu Suche und Auswahl.' : 'Noch keine Spieler – das Buch liest world/players/stats des Servers.' }));
 }
 
 $('buch-suche').addEventListener('input', zeichneSpielerbuch);
 $('buch-sortierung').addEventListener('change', zeichneSpielerbuch);
+$('buch-zeitraum').addEventListener('change', zeichneSpielerbuch);
 
 async function zeigeProfil(uuid) {
   let p;
@@ -1544,13 +1595,38 @@ async function zeigeProfil(uuid) {
   $('profil-marken').replaceChildren(...[on ? ['online', 'ok'] : null, p.op ? ['OP', 'warn'] : null,
     p.whitelist ? ['Whitelist', ''] : null, p['gebannt'] ? ['gebannt', 'fehler'] : null].filter(Boolean)
     .map(([t, k]) => el('span', { class: 'projekt-marke ' + k, text: t })));
-  const werte = [['Spielzeit', dauerLang(p.spielzeit_s)], ['Zuletzt', on ? 'jetzt' : (p.zuletzt_ms ? zeit(p.zuletzt_ms) : '–')],
-    ['Tode', p.tode], ['Monster besiegt', p.mob_kills], ['Spieler besiegt', p.spieler_kills],
-    ['Strecke', zahl(p.strecke_km, 1) + ' km'], ['Abgebaut', p.abgebaut.toLocaleString('de-DE')],
-    ['Hergestellt', p.hergestellt.toLocaleString('de-DE')], ['Sprünge', (p['sprünge'] || 0).toLocaleString('de-DE')],
-    ['Fortschritte', p.fortschritte], ['Geld', p.geld != null ? p.geld.toLocaleString('de-DE') : '–'],
-    ['Letzter Ort', p.ort ? p.ort.welt + ' ' + p.ort.x + ' / ' + p.ort.z : '–']];
-  $('profil-werte').replaceChildren(...werte.map(([k, v]) => el('div', { class: 'profil-wert' }, el('small', { class: 'neben', text: k }), el('strong', { text: String(v) }))));
+  // Einordnung (2026-12-13, Spielerbuch.einordnung): Platz je Kategorie, Raten je Stunde gegen den Server-Median,
+  // Spielertyp. Vorher Summen ohne Maßstab – „12 000 abgebaut“ sagt nichts, „Platz 2 von 14“ schon.
+  const ein = p.einordnung || {};
+  const rang = (k) => (ein['ränge'] && ein['ränge'][k] ? 'Platz ' + ein['ränge'][k].platz + ' von ' + ein['ränge'][k].von : '');
+  const typ = ein.typ || {};
+  $('profil-typ').replaceChildren(...(typ.name ? [el('span', { class: 'projekt-marke', text: typ.name }), ' ' + typ.text
+    + (ein.kills_je_tod >= 0 ? ' · ' + zahl(ein.kills_je_tod, 1) + ' Monster je Tod' : '')] : []));
+  const js = ein.je_stunde || {};
+  const med = ein.median_je_stunde || {};
+  const jeH = (k, einheit) => (js[k] != null ? zahl(js[k], k === 'strecke_km' ? 1 : 0) + einheit + ' je Stunde' + (med[k] ? ' (Server: ' + zahl(med[k], k === 'strecke_km' ? 1 : 0) + ')' : '') : '');
+  const werte = [['Spielzeit', dauerLang(p.spielzeit_s), rang('spielzeit_s')], ['Zuletzt', on ? 'jetzt' : (p.zuletzt_ms ? zeit(p.zuletzt_ms) : '–'), ''],
+    ['Tode', p.tode, rang('tode')], ['Monster besiegt', p.mob_kills, [rang('mob_kills'), jeH('mob_kills', '')].filter(Boolean).join(' · ')],
+    ['Spieler besiegt', p.spieler_kills, ''],
+    ['Strecke', zahl(p.strecke_km, 1) + ' km', [rang('strecke_km'), jeH('strecke_km', ' km')].filter(Boolean).join(' · ')],
+    ['Abgebaut', p.abgebaut.toLocaleString('de-DE'), [rang('abgebaut'), jeH('abgebaut', '')].filter(Boolean).join(' · ')],
+    ['Hergestellt', p.hergestellt.toLocaleString('de-DE'), rang('hergestellt')], ['Sprünge', (p['sprünge'] || 0).toLocaleString('de-DE'), ''],
+    ['Fortschritte', p.fortschritte, rang('fortschritte')], ['Geld', p.geld != null ? p.geld.toLocaleString('de-DE') : '–', ''],
+    ['Letzter Ort', p.ort ? p.ort.welt + ' ' + p.ort.x + ' / ' + p.ort.z : '–', '']];
+  $('profil-werte').replaceChildren(...werte.map(([k, v, unter]) => el('div', { class: 'profil-wert' }, el('small', { class: 'neben', text: k }),
+    el('strong', { text: String(v) }), unter ? el('small', { class: 'neben', text: unter }) : null)));
+  const w = p.woche;
+  $('profil-woche').hidden = !w;
+  if (w) {
+    $('profil-woche').replaceChildren(el('h3', { text: 'Letzte 7 Tage' + (w.seit ? ' (seit ' + bilanzDatum(w.seit) + ')' : '') }),
+      el('div', { class: 'zeile' }, ...[['spielzeit_s', 'gespielt'], ['abgebaut', 'abgebaut'], ['strecke_km', 'gelaufen'], ['mob_kills', 'Monster'], ['tode', 'Tode'], ['fortschritte', 'Fortschritte']]
+        .map(([k, t]) => el('span', { class: 'profil-woche-wert' }, el('b', { text: rlWert(k, w[k] || 0) }), ' ' + t))));
+  }
+  const auswahl = $('profil-vergleich');
+  auswahl.replaceChildren(el('option', { value: '', text: '– Spieler wählen –' }),
+    ...buch.spieler.filter((x) => x.uuid !== p.uuid).map((x) => el('option', { value: x.uuid, text: x.name })));
+  auswahl.dataset.uuid = p.uuid;
+  $('profil-vergleich-tabelle').hidden = true;
   const akt = (text, art, klasse) => el('button', { class: 'klein ' + (klasse || ''), text, onclick: (e) => spieler(e.target, art, p.name) });
   $('profil-aktionen').replaceChildren(...[
     el('button', { class: 'klein primär', text: 'Auf der Karte', onclick: () => {
@@ -1574,6 +1650,22 @@ async function zeigeProfil(uuid) {
 }
 
 $('profil-zu').addEventListener('click', () => $('profil').close());
+// Vergleich zweier Spieler (2026-12-13): Server rechnet, wer je Kategorie vorn liegt (bei Toden: weniger).
+$('profil-vergleich').addEventListener('change', async (ev) => {
+  const b = ev.target.value;
+  const t = $('profil-vergleich-tabelle');
+  if (!b) { t.hidden = true; return; }
+  let d;
+  try { d = await api('spielerbuch/vergleich?a=' + encodeURIComponent(ev.target.dataset.uuid) + '&b=' + encodeURIComponent(b)); } catch (e) { melde(e.message, true); return; }
+  $('pv-a').textContent = d.a.name;
+  $('pv-b').textContent = d.b.name;
+  const typ = (x) => (x.einordnung && x.einordnung.typ ? x.einordnung.typ.name : '–');
+  $('pv-zeilen').replaceChildren(el('tr', null, el('td', { text: 'Spielertyp' }), el('td', { class: 'rechts', text: typ(d.a) }), el('td', { class: 'rechts', text: typ(d.b) })),
+    ...d.kategorien.map((k) => el('tr', null, el('td', { text: k.name }),
+      el('td', { class: 'rechts' + (k.vorn === 'a' ? ' vorn' : ''), text: rlWert(k['schlüssel'], k.a) + (k.vorn === 'a' ? ' ★' : '') }),
+      el('td', { class: 'rechts' + (k.vorn === 'b' ? ' vorn' : ''), text: rlWert(k['schlüssel'], k.b) + (k.vorn === 'b' ? ' ★' : '') }))));
+  t.hidden = false;
+});
 $('profil').addEventListener('click', (ev) => { if (ev.target === $('profil')) $('profil').close(); });
 
 // ---------------------------------------------------------------- Automatik

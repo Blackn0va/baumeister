@@ -142,6 +142,132 @@ final class Spielerbuch {
         out.put("hergestellt_top", top(s.get("minecraft:crafted"), 10));
         Map<String, Long> custom = s.getOrDefault("minecraft:custom", Map.of());
         out.put("allgemein", top(custom, 40));
+        if (out.containsKey("name")) {
+            out.put("einordnung", einordnung(out, all()));
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- Einordnen und Vergleichen (2026-12-13)
+
+    /** Kategorien für Ränge und Vergleich: Schlüssel, Name, mehr ist besser? */
+    static final List<String[]> KATEGORIEN = List.of(
+            new String[] {"spielzeit_s", "Spielzeit", "ja"}, new String[] {"abgebaut", "Abgebaut", "ja"},
+            new String[] {"strecke_km", "Strecke", "ja"}, new String[] {"mob_kills", "Monster besiegt", "ja"},
+            new String[] {"hergestellt", "Hergestellt", "ja"}, new String[] {"fortschritte", "Fortschritte", "ja"},
+            new String[] {"tode", "Tode", "nein"});
+    /** Unter einer Stunde Spielzeit sagen Raten je Stunde nichts – „Neuling“ statt eines zufälligen Typs. */
+    static final long MIN_SPIELZEIT_S = 3600;
+
+    private static double wert(Map<String, Object> p, String key) {
+        return p.get(key) instanceof Number n ? n.doubleValue() : 0;
+    }
+
+    /** Die besten {@code n} je Kategorie (Tode: die meisten – auch das ist eine Rangliste). Rein, testbar. */
+    static Map<String, Object> ranglisten(List<Map<String, Object>> all, int n) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String[] k : KATEGORIEN) {
+            List<Object> top = new ArrayList<>();
+            all.stream().filter(p -> wert(p, k[0]) > 0)
+                    .sorted((a, b) -> Double.compare(wert(b, k[0]), wert(a, k[0]))).limit(n)
+                    .forEach(p -> top.add(Map.of("uuid", String.valueOf(p.get("uuid")), "name",
+                            String.valueOf(p.get("name")), "wert", p.get(k[0]))));
+            out.put(k[0], top);
+        }
+        return out;
+    }
+
+    /**
+     * Wo steht ein Spieler: Platz je Kategorie unter allen, Raten je Spielstunde mit dem Median des Servers daneben und
+     * ein Spielertyp (Bergmann, Entdecker, Kämpfer, Handwerker, Allrounder, Neuling). Der Typ ist die Rate, die am
+     * weitesten über dem Server-Median liegt (mindestens 1,5-fach) – so hängt er vom Server ab, nicht von festen
+     * Zahlen, die auf jedem Server anders passen. Vorher zeigte das Profil Summen ohne Maßstab. Rein, testbar.
+     */
+    static Map<String, Object> einordnung(Map<String, Object> p, List<Map<String, Object>> all) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Map<String, Object> ränge = new LinkedHashMap<>();
+        for (String[] k : KATEGORIEN) {
+            double v = wert(p, k[0]);
+            long besser = all.stream().filter(o -> wert(o, k[0]) > v).count();
+            ränge.put(k[0], Map.of("platz", besser + 1, "von", all.size()));
+        }
+        out.put("ränge", ränge);
+        String[][] raten = {{"abgebaut", "Bergmann", "baut je Stunde viel ab"},
+            {"strecke_km", "Entdecker", "legt je Stunde weite Strecken zurück"},
+            {"mob_kills", "Kämpfer", "besiegt je Stunde viele Monster"},
+            {"hergestellt", "Handwerker", "stellt je Stunde viel her"}};
+        double stunden = wert(p, "spielzeit_s") / 3600.0;
+        Map<String, Object> jeStunde = new LinkedHashMap<>();
+        Map<String, Object> median = new LinkedHashMap<>();
+        String typ = "Allrounder";
+        String typText = "nichts sticht heraus – von allem etwas";
+        double bestQuote = 1.5;
+        for (String[] r : raten) {
+            double rate = stunden > 0 ? wert(p, r[0]) / stunden : 0;
+            List<Double> alle = all.stream().filter(o -> wert(o, "spielzeit_s") >= MIN_SPIELZEIT_S)
+                    .map(o -> wert(o, r[0]) / (wert(o, "spielzeit_s") / 3600.0)).sorted().toList();
+            double med = alle.isEmpty() ? 0 : alle.size() % 2 == 1 ? alle.get(alle.size() / 2)
+                    : (alle.get(alle.size() / 2 - 1) + alle.get(alle.size() / 2)) / 2;
+            jeStunde.put(r[0], Math.round(rate * 10) / 10.0);
+            median.put(r[0], Math.round(med * 10) / 10.0);
+            if (med > 0 && rate / med >= bestQuote) {
+                bestQuote = rate / med;
+                typ = r[1];
+                typText = r[2] + " – " + String.format(java.util.Locale.GERMANY, "%.1f", rate / med)
+                        + "-mal so viel wie üblich auf diesem Server";
+            }
+        }
+        double tode = wert(p, "tode");
+        jeStunde.put("tode", stunden > 0 ? Math.round(tode / stunden * 100) / 100.0 : 0);
+        out.put("je_stunde", jeStunde);
+        out.put("median_je_stunde", median);
+        if (wert(p, "spielzeit_s") < MIN_SPIELZEIT_S) {
+            typ = "Neuling";
+            typText = "noch keine Stunde gespielt";
+        }
+        out.put("typ", Map.of("name", typ, "text", typText));
+        out.put("kills_je_tod", tode > 0 ? Math.round(wert(p, "mob_kills") / tode * 10) / 10.0 : -1);
+        return out;
+    }
+
+    /** Zwei Spieler nebeneinander: je Kategorie beide Werte und wer vorn liegt (bei Toden: wer weniger hat). */
+    static List<Map<String, Object>> vergleich(Map<String, Object> a, Map<String, Object> b) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (String[] k : KATEGORIEN) {
+            double x = wert(a, k[0]);
+            double y = wert(b, k[0]);
+            boolean mehrBesser = "ja".equals(k[2]);
+            String vorn = x == y ? "gleich" : (x > y) == mehrBesser ? "a" : "b";
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("schlüssel", k[0]);
+            m.put("name", k[1]);
+            m.put("a", a.get(k[0]) == null ? 0 : a.get(k[0]));
+            m.put("b", b.get(k[0]) == null ? 0 : b.get(k[0]));
+            m.put("vorn", vorn);
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** Zwei Spieler aus dem Buch vergleichen (Route spielerbuch/vergleich). */
+    synchronized Map<String, Object> vergleiche(String uuidA, String uuidB) throws Dashboard.UserError {
+        for (String u : new String[] {uuidA, uuidB}) {
+            if (u == null || !UUID_FILE.matcher(u + ".json").matches()) {
+                throw new Dashboard.UserError(400, "Ungültige Spielerkennung.");
+            }
+        }
+        if (uuidA.equals(uuidB)) {
+            throw new Dashboard.UserError(400, "Zwei verschiedene Spieler wählen.");
+        }
+        List<Map<String, Object>> all = all();
+        Map<String, Object> a = all.stream().filter(p -> uuidA.equals(p.get("uuid"))).findFirst()
+                .orElseThrow(() -> new Dashboard.UserError(404, "Spieler nicht im Buch."));
+        Map<String, Object> b = all.stream().filter(p -> uuidB.equals(p.get("uuid"))).findFirst()
+                .orElseThrow(() -> new Dashboard.UserError(404, "Spieler nicht im Buch."));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("a", Map.of("uuid", uuidA, "name", a.get("name"), "einordnung", einordnung(a, all)));
+        out.put("b", Map.of("uuid", uuidB, "name", b.get("name"), "einordnung", einordnung(b, all)));
+        out.put("kategorien", vergleich(a, b));
         return out;
     }
 
