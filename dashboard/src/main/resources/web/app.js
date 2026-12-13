@@ -1690,10 +1690,75 @@ async function ladeAutomatik() {
   $('auto-grief-frei').value = (d.grief_ausnahmen || []).join(', ');
   $('auto-webhook-art').value = d.webhook_art;
   $('auto-webhook-url').value = d.webhook_url;
-  $('auto-aktiv').textContent = d.alarme_aktiv.length ? 'Aktiv: ' + d.alarme_aktiv.join(', ') : 'Kein Alarm aktiv.';
+  zeigeAutomatikÜberblick(d);
   zeigeZeitplan(d.zeitplan || []);
   ladeBericht();
+  ladeAlarmverlauf();
 }
+
+// Überblick (2026-12-13): was gerade los ist und was als Nächstes passiert – vorher stand nur „Aktiv: platte:/srv“ als
+// roher Schlüssel unter dem Formular, ob der Neustart heute schon lief, sah man nicht.
+function wannText(ms) {
+  if (!ms || ms < 0) return ['aus', ''];
+  const d = new Date(ms);
+  const heute = new Date();
+  const morgen = new Date(heute.getTime() + 86400000);
+  const tag = d.toDateString() === heute.toDateString() ? 'heute' : d.toDateString() === morgen.toDateString() ? 'morgen' : d.toLocaleDateString('de-DE');
+  return [d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr', tag];
+}
+function zustellText(z) {
+  if (!z || !z.zeit_ms) return '';
+  return (z.ok ? '✓ zugestellt' : '✗ nicht zugestellt') + (z.test ? ' (Test)' : '') + ' · ' + vorWann(z.zeit_ms)
+    + (z.ok ? ' · HTTP ' + z.status : ' · ' + (z.fehler || 'HTTP ' + z.status));
+}
+function zeigeAutomatikÜberblick(d) {
+  const namen = d.alarme_namen || [];
+  $('ao-alarme').textContent = d.alarme_an ? String(namen.length) : 'aus';
+  $('ao-alarme').className = !d.alarme_an ? 'warn-text' : namen.length ? 'schlecht' : 'gut';
+  $('ao-alarme-text').textContent = !d.alarme_an ? 'Alarme sind abgeschaltet' : namen.length ? namen.join(', ') : 'alles ruhig';
+  const [nz, nt] = wannText(d['nächster_neustart_ms']);
+  $('ao-neustart').textContent = nz;
+  $('ao-neustart-text').textContent = d.neustart_an ? nt + ' · Vorlauf ' + Math.round(d.neustart_vorlauf_s / 60) + ' min mit Ansage' : 'täglicher Neustart ist aus';
+  const [bz2, bt] = wannText(d['nächster_bericht_ms']);
+  $('ao-bericht').textContent = bz2;
+  $('ao-bericht-text').textContent = d.bericht_an ? bt + ' · als Notiz „dev01 / Bericht …“' : 'Tagesbericht ist aus';
+  const z = d.webhook_zuletzt || {};
+  const eingetragen = !!d.webhook_url;
+  $('ao-webhook').textContent = !eingetragen ? 'aus' : !z.zeit_ms ? d.webhook_art : z.ok ? '✓ ' + d.webhook_art : '✗ ' + d.webhook_art;
+  $('ao-webhook').className = !eingetragen ? '' : !z.zeit_ms ? '' : z.ok ? 'gut' : 'schlecht';
+  $('ao-webhook-text').textContent = !eingetragen ? 'keine Adresse eingetragen' : z.zeit_ms ? zustellText(z) : 'noch nichts gesendet – Testmeldung probieren';
+  $('auto-webhook-stand').textContent = eingetragen ? (z.zeit_ms ? 'Zuletzt: ' + zustellText(z) : '') : '';
+}
+
+// Alarmverlauf (2026-12-13, Alarmverlauf.java): Eintreten und Erholung mit Dauer, über Neustarts erhalten.
+const av = { einträge: [], statistik: [] };
+async function ladeAlarmverlauf() {
+  let d;
+  try { d = await api('automatik/verlauf?anzahl=200'); } catch (e) { return; }
+  av.einträge = d['einträge'] || [];
+  av.statistik = d.statistik || [];
+  zeigeAlarmverlauf();
+}
+function zeigeAlarmverlauf() {
+  const f = $('av-filter').value;
+  const namen = [...new Set(av.einträge.map((e) => e.name))].sort();
+  const sel = $('av-filter');
+  if (sel.options.length !== namen.length + 2) {
+    sel.replaceChildren(el('option', { value: '', text: 'alle' }), el('option', { value: 'offen', text: 'nur offene' }),
+      ...namen.map((n) => el('option', { value: 'n:' + n, text: n })));
+    sel.value = [...sel.options].some((o) => o.value === f) ? f : '';
+  }
+  const liste = av.einträge.filter((e) => !sel.value || (sel.value === 'offen' ? e.offen_s != null : e.name === sel.value.slice(2)));
+  $('av-liste').replaceChildren(...liste.map((e) => el('tr', null,
+    el('td', { text: zeit(e.zeit_ms) }),
+    el('td', null, el('span', { class: 'marke-status ' + (e.an ? 'fehler' : 'ok'), text: e.an ? '⚠ ' : '✓ ' }), e.name),
+    el('td', { text: e.text }),
+    el('td', { text: e.offen_s != null ? 'seit ' + dauer(e.offen_s) : e.dauer_s != null ? dauer(e.dauer_s) : '–' }))));
+  if (!liste.length) $('av-liste').append(el('tr', null, el('td', { colspan: '4', class: 'neben', text: av.einträge.length ? 'Nichts in diesem Filter.' : 'Noch kein Alarm aufgezeichnet – gut so.' })));
+  $('av-statistik').textContent = av.statistik.length ? 'Letzte 7 Tage: ' + av.statistik.map((s) => s.name + ' ' + s.anzahl + '×'
+    + (s.dauer_s ? ' (' + dauer(s.dauer_s) + ')' : '')).join(' · ') : '';
+}
+$('av-filter').addEventListener('change', zeigeAlarmverlauf);
 
 function zeigeZeitplan(liste) {
   const tb = $('zp-liste');
@@ -1770,7 +1835,23 @@ $('auto-alarme').addEventListener('submit', (ev) => speichereAutomatik(ev, () =>
   grief_ausnahmen: $('auto-grief-frei').value })));
 $('auto-webhook').addEventListener('submit', (ev) => speichereAutomatik(ev, () => ({ webhook_art: $('auto-webhook-art').value,
   webhook_url: $('auto-webhook-url').value })));
-$('auto-test').addEventListener('click', (e) => aktion(e.target, async () => (await api('automatik/test', {})).antwort));
+// Testmeldung wartet auf die Antwort des Dienstes (Automatik.testeWebhook) und zeigt sie neben dem Knopf.
+$('auto-test').addEventListener('click', async (e) => {
+  const knopf = e.target;
+  knopf.disabled = true;
+  $('auto-webhook-stand').textContent = 'Sende Testmeldung …';
+  try {
+    const r = await api('automatik/test', {});
+    $('auto-webhook-stand').textContent = r.antwort;
+    melde(r.antwort, !(r.zustellung && r.zustellung.ok));
+    ladeAutomatik();
+  } catch (x) {
+    $('auto-webhook-stand').textContent = x.message;
+    if (x.status !== 401) melde(x.message, true);
+  } finally {
+    knopf.disabled = false;
+  }
+});
 $('bericht-jetzt').addEventListener('click', (e) => aktion(e.target, async () => { await api('bericht', {}); ladeBericht(); return 'Bericht als Notiz gespeichert.'; }));
 $('bericht-neu').addEventListener('click', ladeBericht);
 

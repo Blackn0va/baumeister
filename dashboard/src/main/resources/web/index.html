@@ -1014,6 +1014,15 @@
 
     <!-- ======================================================== Automatik -->
     <section data-seite="automatik" class="raster" hidden>
+      <article class="karte breit heute">
+        <h2>Überblick</h2>
+        <div class="heute-raster">
+          <div class="heute-kachel"><small>Alarme jetzt</small><strong id="ao-alarme">–</strong><span id="ao-alarme-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Nächster Neustart</small><strong id="ao-neustart">–</strong><span id="ao-neustart-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Nächster Tagesbericht</small><strong id="ao-bericht">–</strong><span id="ao-bericht-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Benachrichtigung</small><strong id="ao-webhook">–</strong><span id="ao-webhook-text" class="neben"></span></div>
+        </div>
+      </article>
       <article class="karte">
         <h2>Täglicher Neustart von Minecraft</h2>
         <form id="auto-neustart" class="stapel">
@@ -1034,31 +1043,52 @@
         </form>
       </article>
       <article class="karte">
+        <h2>Benachrichtigung</h2>
+        <form id="auto-webhook" class="stapel">
+          <label for="auto-webhook-art">Dienst</label>
+          <select id="auto-webhook-art"><option value="discord">Discord-Webhook</option><option value="ntfy">ntfy</option><option value="json">JSON (eigener Dienst)</option></select>
+          <label for="auto-webhook-url">Adresse</label>
+          <input id="auto-webhook-url" type="password" placeholder="https://… (leer = aus)" autocomplete="off">
+          <p class="neben">Alarme und Automatik-Meldungen gehen zusätzlich dorthin (höchstens eine je Alarm und Minute). Nur https.</p>
+          <div class="zeile"><button type="submit">Speichern</button><button type="button" id="auto-test" class="leise">Testmeldung senden</button></div>
+          <p id="auto-webhook-stand" class="neben" role="status"></p>
+        </form>
+      </article>
+      <article class="karte breit">
         <h2>Alarme</h2>
         <form id="auto-alarme" class="stapel">
           <label class="schalter"><input type="checkbox" id="auto-alarme-an"> Alarme an</label>
-          <div class="zeile"><label for="auto-tps">TPS unter</label><input id="auto-tps" type="number" min="1" max="20" class="zahl">
-            <label for="auto-platte">Platte über %</label><input id="auto-platte" type="number" min="50" max="99" class="zahl">
-            <label for="auto-ram">RAM über %</label><input id="auto-ram" type="number" min="50" max="99" class="zahl">
-            <label for="auto-mspt">Tick über ms</label><input id="auto-mspt" type="number" min="10" max="500" class="zahl">
-            <label for="auto-sicherung">Sicherung älter als h</label><input id="auto-sicherung" type="number" min="6" max="336" class="zahl"></div>
-          <div class="zeile"><label class="schalter"><input type="checkbox" id="auto-grief-an"> Grief-Alarm</label>
-            <label for="auto-grief-grenze">ab Blöcken/Stunde</label><input id="auto-grief-grenze" type="number" min="50" max="100000" class="zahl">
-            <label for="auto-grief-takt">prüfen alle Min.</label><input id="auto-grief-takt" type="number" min="5" max="240" class="zahl">
-            <label for="auto-grief-frei">Ausnahmen</label><input id="auto-grief-frei" placeholder="Namen, mit Komma (Ops zählen ohnehin nicht)" maxlength="900"></div>
-          <p class="neben">Dazu immer: ausgefallene Dienste und gestörte Erreichbarkeits-Ziele. Grief-Alarm: wer kein Op ist und in einer Stunde so viele Blöcke abbaut (CoreProtect, geprüft nur solange jemand online ist). Jeder Alarm meldet sich beim Eintreten und bei der Erholung.</p>
-          <p class="neben" id="auto-aktiv"></p>
-          <button type="submit">Speichern</button>
+          <div class="einstell-gruppen">
+          <fieldset class="einstellraster">
+            <legend>Server</legend>
+            <label for="auto-tps">TPS unter</label><span><input id="auto-tps" type="number" min="1" max="20" class="zahl" aria-describedby="auto-tps-h"> <small id="auto-tps-h" class="neben">3 Messungen in Folge, nur mit Spielern</small></span>
+            <label for="auto-mspt">Rechenzeit je Tick über</label><span><input id="auto-mspt" type="number" min="10" max="500" class="zahl" aria-describedby="auto-mspt-h"> <small id="auto-mspt-h" class="neben">ms, Budget 50 ms</small></span>
+            <label for="auto-sicherung">Sicherung älter als</label><span><input id="auto-sicherung" type="number" min="6" max="336" class="zahl"> <small class="neben">Stunden</small></span>
+          </fieldset>
+          <fieldset class="einstellraster">
+            <legend>Rechner</legend>
+            <label for="auto-platte">Platte voller als</label><span><input id="auto-platte" type="number" min="50" max="99" class="zahl"> <small class="neben">%</small></span>
+            <label for="auto-ram">Arbeitsspeicher über</label><span><input id="auto-ram" type="number" min="50" max="99" class="zahl"> <small class="neben">%</small></span>
+          </fieldset>
+          <fieldset class="einstellraster">
+            <legend><label class="schalter"><input type="checkbox" id="auto-grief-an"> Grief-Alarm</label></legend>
+            <label for="auto-grief-grenze">ab abgebauten Blöcken</label><span><input id="auto-grief-grenze" type="number" min="50" max="100000" class="zahl"> <small class="neben">je Stunde</small></span>
+            <label for="auto-grief-takt">prüfen alle</label><span><input id="auto-grief-takt" type="number" min="5" max="240" class="zahl"> <small class="neben">Minuten</small></span>
+            <label for="auto-grief-frei">Ausnahmen</label><input id="auto-grief-frei" placeholder="Namen mit Komma (Ops zählen ohnehin nicht)" maxlength="900">
+          </fieldset>
+          </div>
+          <p class="neben">Dazu immer: ausgefallene Dienste, gestörte Erreichbarkeits-Ziele und das Claude-Budget. Jeder Alarm meldet sich beim Eintreten und bei der Erholung – nicht jede Minute neu. Die Ampeln der Übersicht nutzen dieselben Grenzen.</p>
+          <div class="zeile"><button type="submit" class="primär">Speichern</button></div>
         </form>
       </article>
-      <article class="karte">
-        <h2>Benachrichtigung</h2>
-        <form id="auto-webhook" class="stapel">
-          <select id="auto-webhook-art"><option value="discord">Discord-Webhook</option><option value="ntfy">ntfy</option><option value="json">JSON (eigener Dienst)</option></select>
-          <input id="auto-webhook-url" type="password" placeholder="https://… (leer = aus)" autocomplete="off">
-          <p class="neben">Alarme und Automatik-Meldungen gehen zusätzlich dorthin (höchstens eine je Alarm und Minute).</p>
-          <div class="zeile"><button type="submit">Speichern</button><button type="button" id="auto-test" class="leise">Testmeldung</button></div>
-        </form>
+      <article class="karte breit">
+        <div class="zeile"><h2>Alarmverlauf <small class="neben">bleibt über Neustarts erhalten, die letzten 300 Ereignisse</small></h2>
+          <select id="av-filter" class="filter" aria-label="Verlauf filtern"><option value="">alle</option><option value="offen">nur offene</option></select></div>
+        <p id="av-statistik" class="neben"></p>
+        <table class="tabelle">
+          <thead><tr><th>Zeit</th><th>Alarm</th><th>Was</th><th>Dauer</th></tr></thead>
+          <tbody id="av-liste"></tbody>
+        </table>
       </article>
       <article class="karte breit">
         <h2>Zeitplan <span class="neben">Ansagen und Befehle, täglich oder alle N Minuten</span></h2>

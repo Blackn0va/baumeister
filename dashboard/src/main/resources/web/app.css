@@ -661,3 +661,13 @@ button.gefahr:hover { background: #3a1d20; }
 #profil-vergleich-tabelle td.vorn { color: var(--ok); font-weight: 600; }
 .spieler-karte:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
 .leer-hinweis { grid-column: 1 / -1; text-align: center; padding: 1.5rem; }
+
+/* ---------------------------------------------------------------- Automatik (2026-12-13): Einstellraster */
+.einstellraster { display: grid; grid-template-columns: minmax(9rem, auto) minmax(0, 1fr); gap: 0.45rem 0.8rem;
+                  align-items: center; border: 1px solid var(--linie); border-radius: 0.5rem; padding: 0.6rem 0.8rem; margin: 0; }
+.einstellraster legend { padding: 0 0.3rem; color: var(--text); font-weight: 600; font-size: 0.88rem; }
+.einstellraster > span { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+@media (max-width: 520px) { .einstellraster { grid-template-columns: 1fr; } }
+.einstell-gruppen { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); align-items: start; }
+.einstellraster > span { flex-wrap: nowrap; }
+.einstellraster > span small { white-space: normal; }

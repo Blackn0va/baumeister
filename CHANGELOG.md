@@ -11,6 +11,14 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   bis jetzt** – Spielerstunden, Spitze, TPS, Antwortquote und CPU heute gegenüber gestern und demselben Wochentag
   letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit (sonst sähe jeder Vormittag wie ein Einbruch aus). Der
   Verlauf hält dafür 8 statt 7 Tage; die Heatmap zeigt weiter genau eine Woche.
+- **Automatik übersichtlicher, mit Alarmverlauf und echtem Webhook-Test:** Oben ein Überblick – aktive Alarme mit
+  lesbaren Namen, wann der tägliche Neustart und der Tagesbericht als Nächstes laufen, ob die letzte Meldung beim
+  Webhook ankam. Die Alarmgrenzen stehen gruppiert (Server, Rechner, Grief) mit Einheiten. Der **Alarmverlauf**
+  (`alarmverlauf.json`, 300 Ereignisse, übersteht Neustarts) zeigt Eintreten und Erholung mit Dauer, offene Alarme mit
+  „seit …“, Filter nach Alarm und eine 7-Tage-Statistik („Platte /srv 3× (2 h 10 min)“). **Testmeldung** wartet jetzt
+  bis 10 s auf den Dienst und sagt, was passiert ist (zugestellt mit HTTP-Status, 404 = Adresse prüfen, Verbindung
+  abgelehnt, DNS, TLS) – vorher ging sie still in den Hintergrund. Höchstens ein Test je 10 s, nur an die gespeicherte
+  Adresse.
 - **Spielerbuch und Wochenbilanz mit Wochenwerten:** Das Dashboard merkt sich einmal am Tag den Stand jedes Spielers
   (Spielzeit, Abbau, Strecke, Monster, Tode, Fortschritte; `spielerstand.json`, 35 Tage). Daraus: **Ranglisten** „für
   immer“ und „diese Woche“ im Spielerbuch und in der Wochenbilanz, Spielzeit dieser Woche je Spieler („Wer war da?“

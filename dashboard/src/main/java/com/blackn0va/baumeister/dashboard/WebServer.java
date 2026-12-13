@@ -303,6 +303,8 @@ final class WebServer {
                 case "sicherungen" -> json(ex, 200, ok(dash.backups()));
                 case "plugin/einstellungen" -> json(ex, 200, ok(dash.plugin().settings()));
                 case "automatik" -> json(ex, 200, ok(auto().settings()));
+                case "automatik/verlauf" -> json(ex, 200, ok(auto().verlauf((int) bounded(q.getOrDefault("anzahl",
+                        "100"), 1, Alarmverlauf.MAX, "anzahl"))));
                 case "plugins" -> json(ex, 200, ok(Map.of("plugins", dash.plugins().list())));
                 case "bericht" -> json(ex, 200, ok(Map.of("text", ls().bericht(java.time.LocalDate.now()))));
                 case "mcp/werkzeuge" -> {
@@ -490,8 +492,15 @@ final class WebServer {
             case "automatik/zeitplan-jetzt" -> json(ex, 200, Map.of("ok", true, "antwort",
                     auto().zeitplanJetzt(f.getOrDefault("nr", ""))));
             case "automatik/test" -> {
-                auto().melde("test-" + System.currentTimeMillis(), "Testmeldung vom Server-Dashboard.");
-                json(ex, 200, Map.of("ok", true, "antwort", "Testmeldung unterwegs (im Hintergrund)."));
+                Map<String, Object> z = auto().testeWebhook();
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("ok", true);
+                m.put("zustellung", z);
+                m.put("antwort", Boolean.TRUE.equals(z.get("ok")) ? "Zugestellt (HTTP " + z.get("status") + ", "
+                        + z.get("dauer_ms") + " ms)." : z.get("fehler") instanceof String grund && !grund.isEmpty()
+                        ? "Nicht zugestellt: " + grund : "Nicht zugestellt: Der Dienst antwortete mit HTTP " + z.get("status")
+                        + " – Adresse prüfen.");
+                json(ex, 200, m);
             }
             case "bericht" -> {
                 java.time.LocalDate tag = java.time.LocalDate.now();

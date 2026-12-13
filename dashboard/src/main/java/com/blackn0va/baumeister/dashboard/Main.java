@@ -116,6 +116,7 @@ public final class Main {
                         return dash.console(command, "zeitplan");
                     }
                 });
+        automatik.alarmverlauf(new Alarmverlauf(state.resolve("alarmverlauf.json")));
         web.automatik(automatik);
         automatik.ausbau(() -> {
             try {
