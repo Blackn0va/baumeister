@@ -27,6 +27,10 @@ function el(tag, attrs, ...kinder) {
       else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
       else e.setAttribute(k, v);
     }
+    // Barrierefreiheit (2026-12-13): Knöpfe mit nur einem Zeichen (◎, ✕, ✎, +) lasen Bildschirmleser als „Kreis“
+    // oder gar nicht vor. Hat so ein Knopf einen title, wird der auch sein Name.
+    if (attrs.title && !attrs['aria-label'] && typeof attrs.text === 'string' && attrs.text.trim().length <= 2
+      && !/[A-Za-z0-9ÄÖÜäöü]/.test(attrs.text)) e.setAttribute('aria-label', attrs.title);
   }
   for (const k of kinder) {
     if (k == null) continue;
@@ -41,6 +45,32 @@ class Fehler extends Error {
   constructor(status, text) { super(text); this.status = status; }
 }
 
+// Ladeanzeige (2026-12-13): ein schmaler Balken oben, sobald eine Anfrage länger als 400 ms dauert. Vorher sah man
+// bei langsamen Antworten (Speicher messen, CoreProtect, Claude) nichts und klickte doppelt. Schnelle Abfragen des
+// Takts blitzen dank der Verzögerung nicht.
+let laufend = 0;
+let ladeTimer = null;
+function ladeStart() {
+  laufend++;
+  if (!ladeTimer) ladeTimer = setTimeout(() => document.body.classList.add('lädt'), 400);
+}
+function ladeEnde() {
+  laufend = Math.max(0, laufend - 1);
+  if (!laufend) { clearTimeout(ladeTimer); ladeTimer = null; document.body.classList.remove('lädt'); }
+}
+
+/**
+ * Verständliche Meldung je HTTP-Status (2026-12-13). Der Server liefert meist einen eigenen Satz – dann bleibt der.
+ * Ohne Satz (Proxy, abgestürzter Dienst, kaputtes JSON) stand vorher nur „Fehler 502“.
+ */
+function fehlerText(status, text) {
+  if (text && !/^Fehler \d+$/.test(text) && text !== 'Antwort unlesbar.') return text;
+  return { 0: 'Dashboard nicht erreichbar – Netz oder Dienst prüfen.', 400: 'Eingabe ungültig.', 403: 'Nicht erlaubt – Seite neu laden.',
+    404: 'Nicht gefunden.', 413: 'Zu groß.', 429: 'Zu viele Versuche – kurz warten.', 500: 'Fehler im Dashboard – Einzelheiten im Journal.',
+    502: 'Ein Dienst hinter dem Dashboard antwortet nicht.', 503: 'Gerade nicht verfügbar – gleich noch einmal.',
+    504: 'Zeitüberschreitung – der Dienst braucht zu lange.' }[status] || ('Fehler ' + status);
+}
+
 async function api(pfad, felder, wiederholt) {
   const opt = { credentials: 'same-origin', headers: {} };
   if (felder) {
@@ -50,15 +80,20 @@ async function api(pfad, felder, wiederholt) {
     opt.body = new URLSearchParams(felder).toString();
   }
   let antwort;
-  try {
-    antwort = await fetch('/api/' + pfad, opt);
-  } catch (e) {
-    verbindung('fehler');
-    throw new Fehler(0, 'Dashboard nicht erreichbar.');
-  }
-  verbindung('ok');
   let daten = {};
-  try { daten = await antwort.json(); } catch (e) { daten = { ok: false, fehler: 'Antwort unlesbar.' }; }
+  ladeStart();
+  try {
+    try {
+      antwort = await fetch('/api/' + pfad, opt);
+    } catch (e) {
+      verbindung('fehler');
+      throw new Fehler(0, fehlerText(0));
+    }
+    verbindung('ok');
+    try { daten = await antwort.json(); } catch (e) { daten = { ok: false, fehler: 'Antwort unlesbar.' }; }
+  } finally {
+    ladeEnde();
+  }
   if (antwort.status === 401 && pfad !== 'anmelden') {
     zeigeAnmeldung();
     throw new Fehler(401, 'Nicht angemeldet.');
@@ -69,7 +104,7 @@ async function api(pfad, felder, wiederholt) {
     throw new Fehler(428, 'Nicht bestätigt – Aktion abgebrochen.');
   }
   if (!antwort.ok || daten.ok === false) {
-    throw new Fehler(antwort.status, daten.fehler || ('Fehler ' + antwort.status));
+    throw new Fehler(antwort.status, fehlerText(antwort.status, daten.fehler));
   }
   return daten;
 }
@@ -84,6 +119,8 @@ function melde(text, fehler) {
   const m = $('meldung');
   m.textContent = text;
   m.className = 'meldung' + (fehler ? ' fehler' : '');
+  // Fehler als alert: Bildschirmleser unterbrechen dafür, gewöhnliche Meldungen warten (status).
+  m.setAttribute('role', fehler ? 'alert' : 'status');
   m.hidden = false;
   clearTimeout(meldungTimer);
   meldungTimer = setTimeout(() => { m.hidden = true; }, fehler ? 9000 : 5000);
@@ -187,12 +224,19 @@ function wechsle(name) {
   history.replaceState(null, '', '#' + encodeURIComponent(name));
   const gruppe = bereichVon(name);
   zuletzt[gruppe] = name;
-  for (const b of document.querySelectorAll('[data-gruppe]')) b.classList.toggle('aktiv', b.dataset.gruppe === gruppe);
+  for (const b of document.querySelectorAll('[data-gruppe]')) {
+    b.classList.toggle('aktiv', b.dataset.gruppe === gruppe);
+    b.setAttribute('aria-selected', String(b.dataset.gruppe === gruppe));
+    b.tabIndex = b.dataset.gruppe === gruppe ? 0 : -1;
+  }
   $('konto-knopf').classList.toggle('aktiv', gruppe === 'konto');
   const unter = $('unterreiter');
   unter.replaceChildren(...BEREICHE[gruppe].map(([seite, text]) => el('button', {
     role: 'tab', class: seite === name ? 'aktiv' : '', text, onclick: () => wechsle(seite),
+    'aria-selected': String(seite === name), tabindex: seite === name ? '0' : '-1', 'aria-controls': 'inhalt',
   })));
+  const aktiv = unter.querySelector('.aktiv');
+  if (aktiv && aktiv.scrollIntoView && unter.scrollWidth > unter.clientWidth) aktiv.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   unter.hidden = BEREICHE[gruppe].length < 2;
   for (const s of document.querySelectorAll('[data-seite]')) s.hidden = s.dataset.seite !== name;
   if (name === 'konsole') { starteLog(); $('befehl').focus(); } else { stoppeLog(); }
@@ -224,6 +268,42 @@ function wechsle(name) {
   if (name === 'ablage') ladeAblage();
   if (name === 'erreichbarkeit') ladeErreichbarkeit();
 }
+
+// ---------------------------------------------------------------- Tastatur (2026-12-13)
+
+// Reiterleisten mit Pfeiltasten (WAI-ARIA Tabs): Links/Rechts wandern und öffnen, Pos1/Ende springen. Vorher musste
+// man sich mit Tab durch bis zu zwölf Unterreiter hangeln.
+document.addEventListener('keydown', (ev) => {
+  const leiste = ev.target.closest && ev.target.closest('[role="tablist"]');
+  if (!leiste || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+  const reiter = [...leiste.querySelectorAll('[role="tab"]')].filter((x) => !x.hidden);
+  const i = reiter.indexOf(ev.target);
+  if (i < 0) return;
+  ev.preventDefault();
+  const j = ev.key === 'Home' ? 0 : ev.key === 'End' ? reiter.length - 1 : (i + (ev.key === 'ArrowRight' ? 1 : -1) + reiter.length) % reiter.length;
+  reiter[j].click();
+  const neu = [...leiste.querySelectorAll('[role="tab"]')].filter((x) => !x.hidden)[j];
+  if (neu) neu.focus();
+});
+
+function inEingabe(t) {
+  return t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+}
+
+// Kurzbefehle: ? zeigt die Hilfe, Alt+1…4 wechselt den Bereich. Nicht in Eingabefeldern, nicht über Dialogen.
+document.addEventListener('keydown', (ev) => {
+  if ($('app').hidden || document.querySelector('dialog[open]')) return;
+  if (ev.key === '?' && !inEingabe(ev.target)) { ev.preventDefault(); $('hilfe').showModal(); return; }
+  if (ev.altKey && !ev.ctrlKey && /^[1-4]$/.test(ev.key)) {
+    ev.preventDefault();
+    const g = ['system', 'minecraft', 'werkstatt', 'mcp'][Number(ev.key) - 1];
+    wechsle(zuletzt[g]);
+    const t = document.querySelector('[data-gruppe="' + g + '"]');
+    if (t) t.focus();
+  }
+});
+$('hilfe-zu').addEventListener('click', () => $('hilfe').close());
+$('hilfe-knopf').addEventListener('click', () => $('hilfe').showModal());
 
 // ---------------------------------------------------------------- Takt
 
@@ -1516,10 +1596,19 @@ function hinweis(e) {
   while (stapel.children.length > 4) stapel.firstChild.remove();
 }
 
+/**
+ * Ereignisse alle 2,5 s im Leitstand (Live-Reiter), sonst alle 7,5 s (2026-12-13). Vorher fragte jeder offene Tab auf
+ * jeder Seite alle 2,5 s nach – für Hinweise unten rechts reicht ein Drittel davon.
+ */
 function starteLive() {
   clearInterval(live.timer);
   holeEreignisse();
-  live.timer = setInterval(() => { if (!document.hidden && !$('app').hidden) holeEreignisse(); }, 2500);
+  let n = 0;
+  live.timer = setInterval(() => {
+    n++;
+    if (document.hidden || $('app').hidden) return;
+    if (zustand.reiter === 'leitstand' || n % 3 === 0) holeEreignisse();
+  }, 2500);
 }
 
 // ---------------------------------------------------------------- Verlauf (Übersicht)
@@ -2188,8 +2277,10 @@ function trendZelle(wert, tr, stellen, einheit, mehrIstGut) {
   if (tr) {
     const pfeil = tr.richtung === 'hoch' ? '▲' : tr.richtung === 'runter' ? '▼' : '＝';
     const gut = tr.richtung === 'gleich' ? '' : (tr.richtung === 'hoch') === mehrIstGut ? 'gut' : 'schlecht';
-    const text = tr.richtung === 'gleich' ? 'gleich' : (tr.differenz > 0 ? '+' : '') + zahl(tr.differenz, stellen) + einheit
-      + (tr.prozent != null && einheit !== ' %' ? ' (' + (tr.prozent > 0 ? '+' : '') + zahl(tr.prozent, 0) + ' %)' : '');
+    // Vorzeichen selbst setzen: zahl() zeigt negative Werte als „–“ (dort heißt -1 „fehlt“).
+    const mitVz = (v, st) => (v > 0 ? '+' : v < 0 ? '−' : '±') + zahl(Math.abs(v), st);
+    const text = tr.richtung === 'gleich' ? 'gleich' : mitVz(tr.differenz, stellen) + einheit
+      + (tr.prozent != null && einheit !== ' %' ? ' (' + mitVz(tr.prozent, 0) + ' %)' : '');
     td.append(el('small', { class: 'trend ' + gut, text: ' ' + pfeil + ' ' + text }));
   }
   return td;

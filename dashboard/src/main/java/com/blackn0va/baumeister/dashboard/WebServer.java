@@ -221,8 +221,8 @@ final class WebServer {
             } catch (IOException e) {
                 // Störung nach draußen (Helfer, systemctl, Log): eigene deutsche Texte ohne Geheimnisse – die Seite
                 // darf sie zeigen. 502, weil nicht das Dashboard kaputt ist, sondern das, was dahinter liegt.
-                LOG.warning("dashboard | störung | pfad=" + path + " grund=" + e.getMessage());
-                json(ex, 502, Map.of("ok", false, "fehler", e.getMessage() == null ? "Störung" : e.getMessage()));
+                LOG.warning("dashboard | störung | pfad=" + path + " grund=" + e);
+                json(ex, 502, Map.of("ok", false, "fehler", störungText(e)));
             } catch (RuntimeException e) {
                 // Anfragegrenze: alles abfangen, Text ohne Interna an die Seite, Einzelheiten ins Log.
                 LOG.log(Level.WARNING, "dashboard | anfrage_fehler | pfad=" + path + " grund=" + e, e);
@@ -1235,6 +1235,38 @@ final class WebServer {
             }
         }
         return m;
+    }
+
+    /**
+     * Verständlicher Text für eine Störung dahinter (2026-12-13, Ausbau „Fehlermeldungen“). Vorher ging die Meldung der
+     * Ausnahme ungefiltert an die Seite – bei einer fehlenden Datei stand dort nur ein nackter Pfad
+     * („/srv/minecraft/plugins/Baumeister/config.yml“), bei einer Zeitüberschreitung „null“. Eigene deutsche Texte
+     * (IOException mit Satz) bleiben, wie sie sind. Rein, testbar.
+     */
+    static String störungText(IOException e) {
+        String m = e.getMessage();
+        if (e instanceof java.nio.file.NoSuchFileException f) {
+            return "Datei fehlt: " + dateiname(f.getFile()) + " – läuft der Minecraft-Server mit dem Baumeister-Plugin, "
+                    + "und stimmt minecraft.ordner?";
+        }
+        if (e instanceof java.nio.file.AccessDeniedException f) {
+            return "Keine Leserechte für " + dateiname(f.getFile()) + " – der Dienst läuft als eigener Benutzer "
+                    + "(Gruppe minecraft?).";
+        }
+        if (e instanceof java.net.http.HttpTimeoutException || e instanceof java.net.SocketTimeoutException) {
+            return "Keine Antwort in der erwarteten Zeit – der Dienst dahinter ist ausgelastet oder hängt.";
+        }
+        if (e instanceof java.net.ConnectException) {
+            return "Dienst nicht erreichbar (Verbindung abgelehnt) – läuft er?";
+        }
+        if (m == null || m.isBlank()) {
+            return "Störung (" + e.getClass().getSimpleName() + ") – Einzelheiten im Journal des Dashboards.";
+        }
+        return m;
+    }
+
+    private static String dateiname(String pfad) {
+        return pfad == null ? "?" : pfad.substring(pfad.lastIndexOf('/') + 1);
     }
 
     /** If-None-Match (Liste, „*“, schwache Kennung W/) gegen die eigene Kennung. Rein, testbar. */

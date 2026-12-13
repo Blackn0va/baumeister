@@ -37,17 +37,20 @@
 </section>
 
 <div id="app" hidden>
+  <a href="#inhalt" class="sprung">Zum Inhalt springen</a>
+  <div class="ladebalken" aria-hidden="true"></div>
   <header class="kopf">
     <div class="marke"><img src="/favicon.svg" alt=""> <span id="titel">Server-Dashboard</span></div>
     <nav class="reiter gruppen" role="tablist" aria-label="Bereiche">
-      <button role="tab" data-gruppe="system" class="aktiv">System</button>
-      <button role="tab" data-gruppe="minecraft">Minecraft</button>
-      <button role="tab" data-gruppe="werkstatt">Werkstatt</button>
-      <button role="tab" data-gruppe="mcp">MCP &amp; KI</button>
+      <button role="tab" data-gruppe="system" class="aktiv" aria-selected="true" title="System (Alt+1)">System</button>
+      <button role="tab" data-gruppe="minecraft" aria-selected="false" tabindex="-1" title="Minecraft (Alt+2)">Minecraft</button>
+      <button role="tab" data-gruppe="werkstatt" aria-selected="false" tabindex="-1" title="Werkstatt (Alt+3)">Werkstatt</button>
+      <button role="tab" data-gruppe="mcp" aria-selected="false" tabindex="-1" title="MCP &amp; KI (Alt+4)">MCP &amp; KI</button>
     </nav>
     <div class="kopf-rechts">
-      <span id="verbindung" class="punkt" title="Verbindung zum Dashboard"></span>
-      <button id="palette-knopf" class="leise" title="Befehlspalette (Strg+K)">Strg+K</button>
+      <span id="verbindung" class="punkt" title="Verbindung zum Dashboard" role="img" aria-label="Verbindung zum Dashboard"></span>
+      <button id="palette-knopf" class="leise" title="Befehlspalette (Strg+K)" aria-label="Befehlspalette öffnen (Strg+K)">Strg+K</button>
+      <button id="hilfe-knopf" class="leise" title="Tastaturkürzel (?)" aria-label="Tastaturkürzel anzeigen">?</button>
       <button id="konto-knopf" class="leise" data-reiter="konto">Konto</button>
       <button id="abmelden" class="leise">Abmelden</button>
     </div>
@@ -61,7 +64,7 @@
   </div>
   <div id="meldung" class="meldung" hidden role="status"></div>
 
-  <main>
+  <main id="inhalt" tabindex="-1">
     <!-- ======================================================== Übersicht -->
     <section data-seite="übersicht" class="raster">
       <article class="karte breit heute">
@@ -285,7 +288,7 @@
                 <label for="bm-richtung">Vorderseite</label>
                 <select id="bm-richtung"><option value="s">Süden</option><option value="n">Norden</option><option value="o">Osten</option><option value="w">Westen</option></select>
               </div>
-              <textarea id="bm-text" rows="3" maxlength="300" placeholder="Was soll gebaut werden? z. B. eine riesige gotische Kathedrale mit zwei Türmen"></textarea>
+              <textarea id="bm-text" aria-label="Bauauftrag" rows="3" maxlength="300" placeholder="Was soll gebaut werden? z. B. eine riesige gotische Kathedrale mit zwei Türmen"></textarea>
               <div class="ls-vorschläge" id="bm-vorschläge"></div>
               <div class="zeile">
                 <button type="submit" class="primär">Bauen lassen</button>
@@ -304,7 +307,7 @@
             <div id="ls-feed" class="ls-feed"></div>
             <button id="ls-feed-neu" class="ls-feed-neu" hidden>Neue Meldungen ↓</button>
             <form id="ls-chat" class="konsole-eingabe">
-              <input id="ls-chat-text" autocomplete="off" placeholder="Nachricht an alle …" maxlength="200">
+              <input id="ls-chat-text" aria-label="Nachricht an alle" autocomplete="off" placeholder="Nachricht an alle …" maxlength="200">
               <button type="submit">Senden</button>
             </form>
           </div>
@@ -418,8 +421,8 @@
         <h2>Spieler verwalten</h2>
         <p class="neben">Wirkt auch auf Spieler, die gerade nicht online sind.</p>
         <form id="spielerformular" class="stapel">
-          <input id="spielername" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
-          <select id="spieleraktion">
+          <input id="spielername" aria-label="Spielername" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
+          <select id="spieleraktion" aria-label="Aktion">
             <option value="whitelist-add">auf die Whitelist</option>
             <option value="whitelist-remove">von der Whitelist</option>
             <option value="op">Operator machen</option>
@@ -434,7 +437,7 @@
       <article class="karte">
         <h2>Nachricht an alle</h2>
         <form id="nachrichtformular" class="stapel">
-          <input id="nachricht" placeholder="Text im Chat (höchstens 200 Zeichen)" maxlength="200" required>
+          <input id="nachricht" aria-label="Nachricht an alle" placeholder="Text im Chat (höchstens 200 Zeichen)" maxlength="200" required>
           <button type="submit">Senden</button>
         </form>
       </article>
@@ -453,13 +456,13 @@
       <article class="karte konsole-karte">
         <div class="zeile">
           <h2>Konsole <small class="neben">logs/latest.log, live</small></h2>
-          <input id="logfilter" class="filter" placeholder="Filter …">
+          <input id="logfilter" aria-label="Log filtern" class="filter" placeholder="Filter …">
           <label class="schalter"><input id="autoscroll" type="checkbox" checked> mitlaufen</label>
         </div>
         <pre id="log" class="log" tabindex="0"></pre>
         <form id="konsolenformular" class="konsole-eingabe">
           <span class="prompt">&gt;</span>
-          <input id="befehl" autocomplete="off" spellcheck="false" placeholder="Befehl ohne / (z. B. list, tps, say Hallo)" maxlength="1400">
+          <input id="befehl" aria-label="Konsolenbefehl" autocomplete="off" spellcheck="false" placeholder="Befehl ohne / (z. B. list, tps, say Hallo)" maxlength="1400">
           <button type="submit">Senden</button>
         </form>
         <p id="konsole-hinweis" class="hinweis" hidden></p>
@@ -478,8 +481,8 @@
       <article class="karte breit">
         <h2>Protokoll <small class="neben" id="journal-titel"></small></h2>
         <div class="zeile">
-          <select id="journal-dienst"></select>
-          <select id="journal-zeilen">
+          <select id="journal-dienst" aria-label="Dienst"></select>
+          <select id="journal-zeilen" aria-label="Zeilen">
             <option value="100">100 Zeilen</option>
             <option value="300" selected>300 Zeilen</option>
             <option value="1000">1000 Zeilen</option>
@@ -535,8 +538,8 @@
       <article class="karte breit">
         <h2>Einstellungen <small class="neben">config.yml – geändert wird nur der Wert, Kommentare bleiben</small></h2>
         <div class="zeile">
-          <input id="einstellung-filter" class="filter" placeholder="Suchen (Name oder Erklärung) …">
-          <select id="einstellung-bereich"></select>
+          <input id="einstellung-filter" aria-label="Einstellungen durchsuchen" class="filter" placeholder="Suchen (Name oder Erklärung) …">
+          <select id="einstellung-bereich" aria-label="Bereich"></select>
           <span id="einstellung-geändert" class="neben"></span>
           <button id="einstellung-speichern" class="primär" disabled>Speichern und neu laden</button>
         </div>
@@ -549,7 +552,7 @@
       <article class="karte breit">
         <h2>server.properties <small class="neben">wirkt nach dem nächsten Neustart von Minecraft</small></h2>
         <div class="zeile">
-          <input id="eig-filter" class="filter" placeholder="Suchen …">
+          <input id="eig-filter" aria-label="Eigenschaften durchsuchen" class="filter" placeholder="Suchen …">
           <label class="neben"><input type="checkbox" id="eig-alle"> auch nicht änderbare zeigen</label>
           <span id="eig-geändert" class="neben"></span>
           <button id="eig-speichern" class="primär" disabled>Speichern</button>
@@ -684,8 +687,8 @@
           alte Fassung (plugins-backup-…/vor-dashboard-…) und ersetzt sie. Wirksam nach einem Neustart.
           Aus Claude Code: <code>ablage_hochladen</code> → curl → <code>plugin_einspielen</code>.</p>
         <form id="plugin-formular" class="zeile">
-          <select id="plugin-ablage" class="filter"></select>
-          <select id="plugin-vorlauf">
+          <select id="plugin-ablage" aria-label="JAR aus der Ablage" class="filter"></select>
+          <select id="plugin-vorlauf" aria-label="Neustart danach">
             <option value="-1">ohne Neustart</option>
             <option value="0">sofort neu starten</option>
             <option value="60" selected>Neustart in 1 min (Ansage)</option>
@@ -726,7 +729,7 @@
       <article class="karte">
         <h2>Link für einen Spieler</h2>
         <form id="modlinkformular" class="stapel">
-          <input id="modlink-name" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
+          <input id="modlink-name" aria-label="Spielername" placeholder="Spielername" maxlength="17" required pattern="\.?[A-Za-z0-9_]{1,16}">
           <button type="submit">Link erzeugen (24 h)</button>
         </form>
         <pre id="modlink" class="log kurz" hidden></pre>
@@ -807,7 +810,7 @@
         <h2>GitHub-Zeichen <small class="neben">einmalig, für den Agenten und den Pull Request</small></h2>
         <p class="neben lg-hilfe">Auf GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate. Repository access: <strong>Only select repositories</strong> → Blackn0va/baumeister. Permissions: <strong>Contents</strong> und <strong>Pull requests</strong> auf „Read and write“. Das Zeichen landet nur auf dev01 (0600 root), der Agent selbst sieht es nie.</p>
         <form id="ab-zeichen-form" class="zeile">
-          <input id="ab-zeichen" type="password" autocomplete="off" placeholder="github_pat_…" maxlength="300">
+          <input id="ab-zeichen" aria-label="GitHub-Zeichen" type="password" autocomplete="off" placeholder="github_pat_…" maxlength="300">
           <button type="submit">Hinterlegen</button>
           <button type="button" id="ab-zeichen-weg" class="leise klein">Entfernen</button>
         </form>
@@ -857,7 +860,7 @@
       <article class="karte">
         <h2>API-Schlüssel</h2>
         <form id="ki-schlüssel-formular" class="stapel" autocomplete="off">
-          <input id="ki-schlüssel" type="password" placeholder="sk-ant-…" autocomplete="off" maxlength="320">
+          <input id="ki-schlüssel" aria-label="API-Schlüssel" type="password" placeholder="sk-ant-…" autocomplete="off" maxlength="320">
           <div class="zeile">
             <button type="submit" class="primär">Hinterlegen</button>
             <button type="button" id="ki-schlüssel-weg" class="gefahr">Entfernen</button>
@@ -868,16 +871,16 @@
       <article class="karte breit ki-karte">
         <div class="zeile">
           <h2>Fragen</h2>
-          <select id="ki-ziel">
+          <select id="ki-ziel" aria-label="Ziel">
             <option value="claude">Claude API</option>
             <option value="knoten">Eigene Rechner (Relay)</option>
           </select>
-          <select id="ki-modell">
+          <select id="ki-modell" aria-label="Modell">
             <option value="claude-opus-5-5">Claude Opus 5.5</option>
             <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
             <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
           </select>
-          <select id="ki-aufwand">
+          <select id="ki-aufwand" aria-label="Aufwand">
             <option value="low">Aufwand niedrig</option>
             <option value="medium" selected>Aufwand mittel</option>
             <option value="high">Aufwand hoch</option>
@@ -904,8 +907,8 @@
         </div>
         <ul id="notiz-liste" class="dienstliste notizliste"></ul>
         <form id="notiz-neu-formular" class="zeile">
-          <input id="notiz-neu-projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
-          <input id="notiz-neu-name" placeholder="Name der Notiz" maxlength="60" required>
+          <input id="notiz-neu-projekt" aria-label="Projekt der neuen Notiz" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
+          <input id="notiz-neu-name" aria-label="Name der neuen Notiz" placeholder="Name der Notiz" maxlength="60" required>
           <button type="submit">Neu</button>
         </form>
       </article>
@@ -926,8 +929,8 @@
     <section data-seite="aufgaben" hidden>
       <article class="karte">
         <form id="aufgabe-formular" class="zeile">
-          <select id="aufgabe-filter"><option value="">alle Projekte</option></select>
-          <input id="aufgabe-projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
+          <select id="aufgabe-filter" aria-label="Projekt filtern"><option value="">alle Projekte</option></select>
+          <input id="aufgabe-projekt" aria-label="Projekt der neuen Aufgabe" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
           <input id="aufgabe-titel" class="filter" placeholder="Neue Aufgabe …" maxlength="200" required aria-label="Titel der neuen Aufgabe">
           <select id="aufgabe-prio" aria-label="Priorität"><option value="hoch">hoch</option><option value="normal" selected>normal</option><option value="niedrig">niedrig</option></select>
           <input id="aufgabe-fällig" type="date" aria-label="Fällig am (optional)" title="Fällig am (optional)">
@@ -951,10 +954,10 @@
       <article class="karte breit">
         <h2>Ablage für Builds und Releases <small class="neben" id="ablage-belegung"></small></h2>
         <form id="ablage-formular" class="zeile">
-          <input id="ablage-projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
-          <input id="ablage-version" placeholder="Version, z. B. 1.4.2" maxlength="40">
-          <input id="ablage-notiz" class="filter" placeholder="Notiz (optional)" maxlength="500">
-          <input id="ablage-datei" type="file" required>
+          <input id="ablage-projekt" aria-label="Projekt" placeholder="projekt" value="streamwizard" maxlength="32" required pattern="[a-z0-9][a-z0-9-]{0,31}">
+          <input id="ablage-version" aria-label="Version" placeholder="Version, z. B. 1.4.2" maxlength="40">
+          <input id="ablage-notiz" aria-label="Notiz zur Datei" class="filter" placeholder="Notiz (optional)" maxlength="500">
+          <input id="ablage-datei" aria-label="Datei" type="file" required>
           <button type="submit" class="primär">Hochladen</button>
         </form>
         <p class="neben" id="ablage-fortschritt" role="status"></p>
@@ -974,9 +977,9 @@
         <p class="neben">Ein GET je Ziel im gewählten Abstand (mindestens 5 min), ohne Weiterleitungen, mit Kennung
           „baumeister-dashboard“ im User-Agent. Ab Werk leer – Ziele trägst nur du ein.</p>
         <form id="ziel-formular" class="zeile">
-          <input id="ziel-name" placeholder="Name" maxlength="40" required>
-          <input id="ziel-url" class="filter" placeholder="https://…" required>
-          <select id="ziel-minuten"><option value="5">alle 5 min</option><option value="15" selected>alle 15 min</option><option value="60">stündlich</option><option value="1440">täglich</option></select>
+          <input id="ziel-name" aria-label="Name des Ziels" placeholder="Name" maxlength="40" required>
+          <input id="ziel-url" aria-label="Adresse (https)" class="filter" placeholder="https://…" required>
+          <select id="ziel-minuten" aria-label="Prüfabstand"><option value="5">alle 5 min</option><option value="15" selected>alle 15 min</option><option value="60">stündlich</option><option value="1440">täglich</option></select>
           <button type="submit" class="primär">Hinzufügen</button>
         </form>
         <table class="tabelle">
@@ -991,8 +994,8 @@
       <article class="karte breit">
         <h2>MCP-Zugänge <small class="neben">für Claude Code und andere KI-Anwendungen</small></h2>
         <form id="mcpformular" class="zeile">
-          <input id="mcp-name" placeholder="Name, z. B. Claude Code PC" maxlength="40" required>
-          <select id="mcp-umfang">
+          <input id="mcp-name" aria-label="Name des Zugangs" placeholder="Name, z. B. Claude Code PC" maxlength="40" required>
+          <select id="mcp-umfang" aria-label="Umfang">
             <option value="lesen">nur lesen</option>
             <option value="verwalten">verwalten (Konsole, Spieler, Notizen, Ablage, Sicherung, Claude)</option>
             <option value="voll">voll (zusätzlich Neustarts, Einstellungen, Pakete)</option>
@@ -1025,9 +1028,9 @@
       <article class="karte breit">
         <h2>API-Tester <small class="neben">mit deiner Sitzung, CSRF-Zeichen wird automatisch gesetzt</small></h2>
         <form id="apiformular" class="zeile">
-          <select id="api-methode"><option>GET</option><option>POST</option></select>
-          <input id="api-pfad" class="filter" value="status" placeholder="Pfad nach /api/">
-          <input id="api-felder" placeholder="feld=wert&amp;feld2=wert (nur POST)">
+          <select id="api-methode" aria-label="Methode"><option>GET</option><option>POST</option></select>
+          <input id="api-pfad" aria-label="Pfad nach /api/" class="filter" value="status" placeholder="Pfad nach /api/">
+          <input id="api-felder" aria-label="Formularfelder (nur POST)" placeholder="feld=wert&amp;feld2=wert (nur POST)">
           <button type="submit">Senden</button>
         </form>
         <pre id="api-antwort" class="log kurz"></pre>
@@ -1157,7 +1160,7 @@
         <p id="fido-hinweis" class="hinweis" hidden></p>
         <ul id="fido-liste" class="dienstliste"></ul>
         <form id="fido-formular" class="zeile">
-          <input id="fido-name" maxlength="40" placeholder="Name, z. B. YubiKey 5 NFC (Schlüsselbund)" class="filter">
+          <input id="fido-name" aria-label="Name des Schlüssels" maxlength="40" placeholder="Name, z. B. YubiKey 5 NFC (Schlüsselbund)" class="filter">
           <button type="submit" class="primär">Schlüssel hinzufügen</button>
         </form>
         <label class="schalter"><input id="fido-nur" type="checkbox"> Nur noch mit Schlüssel anmelden (Passwort-Anmeldung und gemerkte Geräte sperren)</label>
@@ -1220,6 +1223,22 @@
       <button type="submit" id="bestätigen-ok" class="primär">Bestätigen</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="hilfe" aria-labelledby="hilfe-titel">
+  <h2 id="hilfe-titel">Tastaturkürzel</h2>
+  <dl class="werte hilfe-liste">
+    <dt><kbd>Strg</kbd>+<kbd>K</kbd></dt><dd>Befehlspalette: Seiten, Spieler, Aktionen</dd>
+    <dt><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>4</kbd></dt><dd>System, Minecraft, Werkstatt, MCP &amp; KI</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>in einer Reiterleiste: vorheriger/nächster Reiter</dd>
+    <dt><kbd>?</kbd></dt><dd>diese Hilfe</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Dialog, Menü, Messen oder Vollbild schließen</dd>
+    <dt>Karte</dt><dd>Pfeile verschieben, <kbd>+</kbd>/<kbd>−</kbd> zoomen, <kbd>0</kbd> Spawn, <kbd>F</kbd> Vollbild, <kbd>G</kbd> Gitter, <kbd>H</kbd> Heatmap, <kbd>M</kbd> Menü</dd>
+    <dt>Notizen</dt><dd><kbd>Strg</kbd>+<kbd>S</kbd> speichert</dd>
+    <dt>KI</dt><dd><kbd>Enter</kbd> sendet, <kbd>Umschalt</kbd>+<kbd>Enter</kbd> neue Zeile</dd>
+    <dt>Konsole</dt><dd><kbd>↑</kbd>/<kbd>↓</kbd> blättern durch frühere Befehle</dd>
+  </dl>
+  <div class="zeile rechts"><button id="hilfe-zu" class="primär">Schließen</button></div>
 </dialog>
 
 <dialog id="frage">

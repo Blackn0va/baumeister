@@ -11,6 +11,16 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   bis jetzt** – Spielerstunden, Spitze, TPS, Antwortquote und CPU heute gegenüber gestern und demselben Wochentag
   letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit (sonst sähe jeder Vormittag wie ein Einbruch aus). Der
   Verlauf hält dafür 8 statt 7 Tage; die Heatmap zeigt weiter genau eine Woche.
+- **Bedienung für alle:** Reiterleisten mit Pfeiltasten (Pos1/Ende) und `aria-selected`, **Alt+1…4** wechselt den
+  Bereich, **?** zeigt alle Tastaturkürzel, Sprunglink „Zum Inhalt springen“, sichtbarer Fokus auch an Textfeldern,
+  Links und Karten, jedes Formularfeld mit Namen für Bildschirmleser (37 Felder hatten nur einen Platzhalter),
+  Symbol-Knöpfe (◎ ✕ ✎) heißen wie ihr Tooltip, Fehlermeldungen als `role=alert`. Ein schmaler **Ladebalken** zeigt
+  Anfragen über 400 ms. Fehlermeldungen sind Sätze statt Pfaden („Datei fehlt: config.yml – läuft der
+  Minecraft-Server mit dem Baumeister-Plugin …?“ statt „/srv/minecraft/plugins/Baumeister/config.yml“) und je
+  HTTP-Status verständlich. Handy: Kopf und Unterreiter in einer wischbaren Zeile, Kacheln zweispaltig, größere
+  Tippflächen; `prefers-reduced-motion` schaltet Animationen ab. Der Live-Feed fragt außerhalb des Leitstands nur
+  noch alle 7,5 statt 2,5 s. Ein Test prüft die Seite selbst (Beschriftungen, keine Inline-Stile, kein HTML aus
+  Zeichenketten, jede gesuchte Element-ID existiert).
 - **Werkstatt, KI und Ausbau bequemer:** Notizsuche mit mehreren Wörtern (alle müssen vorkommen, auch in
   verschiedenen Zeilen), Trefferzahl je Notiz, höchstens 5 Zeilen je Notiz (eine lange verdrängt nicht mehr alle
   anderen), Projektfilter, **Markdown-Vorschau** (ohne innerHTML, Links bleiben Text), Zeichenzähler und Warnung beim

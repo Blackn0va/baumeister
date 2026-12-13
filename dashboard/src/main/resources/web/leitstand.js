@@ -744,7 +744,11 @@ function vollbild() {
 
 function zeigeReiter(n) {
   karte.reiter = n;
-  for (const b of document.querySelectorAll('[data-ls-reiter]')) b.classList.toggle('aktiv', b.dataset.lsReiter === n);
+  for (const b of document.querySelectorAll('[data-ls-reiter]')) {
+    b.classList.toggle('aktiv', b.dataset.lsReiter === n);
+    b.setAttribute('aria-selected', String(b.dataset.lsReiter === n));
+    b.tabIndex = b.dataset.lsReiter === n ? 0 : -1;
+  }
   for (const p of document.querySelectorAll('[data-ls-panel]')) p.hidden = p.dataset.lsPanel !== n;
   if (n === 'live') { live.ungelesen = 0; $('ls-zahl-live').textContent = ''; zeichneFeed(); }
   speichereAnsicht();

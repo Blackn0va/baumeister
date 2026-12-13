@@ -709,3 +709,42 @@ button.gefahr:hover { background: #3a1d20; }
 [data-seite="notizen"].raster { grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); }
 [data-seite="notizen"] .breit2 { grid-column: auto; }
 @media (max-width: 800px) { [data-seite="notizen"].raster { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- Querschnitt (2026-12-13)
+   Sprunglink, Ladebalken, Fokus überall sichtbar, Handykopf in einer Zeile, weniger Bewegung auf Wunsch. */
+.sprung { position: absolute; left: 0.6rem; top: -3rem; z-index: 60; background: var(--akzent); color: #fff;
+          padding: 0.45rem 0.8rem; border-radius: 0.45rem; text-decoration: none; transition: top 0.15s; }
+.sprung:focus { top: 0.6rem; }
+main:focus { outline: none; }
+.ladebalken { position: fixed; left: 0; right: 0; top: 0; height: 3px; z-index: 70; pointer-events: none; opacity: 0;
+              background: linear-gradient(90deg, transparent, var(--akzent), #c4b5fd, transparent); background-size: 50% 100%;
+              background-repeat: no-repeat; transition: opacity 0.2s; }
+body.lädt .ladebalken { opacity: 1; animation: lade-lauf 1.1s linear infinite; }
+@keyframes lade-lauf { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+textarea:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
+kbd { font: 0.82em ui-monospace, Consolas, monospace; background: var(--panel2); border: 1px solid var(--linie);
+      border-bottom-width: 2px; border-radius: 0.3rem; padding: 0.05rem 0.35rem; }
+.hilfe-liste { grid-template-columns: auto 1fr; gap: 0.45rem 1rem; margin: 0.4rem 0 1rem; }
+.hilfe-liste dt { white-space: nowrap; }
+#hilfe { width: min(34rem, 94vw); }
+#ki-balken { width: 0; }
+@media (max-width: 640px) {
+  .kopf { gap: 0.4rem 0.6rem; }
+  .kopf .marke span { display: none; }
+  .reiter.gruppen { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; order: 3; width: 100%; }
+  .kopf-rechts { gap: 0.35rem; }
+  .kopf-rechts button { padding: 0.35rem 0.55rem; font-size: 0.85rem; }
+  #palette-knopf { display: none; }
+  .unterreiter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 0.4rem 0.7rem;
+                 scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+  .unterreiter button { scroll-snap-align: start; flex: none; }
+  .heute-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+  .heute-kachel strong { font-size: 1.35rem; }
+  button, select, input { min-height: 2.5rem; }
+  button.klein { min-height: 2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+                           transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+@media (max-width: 640px) { .tabelle.vergleich td small.trend { display: block; } .tabelle.vergleich { font-size: 0.85rem; } }
