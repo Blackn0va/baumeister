@@ -5,6 +5,8 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- Ausbau: Endet ein Lauf des Cloud-Agenten, kommt ein Hinweis im Dashboard (Live-Feed „🛠“) und eine
+  Webhook-Meldung mit dem Link zum Pull Request bzw. dem Grund, warum keiner entstand.
 - **Einspielen nach dem Merge:** Der neue Workflow „Prüfen“ baut und testet Dashboard und Claude-Anbindung bei
   jedem Pull Request und legt auf main das Dashboard-JAR samt SHA-256 ab. Auf der Ausbau-Seite zeigt das Dashboard,
   welcher Commit läuft und was auf main neu ist; „Einspielen“ holt genau dieses JAR (nur Läufe auf main, Prüfsumme

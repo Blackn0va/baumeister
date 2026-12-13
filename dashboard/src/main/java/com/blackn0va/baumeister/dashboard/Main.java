@@ -117,6 +117,13 @@ public final class Main {
                     }
                 });
         web.automatik(automatik);
+        automatik.ausbau(() -> {
+            try {
+                return dash.ki().ausbau();
+            } catch (Dashboard.UserError e) {
+                return java.util.Map.of();  // Anbindung weg oder Ausbau aus: keine Meldung
+            }
+        });
 
         ScheduledExecutorService tick = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "dashboard-takt");

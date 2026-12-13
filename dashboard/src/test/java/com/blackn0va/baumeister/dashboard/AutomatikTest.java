@@ -286,6 +286,29 @@ class AutomatikTest {
         assertEquals(2, befehle.size(), "kein offener Alarm, niemand online: keine Auswertung mehr");
     }
 
+    @Test
+    void finishedAusbauIsAnnouncedOnceButNotTheOnesAlreadyDoneAtStart() throws Exception {
+        ZoneClock clock = new ZoneClock("2026-12-13T15:00:00Z", ZoneOffset.UTC);
+        Ereignisse e = new Ereignisse(clock, dir.resolve("kein.log"));
+        Automatik a = automatik(clock, e);
+        java.util.List<Map<String, Object>> runs = new java.util.ArrayList<>();
+        runs.add(Map.of("id", "alt", "fertig", true, "wunsch", "alter Wunsch", "pr", "https://github.com/x/y/pull/1"));
+        runs.add(new HashMap<>(Map.of("id", "neu", "fertig", false, "wunsch", "Kurve der Spielerzahl\nmit Details")));
+        a.ausbau(() -> Map.of("läufe", runs));
+        a.tick();
+        assertFalse(texte(e).stream().anyMatch(t -> t.startsWith("Ausbau")), "schon beim Start fertig: still");
+        runs.set(1, Map.of("id", "neu", "fertig", true, "wunsch", "Kurve der Spielerzahl\nmit Details",
+                "pr", "https://github.com/x/y/pull/2"));
+        a.tick();
+        assertFalse(texte(e).stream().anyMatch(t -> t.startsWith("Ausbau")), "erst nach 2 min wieder fragen");
+        clock.now = clock.now.plus(Duration.ofMinutes(3));
+        a.tick();
+        clock.now = clock.now.plus(Duration.ofMinutes(3));
+        a.tick();
+        assertEquals(List.of("Ausbau fertig: „Kurve der Spielerzahl“ – Pull Request: https://github.com/x/y/pull/2"),
+                texte(e).stream().filter(t -> t.startsWith("Ausbau")).toList(), "genau einmal");
+    }
+
     private static List<String> texte(Ereignisse e) {
         return e.since(0, 100).stream().map(x -> String.valueOf(x.get("text"))).toList();
     }

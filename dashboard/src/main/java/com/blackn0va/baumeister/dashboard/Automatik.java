@@ -51,6 +51,9 @@ import java.util.regex.Pattern;
  * - Sicherungs-Alarm (2026-12-09): neueste Sicherung älter als sicherung_max_h (Vorgabe 36 h) oder keine da. Geprüft
  *   alle 10 Minuten (jede Abfrage startet den Root-Helfer). Vorher fiel eine ausgefallene Nachtsicherung erst auf,
  *   wenn man sie brauchte.
+ * - Ausbau fertig (2026-12-13): Ein Lauf des Cloud-Agenten dauert 10–40 Minuten. Endet einer, kommt ein Hinweis
+ *   (mit Pull Request oder Grund) und eine Webhook-Meldung – vorher musste man die Seite offen halten. Abgefragt alle
+ *   2 Minuten; was beim Start schon fertig war, meldet sich nicht noch einmal.
  * - Benachrichtigung an einen Webhook (Discord, ntfy oder JSON), ab Werk leer. Nur https, keine Zugangsdaten in der
  *   Adresse, höchstens eine Meldung je Alarm und 60 s; Versand im Hintergrund, Fehler landen im Log.
  *
@@ -141,6 +144,9 @@ final class Automatik {
     private int tpsNiedrig;
     private int msptHoch;
     private long neuGesehen = -1;
+    private Supplier<Map<String, Object>> ausbau;
+    private java.util.Set<String> ausbauFertig;
+    private long ausbauGeprüft = -1;
     /** -1 = noch nie. Nicht Long.MIN_VALUE: „jetzt − MIN_VALUE“ läuft über, die erste Prüfung käme nie. */
     private long sicherungGeprüft = -1;
     private long griefAngestoßen;
@@ -518,6 +524,7 @@ final class Automatik {
         }
         zeitplanTick(now);
         neueSpieler();
+        ausbauFertig();
         if (Boolean.TRUE.equals(cfg.get("alarme_an"))) {
             alarme();
         }
@@ -647,6 +654,40 @@ final class Automatik {
             }
         }
         return newest < 0 ? -1 : Math.max(0, nowS - newest);
+    }
+
+    /** Quelle der Ausbau-Läufe (Claude-Anbindung); ohne Aufruf bleibt die Meldung aus. */
+    synchronized void ausbau(Supplier<Map<String, Object>> quelle) {
+        this.ausbau = quelle;
+    }
+
+    private void ausbauFertig() {
+        long now = clock.millis();
+        if (ausbau == null || ausbauGeprüft >= 0 && now - ausbauGeprüft < 120_000) {
+            return;
+        }
+        ausbauGeprüft = now;
+        Map<String, Object> d = ausbau.get();
+        if (!(d.get("läufe") instanceof List<?> runs)) {
+            return;  // Anbindung nicht erreichbar oder Ausbau aus: kein Urteil
+        }
+        boolean first = ausbauFertig == null;
+        if (first) {
+            ausbauFertig = new java.util.HashSet<>();
+        }
+        for (Object o : runs) {
+            if (!(o instanceof Map<?, ?> r) || !Boolean.TRUE.equals(r.get("fertig")) || !(r.get("id") instanceof String id)
+                    || !ausbauFertig.add(id) || first) {
+                continue;
+            }
+            String wish = String.valueOf(r.get("wunsch")).lines().findFirst().orElse("");
+            String text = r.get("pr") instanceof String pr && !pr.isBlank()
+                    ? "Ausbau fertig: „" + wish + "“ – Pull Request: " + pr
+                    : "Ausbau beendet ohne Pull Request: „" + wish + "“ (" + (r.get("fehler") != null ? r.get("fehler")
+                            : r.get("ergebnis") != null ? r.get("ergebnis") : r.get("stopp")) + ")";
+            ereignisse.add("ausbau", text, r.get("pr") != null ? "gut" : "warnung");
+            melde("ausbau:" + id, (r.get("pr") != null ? "🛠 " : "⚠ ") + text);
+        }
     }
 
     /** „ – meiste Objekte: welt Chunk x/z (n, meist art)“ aus den Hotspots; leer ohne. Rein, testbar. */
