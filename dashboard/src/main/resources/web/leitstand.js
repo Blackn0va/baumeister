@@ -51,22 +51,31 @@ function geladeneAnsicht() {
 
 // ---------------------------------------------------------------- Regionen
 
+// Farbtabelle für alle 256 Palettenbytes, einmal gerechnet (2026-12-13). Vorher rechnete regionBild je Punkt drei
+// Multiplikationen und vier Einzelzugriffe – bei 16 384 Punkten je Region und 50 Regionen beim Herauszoomen ruckelte
+// das Laden spürbar. Jetzt ein Zugriff je Punkt über eine 32-Bit-Sicht auf die Pixel. Byte-Reihenfolge der Plattform
+// beachtet (fast immer Little Endian, dann liegt RGBA als ABGR im Wort).
+const KARTEN_LUT = (() => {
+  const t = new Uint32Array(256);
+  const le = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+  for (let v = 0; v < 256; v++) {
+    const f = KARTENFARBEN[v >> 2];
+    if (!f) continue;
+    const h = HELLIGKEIT[v & 3];
+    const [r, g, b] = f.map((x) => Math.floor(x * h / 255));
+    t[v] = (le ? ((255 << 24) | (b << 16) | (g << 8) | r) : ((r << 24) | (g << 16) | (b << 8) | 255)) >>> 0;
+  }
+  return t;
+})();
+
 function regionBild(bytes) {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d');
   const img = ctx.createImageData(128, 128);
-  for (let i = 0; i < bytes.length; i++) {
-    const v = bytes[i];
-    const f = KARTENFARBEN[v >> 2];
-    if (!f) continue;
-    const h = HELLIGKEIT[v & 3];
-    img.data[i * 4] = f[0] * h / 255;
-    img.data[i * 4 + 1] = f[1] * h / 255;
-    img.data[i * 4 + 2] = f[2] * h / 255;
-    img.data[i * 4 + 3] = 255;
-  }
+  const px = new Uint32Array(img.data.buffer);
+  for (let i = 0; i < bytes.length; i++) px[i] = KARTEN_LUT[bytes[i]];
   ctx.putImageData(img, 0, 0);
   return c;
 }
@@ -180,7 +189,7 @@ function zeichneKarte() {
   if (karte.ebenen.gitter) zeichneGitter(ctx, links, oben, s, w, h, dpr);
   if (karte.ebenen.hitze && karte.hitze && karte.hitze.welt === karte.welt) {
     const f = karte.hitze.feld;
-    const max = Math.max(1, ...karte.hitze.felder.map((x) => x[2]));
+    const max = karte.hitze.max;
     for (const [cx, cz, n] of karte.hitze.felder) {
       const t = Math.sqrt(n / max);
       ctx.fillStyle = 'rgba(' + Math.round(139 + 112 * t) + ',' + Math.round(92 + 99 * t * t) + ',' + Math.round(246 - 210 * t) + ',' + (0.25 + 0.55 * t).toFixed(2) + ')';
@@ -329,6 +338,24 @@ function zeichneKarte() {
     ctx.lineTo(px, pz + 16 * dpr);
     ctx.stroke();
   }
+  // Messlinie (2026-12-13): vom gesetzten Punkt bis zum Zeiger, mit Länge in Blöcken.
+  if (karte.messen && karte.messen.welt === karte.welt && karte.maus) {
+    const a = karte.messen;
+    const b = karte.maus;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2 * dpr;
+    ctx.setLineDash([6 * dpr, 4 * dpr]);
+    ctx.beginPath();
+    ctx.moveTo(bx(a.x), bz(a.z));
+    ctx.lineTo(bx(b.x), bz(b.z));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(bx(a.x), bz(a.z), 4 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+    etikett(ctx, Math.round(Math.hypot(b.x - a.x, b.z - a.z)).toLocaleString('de-DE') + ' Blöcke', bx(b.x), bz(b.z), dpr, '#bae6fd');
+  }
   zeigeMassstab();
   // Die Baustelle pulsiert – dafür weiterzeichnen, solange eine sichtbar ist.
   if (m.some((k) => k.art === 'bau')) setTimeout(planeKarte, 60);
@@ -470,8 +497,28 @@ function trefferBei(cx, cy) {
   return best;
 }
 
+/** Koordinaten unter dem Zeiger samt Chunk und Region (für /tp, Regionsdateien) und Abstand beim Messen. */
+function koordText(wp) {
+  const x = Math.round(wp.x);
+  const z = Math.round(wp.z);
+  let t = 'x ' + x + ' · z ' + z + ' · Chunk ' + (x >> 4) + ' / ' + (z >> 4) + ' · Region ' + (x >> 9) + ' / ' + (z >> 9);
+  if (karte.messen && karte.messen.welt === karte.welt) t += ' · ↔ ' + Math.round(Math.hypot(wp.x - karte.messen.x, wp.z - karte.messen.z)).toLocaleString('de-DE') + ' Blöcke';
+  return t;
+}
+
+/** Heatmap-Feld unter dem Zeiger als Pseudo-Marker für den Hinweis; null ohne Ebene oder ohne Bewegung dort. */
+function hitzeTreffer(wp) {
+  const h = karte.hitze;
+  if (!karte.ebenen.hitze || !h || h.welt !== karte.welt || !h.index) return null;
+  const fx = Math.floor(wp.x / h.feld);
+  const fz = Math.floor(wp.z / h.feld);
+  const n = h.index.get(fx + ',' + fz);
+  return n ? { art: 'hitze', d: { n, feld: h.feld, x: fx * h.feld, z: fz * h.feld } } : null;
+}
+
 function tippText(k) {
   const d = k.d;
+  if (k.art === 'hitze') return 'Bewegung: ' + d.n.toLocaleString('de-DE') + ' Positionen in 24 h · Feld ' + d.x + ' / ' + d.z + ' (' + d.feld + ' × ' + d.feld + ' Blöcke)';
   if (k.art === 'spieler') return d.name + ' · ' + d.welt + ' ' + d.x + ' / ' + d.y + ' / ' + d.z + (karte.folgen === d.name ? ' · wird verfolgt' : ' · Klick: verfolgen');
   if (k.art === 'vera') return d.name + ' (Begleiterin von ' + d.besitzer + ') · ' + d.tut;
   if (k.art === 'hotspot') return d.anzahl + ' Objekte in Chunk ' + d.cx + ' / ' + d.cz + ' · meist ' + d.art.replace(/_/g, ' ') + ' (' + d.art_anzahl + ') · Klick: Leistung';
@@ -510,6 +557,14 @@ function öffneMenü(cx, cy) {
       aktion(null, async () => { const r = await api('baumeister/vera', { spieler: v.besitzer, aktion: 'geh', welt: karte.welt, x, y: 'boden', z }); setTimeout(ladeBaumeister, 800); return r.antwort; });
     } })),
     el('button', { role: 'menuitem', text: '◎ Hier zentrieren', onclick: () => { schließeMenü(); setzeFolgen(''); fliegeZu(x, z); } }),
+    karte.messen
+      ? el('button', { role: 'menuitem', text: '📏 Messen beenden', onclick: () => { schließeMenü(); karte.messen = null; planeKarte(); } })
+      : el('button', { role: 'menuitem', text: '📏 Entfernung von hier messen', onclick: () => {
+        schließeMenü();
+        karte.messen = { welt: karte.welt, x, z };
+        zeigeInfo('Messen: Zeiger bewegen – die Linie zeigt die Entfernung. Esc oder Menü beendet.');
+        planeKarte();
+      } }),
     el('button', { role: 'menuitem', text: '⧉ Koordinaten kopieren', onclick: async () => {
       schließeMenü();
       try { await navigator.clipboard.writeText(x + ' ~ ' + z); melde('Kopiert: ' + x + ' ~ ' + z); } catch (e) { melde(x + ' ~ ' + z); }
@@ -562,7 +617,9 @@ function setzeZiel(x, z) {
   });
   c.addEventListener('pointermove', (e) => {
     const wp = weltPunkt(e.clientX, e.clientY);
-    $('karte-koord').textContent = 'x ' + Math.round(wp.x) + ' · z ' + Math.round(wp.z);
+    karte.maus = { x: wp.x, z: wp.z };
+    $('karte-koord').textContent = koordText(wp);
+    if (karte.messen) planeKarte();
     if (karte.zeiger.has(e.pointerId)) karte.zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const g = karte.geste;
     if (g && g.art === 'pinch' && karte.zeiger.size === 2) {
@@ -586,12 +643,12 @@ function setzeZiel(x, z) {
       planeKarte();
       return;
     }
-    // Nur überfahren: Hinweis zum Marker darunter.
+    // Nur überfahren: Hinweis zum Marker darunter – ohne Marker, aber mit Heatmap: wie viel Bewegung hier war.
     const k = trefferBei(e.clientX, e.clientY);
     const d = k ? k.d : null;
-    c.style.cursor = karte.platzieren ? 'crosshair' : k ? 'pointer' : 'grab';
+    c.style.cursor = karte.platzieren || karte.messen ? 'crosshair' : k ? 'pointer' : 'grab';
     if (d !== karte.hover) { karte.hover = d; planeKarte(); }
-    zeigeTipp(k, e.clientX, e.clientY);
+    zeigeTipp(k || hitzeTreffer(wp), e.clientX, e.clientY);
   });
   const ende = (e) => {
     clearTimeout(karte.langdruck);
@@ -640,12 +697,15 @@ function setzeZiel(x, z) {
       ArrowUp: () => fliegeZu(karte.x, karte.z - schritt), ArrowDown: () => fliegeZu(karte.x, karte.z + schritt),
       '+': () => zoomUm(1.6), '=': () => zoomUm(1.6), '-': () => zoomUm(1 / 1.6), '0': () => fliegeZu(0, 0),
       f: () => vollbild(), F: () => vollbild(), g: () => schalteEbene('gitter'), h: () => schalteEbene('hitze'),
+      // Menü ohne Maus (2026-12-13): bauen, Vera schicken, messen gingen vorher nur per Rechtsklick oder Langdruck.
+      m: () => { const r = c.getBoundingClientRect(); öffneMenü(r.left + r.width / 2, r.top + r.height / 2); },
     };
     if (tasten[e.key]) { e.preventDefault(); setzeFolgen(''); tasten[e.key](); }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!$('karte-menu').hidden) { schließeMenü(); return; }
+    if (karte.messen && zustand.reiter === 'leitstand') { karte.messen = null; planeKarte(); return; }
     if (karte.markierung && zustand.reiter === 'leitstand') { karte.markierung = null; planeKarte(); return; }
     if (karte.platzieren) { karte.platzieren = false; $('karte').classList.remove('platzieren'); $('bm-platzieren').textContent = 'Bauauftrag: Ort auf der Karte wählen …'; return; }
     if ($('leitstand').classList.contains('vollbild')) vollbild();
@@ -697,7 +757,10 @@ async function ladeHitze() {
   if (karte.hitze && karte.hitze.welt === karte.welt && Date.now() - karte.hitzeZeit < 60000) return;
   try {
     const d = await api('karte/heatmap?welt=' + encodeURIComponent(karte.welt) + '&stunden=24');
-    karte.hitze = { ...d, welt: karte.welt };
+    // Höchstwert und Nachschlagetabelle einmal beim Laden statt in jedem Bild (vorher Math.max über alle Felder
+    // je Frame – beim Ziehen 60-mal je Sekunde). Die Tabelle braucht der Hinweis beim Überfahren.
+    karte.hitze = { ...d, welt: karte.welt, max: d.felder.reduce((m, x) => Math.max(m, x[2]), 1),
+      index: new Map(d.felder.map(([cx, cz, n]) => [cx + ',' + cz, n])) };
     karte.hitzeZeit = Date.now();
     planeKarte();
   } catch (e) { karte.hitze = null; }
@@ -729,9 +792,21 @@ async function ladeLast() {
   } catch (e) { karte.last = null; }
 }
 
+/**
+ * Alle 3 s, solange der Leitstand offen ist. Sparsamer seit 2026-12-13: Vorher fragte jeder Takt Spielerpositionen
+ * (zwei RCON-Befehle je Spieler) und die Statusdatei des Plugins ab – auch nachts ohne einen einzigen Spieler. Jetzt:
+ * Positionen nur mit Spielern online (sonst jeden 5. Takt, damit ein Neuer bald erscheint), Baumeister jeden 3. Takt,
+ * außer eine Baustelle läuft (dann sieht man den Fortschritt flüssig).
+ */
 async function ladeSpielerPositionen() {
-  ladeBaumeister();
+  karte.takt = (karte.takt || 0) + 1;
+  if (karte.takt % 3 === 1 || (karte.bm && karte.bm.bau)) ladeBaumeister();
   ladeLast();
+  const mc = zustand.letzteÜbersicht && zustand.letzteÜbersicht.minecraft;
+  if (mc && mc.erreichbar !== undefined && !mc.online && !karte.folgen && karte.takt % 5 !== 1) {
+    if (karte.spieler.length) { karte.spieler = []; planeKarte(); }
+    return;
+  }
   try {
     const d = await api('karte/spieler');
     karte.spieler = d.spieler;
@@ -753,6 +828,9 @@ function starteLeitstand() {
     for (const cb of document.querySelectorAll('[data-ebene]')) cb.checked = !!karte.ebenen[cb.dataset.ebene];
   }
   zeigeReiter(a && a.reiter ? a.reiter : karte.reiter);
+  karte.takt = 0;
+  // Handy: Ebenen eingeklappt, sonst verdecken sie ein Drittel der Karte (2026-12-13).
+  $('karte-ebenen-wahl').open = !window.matchMedia('(max-width: 600px)').matches;
   ladeKarteWelten();
   ladeSpielerPositionen();
   zeichneFeed();

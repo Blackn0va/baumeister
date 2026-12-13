@@ -593,3 +593,17 @@ button.gefahr:hover { background: #3a1d20; }
   .tabelle.vergleich th:nth-child(4), .tabelle.vergleich td:nth-child(4) { display: table-cell; }
 }
 
+
+/* ---------------------------------------------------------------- Leitstand 2026-12-13: Ebenen einklappbar, Messen */
+.ls-ebenen-wahl > summary { display: none; }
+.ls-ebenen-wahl[open] > summary { margin-bottom: 0.3rem; }
+@media (max-width: 600px) {
+  .ls-ebenen-wahl > summary { display: inline-flex; list-style: none; cursor: pointer; padding: 0.35rem 0.7rem;
+                              font-size: 0.85rem; user-select: none; }
+  .ls-ebenen-wahl > summary::-webkit-details-marker { display: none; }
+  .ls-ebenen-wahl > summary::after { content: ' ▾'; color: var(--leise); }
+  .ls-ebenen-wahl[open] > summary::after { content: ' ▴'; }
+  .ls-knöpfe button { width: 2.75rem; height: 2.75rem; }
+  .ls-unten.links { font-size: 0.72rem; max-width: calc(100% - 1.4rem); }
+}
+

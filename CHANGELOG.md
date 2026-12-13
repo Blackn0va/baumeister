@@ -11,6 +11,13 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   bis jetzt** – Spielerstunden, Spitze, TPS, Antwortquote und CPU heute gegenüber gestern und demselben Wochentag
   letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit (sonst sähe jeder Vormittag wie ein Einbruch aus). Der
   Verlauf hält dafür 8 statt 7 Tage; die Heatmap zeigt weiter genau eine Woche.
+- **Leitstand flüssiger und sparsamer:** Kartenregionen kommen mit ETag – nach 60 s fragt der Browser nach und bekommt
+  304, solange das Plugin die Region nicht neu geschrieben hat (kein Entpacken und Schattieren auf dem Server).
+  Regionen werden über eine Farbtabelle gezeichnet (ein Zugriff je Punkt statt Rechnung je Farbkanal), die Heatmap
+  rechnet ihren Höchstwert einmal beim Laden statt in jedem Bild. Spielerpositionen (zwei RCON-Befehle je Spieler) fragt
+  die Karte nur noch ab, wenn jemand online ist, die Plugin-Statusdatei jeden dritten Takt (außer während einer
+  Baustelle). Neu: **Entfernung messen** (Kontextmenü), Koordinaten unter dem Zeiger mit Chunk und Region, Hinweis
+  beim Überfahren der Heatmap, Menü per Taste **M** ohne Maus, und auf dem Handy klappen die Ebenen ein.
 - **Wochenbilanz:** neue Dashboard-Seite unter *System* (und MCP-Werkzeug `wochenbilanz`): die letzten sieben Tage
   mit Spielerstunden, Spitze, aktiven und neuen Spielern, Antwortquote des Servers, TPS mit Spielern, schlechtester
   Stunde, längster Zeit ohne Antwort und den Bauten der Woche, dazu Säulen je Tag. **Auszeichnungen** nach festen,

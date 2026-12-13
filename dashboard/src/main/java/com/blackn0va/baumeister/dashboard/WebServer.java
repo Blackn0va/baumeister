@@ -244,8 +244,7 @@ final class WebServer {
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
         ex.getResponseHeaders().set("ETag", etag);
         ex.getResponseHeaders().set("Vary", "Accept-Encoding");
-        String inm = ex.getRequestHeaders().getFirst("If-None-Match");
-        if (inm != null && List.of(inm.split(",")).stream().map(String::strip).anyMatch(etag::equals)) {
+        if (etagMatches(ex.getRequestHeaders().getFirst("If-None-Match"), etag)) {
             ex.sendResponseHeaders(304, -1);
             return;
         }
@@ -340,10 +339,19 @@ final class WebServer {
                     json(ex, 200, ok(Map.of("regionen", r)));
                 }
                 case "karte/region" -> {
-                    byte[] img = ls().karte.regionImage(q.get("welt"), (int) longOf(q.get("x"), 0),
-                            (int) longOf(q.get("z"), 0));
+                    // Regionskoordinaten: Weltrand 30 Mio. Blöcke / 512 – mehr gibt es nicht, also 400 statt Suche.
+                    int rx = (int) bounded(q.get("x"), -60_000, 60_000, "Regionskoordinate x");
+                    int rz = (int) bounded(q.get("z"), -60_000, 60_000, "Regionskoordinate z");
+                    String tag = ls().karte.regionTag(q.get("welt"), rx, rz);
+                    // ETag + max-age (2026-12-13): nach 60 s fragt der Browser nach und bekommt 304 ohne Inhalt,
+                    // solange das Plugin die Region nicht neu geschrieben hat – kein Entpacken und Schattieren.
                     ex.getResponseHeaders().set("Cache-Control", "private, max-age=60");
-                    send(ex, 200, "application/octet-stream", img);
+                    ex.getResponseHeaders().set("ETag", tag);
+                    if (etagMatches(ex.getRequestHeaders().getFirst("If-None-Match"), tag)) {
+                        ex.sendResponseHeaders(304, -1);
+                        return;
+                    }
+                    send(ex, 200, "application/octet-stream", ls().karte.regionImage(q.get("welt"), rx, rz));
                 }
                 case "karte/spieler" -> json(ex, 200, ok(Map.of("spieler", ls().positions())));
                 case "karte/spur" -> json(ex, 200, ok(ls().spuren.query(q.get("name"), System.currentTimeMillis(),
@@ -1180,6 +1188,37 @@ final class WebServer {
             }
         }
         return m;
+    }
+
+    /** If-None-Match (Liste, „*“, schwache Kennung W/) gegen die eigene Kennung. Rein, testbar. */
+    static boolean etagMatches(String ifNoneMatch, String etag) {
+        if (ifNoneMatch == null || etag == null) {
+            return false;
+        }
+        for (String part : ifNoneMatch.split(",")) {
+            String t = part.strip();
+            if (t.equals("*") || t.equals(etag) || t.startsWith("W/") && t.substring(2).equals(etag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Zahl aus einer Anfrage mit Grenzen (2026-12-13, Ausbau „Robustheit“): fehlt sie oder liegt sie außerhalb, gibt es
+     * 400 mit Namen statt einer stillen Vorgabe – vorher wurde aus „x=abc“ Region 0 und aus „x=99999999999“ ein
+     * übergelaufener int. Rein, testbar.
+     */
+    static long bounded(String s, long min, long max, String name) throws Dashboard.UserError {
+        try {
+            long v = Long.parseLong(s == null ? "" : s.strip());
+            if (v >= min && v <= max) {
+                return v;
+            }
+        } catch (NumberFormatException e) {
+            // fällt unten in die Meldung
+        }
+        throw new Dashboard.UserError(400, name + ": ganze Zahl von " + min + " bis " + max + ".");
     }
 
     private static long longOf(String s, long def) {

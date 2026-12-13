@@ -227,9 +227,11 @@
     <section data-seite="leitstand" hidden>
       <div class="leitstand" id="leitstand">
         <div class="ls-bühne">
-          <canvas id="karte" class="weltkarte" tabindex="0" aria-label="Weltkarte – Ziehen verschiebt, Mausrad zoomt, Rechtsklick öffnet das Menü"></canvas>
+          <canvas id="karte" class="weltkarte" tabindex="0" aria-label="Weltkarte – Ziehen verschiebt, Mausrad zoomt, Rechtsklick öffnet das Menü. Tastatur: Pfeile verschieben, Plus und Minus zoomen, 0 zum Spawn, F Vollbild, G Gitter, H Heatmap, M Menü in der Mitte"></canvas>
           <div class="ls-oben links">
             <select id="karte-welt" class="ls-glas" aria-label="Welt"></select>
+            <details id="karte-ebenen-wahl" class="ls-ebenen-wahl" open>
+            <summary class="ls-glas">Ebenen</summary>
             <div class="ls-glas ebenen" role="group" aria-label="Ebenen">
               <label><input type="checkbox" data-ebene="spieler" checked> Spieler</label>
               <label><input type="checkbox" data-ebene="vera" checked> Vera</label>
@@ -239,6 +241,7 @@
               <label><input type="checkbox" data-ebene="gitter"> Gitter</label>
               <label title="Hotspots (viele Objekte) und Bereich der Vorgenerierung"><input type="checkbox" data-ebene="last"> Last</label>
             </div>
+            </details>
             <span id="karte-folgen" class="ls-glas ls-chip" hidden><span id="karte-folgen-text"></span><button id="karte-folgen-aus" class="klein leise" title="Nicht mehr verfolgen">×</button></span>
           </div>
           <div class="ls-oben rechts ls-glas ls-knöpfe">

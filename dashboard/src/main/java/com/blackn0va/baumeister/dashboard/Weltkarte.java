@@ -89,6 +89,22 @@ final class Weltkarte {
     }
 
     /** 128 × 128 Palettenbytes (0 = unbekannt) einer Region, Zeile für Zeile von Nord nach Süd. */
+    /**
+     * Kennung des Stands einer Region für ETag/304 (2026-12-13): Größe und Änderungszeit der Datei. Vorher lieferte
+     * jede Anfrage nach 60 s die Region neu – entpacken, 16 384 Stichproben schattieren, 16 KB senden –, obwohl das
+     * Plugin eine Region nur beim Entladen ihrer Chunks neu schreibt. Wer sie aus dem Inhalt rechnete, müsste die Datei
+     * jedes Mal lesen und spart nichts.
+     */
+    String regionTag(String world, int rx, int rz) throws IOException, Dashboard.UserError {
+        Path f = worldDir(world).resolve("r." + rx + "." + rz + ".bin.gz");
+        if (!Files.exists(f)) {
+            throw new Dashboard.UserError(404, "Region nicht gescannt.");
+        }
+        java.nio.file.attribute.BasicFileAttributes a = Files.readAttributes(f,
+                java.nio.file.attribute.BasicFileAttributes.class);
+        return "\"r" + Long.toHexString(a.lastModifiedTime().toMillis()) + "-" + Long.toHexString(a.size()) + "\"";
+    }
+
     byte[] regionImage(String world, int rx, int rz) throws IOException, Dashboard.UserError {
         Path f = worldDir(world).resolve("r." + rx + "." + rz + ".bin.gz");
         if (!Files.exists(f)) {
