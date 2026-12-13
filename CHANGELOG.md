@@ -5,6 +5,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Plugin auf GitHub geprüft:** Jeder Pull Request baut jetzt auch das Baumeister-Plugin und lässt alle Tests laufen
+  (Workflow „Plugin“, gut 1 min). `lib/holen.sh` holt die Server-APIs dafür aus öffentlichen Quellen und prüft jede
+  Datei per SHA-256 gegen den belegten Stand; lokal genügt dasselbe Skript statt Zusammensuchen von Hand.
 - **Übersicht mit Ampeln und Trend:** „Heute auf dev01“ zeigt oben eine Gesamtampel und je Bereich (Minecraft, Takt,
   Rechner, Platten, Alarme, von außen) einen Chip mit Satz, der zur passenden Seite führt. Die Schwellen folgen denen
   der Automatik, damit Ampel und Alarm nie widersprechen; fehlende Daten sind grau statt rot. Darunter der **Vergleich

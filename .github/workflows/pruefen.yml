@@ -2,7 +2,7 @@
 #
 # Warum jetzt: Der Ausbau per Cloud-Agent öffnet Pull Requests (claude-anbindung/Ausbau.java). Vor dem Merge soll
 # sichtbar sein, ob alle Tests grün sind – nicht erst nach dem Einspielen auf dev01.
-# Das Baumeister-Plugin baut hier nicht: Es braucht die Spigot-API aus lib/, die nicht im Repo liegt (lib/README.md).
+# Das Baumeister-Plugin prüft plugin.yml (eigener Workflow, damit ein Plugin-Fehler das Dashboard-Artefakt nicht blockiert).
 #
 # Auf main legt der Lauf das Dashboard-JAR samt SHA-256 als Artefakt ab (Grundlage für späteres Einspielen).
 # Actions sind auf Commit-SHAs gepinnt (neueste Fassungen am 2026-12-13; v4 meldete „deprecated“): Ein verschobener Tag soll keinen fremden Code in den
