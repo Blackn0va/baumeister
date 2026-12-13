@@ -326,7 +326,8 @@ final class WebServer {
                 case "werkstatt/notizen" -> json(ex, 200, ok(Map.of("notizen", shop().werkstatt().noteList())));
                 case "werkstatt/notiz" -> json(ex, 200, ok(Map.of("text",
                         shop().werkstatt().readNote(q.get("projekt"), q.get("name")))));
-                case "werkstatt/suche" -> json(ex, 200, ok(Map.of("treffer", shop().werkstatt().search(q.get("q")))));
+                case "werkstatt/suche" -> json(ex, 200, ok(Map.of("treffer", shop().werkstatt().search(q.get("q"),
+                        q.get("projekt")))));
                 case "werkstatt/aufgaben" -> json(ex, 200, ok(Map.of("aufgaben",
                         shop().werkstatt().tasks(q.get("projekt")))));
                 case "ablage" -> json(ex, 200, ok(Map.of("dateien", shop().ablage().list(), "belegung",
@@ -448,10 +449,10 @@ final class WebServer {
             case "werkstatt/notiz-löschen" -> json(ex, 200, Map.of("ok", true, "gelöscht",
                     shop().werkstatt().deleteNote(f.get("projekt"), f.get("name"))));
             case "werkstatt/aufgabe" -> json(ex, 200, ok(shop().werkstatt().addTask(f.get("projekt"), f.get("titel"),
-                    f.get("text"), f.get("prio"))));
+                    f.get("text"), f.get("prio"), f.get("fällig"))));
             case "werkstatt/aufgabe-ändern" -> json(ex, 200, ok(shop().werkstatt().updateTask(
                     Werkstatt.id(f.get("id")).orElse(-1L), f.get("status"), f.get("titel"), f.get("text"),
-                    f.get("prio"))));
+                    f.get("prio"), f.get("fällig"))));
             case "werkstatt/aufgabe-löschen" -> json(ex, 200, Map.of("ok", true, "gelöscht",
                     shop().werkstatt().deleteTask(Werkstatt.id(f.get("id")).orElse(-1L))));
             case "ablage/vorbereiten" -> {

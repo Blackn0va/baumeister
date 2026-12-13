@@ -4,7 +4,7 @@
 // Alles vom Server geht per textContent in die Seite; Links nur zu github.com (geprüft unten).
 'use strict';
 
-const ab = { timer: null };
+const ab = { timer: null, läufe: [], filter: 'alle', aktiv: false };
 
 const AB_STATUS = { startet: 'startet', running: 'arbeitet', rescheduling: 'startet neu', idle: 'wartet', terminated: 'beendet', fehler: 'Fehler' };
 const AB_STOPP = { end_turn: 'fertig', budget_reached: 'Obergrenze erreicht', retries_exhausted: 'abgebrochen (Fehler)', requires_action: 'wartet auf Antwort' };
@@ -23,8 +23,49 @@ async function ladeAusbau() {
   const aktiv = läufe.some((l) => !l.fertig);
   $('ab-form').querySelector('button[type=submit]').disabled = !!aus || aktiv;
   $('ab-aktiv-hinweis').hidden = !aktiv;
-  $('ab-läufe').replaceChildren(...läufe.map(laufKarte));
-  if (!läufe.length) $('ab-läufe').append(el('p', { class: 'neben', text: 'Noch kein Ausbau.' }));
+  ab.läufe = läufe;
+  // Takt anpassen: Läuft ein Agent, alle 10 s (Nachrichten kommen live), sonst alle 30 s – vorher immer 10 s,
+  // auch wenn seit Tagen nichts lief; jede Abfrage geht bis zur Claude-Anbindung.
+  if (ab.aktiv !== aktiv) { ab.aktiv = aktiv; if (zustand.reiter === 'ausbau') planeAusbau(); }
+  zeigeLäufe();
+}
+
+const AB_FILTER = {
+  alle: () => true,
+  'läuft': (l) => !l.fertig,
+  pr: (l) => !!githubLink(l.pr),
+  ohne: (l) => l.fertig && !githubLink(l.pr),
+};
+function zeigeLäufe() {
+  const liste = ab.läufe.filter(AB_FILTER[ab.filter] || AB_FILTER.alle);
+  $('ab-läufe').replaceChildren(...liste.map(laufKarte));
+  const kosten = ab.läufe.reduce((s, l) => s + (l.kosten_cent || 0), 0) / 100;
+  $('ab-filter-info').textContent = ab.läufe.length ? liste.length + ' von ' + ab.läufe.length + ' Läufen · zusammen ' + zahl(kosten, 2) + ' USD' : '';
+  if (!liste.length) $('ab-läufe').append(el('p', { class: 'neben', text: ab.läufe.length ? 'Kein Lauf in diesem Filter.' : 'Noch kein Ausbau – oben einen Wunsch beschreiben.' }));
+}
+for (const b of document.querySelectorAll('[data-ab-filter]')) {
+  b.addEventListener('click', () => {
+    ab.filter = b.dataset.abFilter;
+    for (const x of document.querySelectorAll('[data-ab-filter]')) { x.classList.toggle('aktiv', x === b); x.setAttribute('aria-pressed', String(x === b)); }
+    zeigeLäufe();
+  });
+}
+
+// Zeichenzähler und Vorlagen (2026-12-13): Die Grenzen (10–4000) prüft der Server – hier sieht man sie vorher.
+function abZähler() {
+  const n = $('ab-wunsch').value.trim().length;
+  $('ab-zähler').textContent = n.toLocaleString('de-DE') + ' / 4000 Zeichen' + (n > 0 && n < 10 ? ' – noch etwas genauer bitte' : '');
+  $('ab-zähler').classList.toggle('warn-text', n > 0 && n < 10);
+}
+$('ab-wunsch').addEventListener('input', abZähler);
+for (const b of document.querySelectorAll('[data-ab-vorlage]')) {
+  b.addEventListener('click', () => {
+    const w = $('ab-wunsch');
+    if (w.value.trim()) w.value = w.value.trimEnd() + '\n\n';
+    w.value += b.dataset.abVorlage;
+    w.focus();
+    abZähler();
+  });
 }
 
 function githubLink(url) {
@@ -71,6 +112,7 @@ $('ab-form').addEventListener('submit', async (ev) => {
   aktion(ev.submitter, async () => {
     await api('ausbau/start', { wunsch, obergrenze: usd });
     $('ab-wunsch').value = '';
+    abZähler();
     await ladeAusbau();
     return 'Ausbau gestartet – der Agent arbeitet (meist 10–40 Minuten).';
   });
@@ -133,12 +175,16 @@ $('ab-zurück').addEventListener('click', async (e) => {
   });
 });
 
-function starteAusbau() {
-  ladeAusbau();
-  ladeFassung();
+function planeAusbau() {
   clearInterval(ab.timer);
   ab.timer = setInterval(() => {
     if (zustand.reiter !== 'ausbau') { clearInterval(ab.timer); ab.timer = null; return; }
     if (!document.hidden) ladeAusbau();
-  }, 10000);
+  }, ab.aktiv ? 10000 : 30000);
+}
+
+function starteAusbau() {
+  ladeAusbau();
+  ladeFassung();
+  planeAusbau();
 }

@@ -11,6 +11,15 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   bis jetzt** – Spielerstunden, Spitze, TPS, Antwortquote und CPU heute gegenüber gestern und demselben Wochentag
   letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit (sonst sähe jeder Vormittag wie ein Einbruch aus). Der
   Verlauf hält dafür 8 statt 7 Tage; die Heatmap zeigt weiter genau eine Woche.
+- **Werkstatt, KI und Ausbau bequemer:** Notizsuche mit mehreren Wörtern (alle müssen vorkommen, auch in
+  verschiedenen Zeilen), Trefferzahl je Notiz, höchstens 5 Zeilen je Notiz (eine lange verdrängt nicht mehr alle
+  anderen), Projektfilter, **Markdown-Vorschau** (ohne innerHTML, Links bleiben Text), Zeichenzähler und Warnung beim
+  Schließen mit ungespeicherten Änderungen. Aufgaben mit **Fälligkeit** (überfällige oben und rot), Suche, Ansicht
+  „nur hohe Priorität / nur überfällige“ und Bearbeiten direkt in der Karte statt im Browser-Dialog. Ablage mit
+  Suchfeld. KI-Seite: mehrzeilige Eingabe (Enter sendet, Umschalt+Enter neue Zeile), Antworten kopieren, Gespräch
+  **als Notiz speichern**, Gespräch übersteht Neuladen im selben Tab. Ausbau: Zeichenzähler, Vorlagen für Wünsche,
+  Filter der Läufe (laufend / mit / ohne Pull Request) mit Gesamtkosten, und ohne laufenden Agenten fragt die Seite nur
+  noch alle 30 statt 10 s nach.
 - **Automatik übersichtlicher, mit Alarmverlauf und echtem Webhook-Test:** Oben ein Überblick – aktive Alarme mit
   lesbaren Namen, wann der tägliche Neustart und der Tagesbericht als Nächstes laufen, ob die letzte Meldung beim
   Webhook ankam. Die Alarmgrenzen stehen gruppiert (Server, Rechner, Grief) mit Einheiten. Der **Alarmverlauf**

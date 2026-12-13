@@ -857,7 +857,11 @@ async function ladeKnoten() {
 
 // ---------------------------------------------------------------- KI
 
-const ki = { verlauf: [] };
+// Gespräch überlebt Seitenwechsel und Neuladen im selben Tab (sessionStorage, 2026-12-13) – vorher war es nach einem
+// versehentlichen F5 weg, samt der Kosten, die es gekostet hat. Nur im Tab, nie auf dem Server.
+const KI_SPEICHER = 'ki.verlauf';
+const ki = { verlauf: (() => { try { return JSON.parse(sessionStorage.getItem(KI_SPEICHER) || '[]'); } catch (e) { return []; } })() };
+function merkeKi() { try { sessionStorage.setItem(KI_SPEICHER, JSON.stringify(ki.verlauf.slice(-60))); } catch (e) { /* voll oder privat: dann eben nicht */ } }
 
 async function ladeKi() {
   let d;
@@ -885,10 +889,31 @@ async function ladeKi() {
 function zeichneKi() {
   const box = $('ki-verlauf');
   box.replaceChildren(...ki.verlauf.map((t) => el('div', { class: 'ki-nachricht ' + t.rolle },
-    el('div', { class: 'ki-wer', text: t.rolle === 'user' ? 'Du' : (t.wer || 'KI') }),
+    el('div', { class: 'ki-wer' }, t.rolle === 'user' ? 'Du' : (t.wer || 'KI'),
+      t.rolle === 'assistant' ? el('button', { class: 'klein leise ki-kopieren', text: 'Kopieren', 'aria-label': 'Antwort kopieren', onclick: async () => {
+        try { await navigator.clipboard.writeText(t.text); melde('Antwort kopiert.'); } catch (e) { melde('Kopieren nicht erlaubt – Text markieren und Strg+C.', true); }
+      } }) : null),
     el('div', { class: 'ki-text', text: t.text }))));
+  if (!ki.verlauf.length) box.append(el('p', { class: 'neben ki-leer', text: 'Noch keine Frage. Tipp: Enter sendet, Umschalt+Enter macht eine neue Zeile; das Gespräch bleibt in diesem Tab erhalten.' }));
   box.scrollTop = box.scrollHeight;
+  $('ki-notiz').disabled = !ki.verlauf.length;
+  merkeKi();
 }
+zeichneKi();
+$('ki-frage').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $('kiformular').requestSubmit(); }
+});
+$('ki-frage').addEventListener('input', () => {
+  const n = $('ki-frage').value.length;
+  $('ki-zähler').textContent = n > 500 ? n.toLocaleString('de-DE') + ' / 20.000 Zeichen' : '';
+});
+$('ki-notiz').addEventListener('click', (e) => aktion(e.target, async () => {
+  const jetzt = new Date();
+  const name = 'KI-Gespräch ' + jetzt.toISOString().slice(0, 10) + ' ' + String(jetzt.getHours()).padStart(2, '0') + '-' + String(jetzt.getMinutes()).padStart(2, '0');
+  const text = '# ' + name + '\n\n' + ki.verlauf.map((t) => '## ' + (t.rolle === 'user' ? 'Frage' : 'Antwort' + (t.wer ? ' (' + t.wer + ')' : '')) + '\n\n' + t.text).join('\n\n') + '\n';
+  await api('werkstatt/notiz', { projekt: 'dev01', name, text });
+  return 'Als Notiz gespeichert: dev01 / ' + name;
+}));
 
 $('ki-ziel').addEventListener('change', () => {
   $('ki-modell').hidden = $('ki-ziel').value !== 'claude';
@@ -1048,22 +1073,87 @@ $('apiformular').addEventListener('submit', async (ev) => {
 
 // ---------------------------------------------------------------- Werkstatt: Notizen
 
-const notiz = { projekt: '', name: '', original: '' };
+const notiz = { projekt: '', name: '', original: '', alle: [] };
 
 async function ladeNotizen() {
   let d;
   try { d = await api('werkstatt/notizen'); } catch (e) { if (e.status !== 401) melde(e.message, true); return; }
-  zeigeNotizListe(d.notizen.map((n) => ({ projekt: n.projekt, name: n.name, unter: bytes(n.bytes) + ' · ' + zeit(n['geändert_ms']) })));
+  notiz.alle = d.notizen;
+  // Projektfilter (2026-12-13): Bei vielen Projekten war die Liste ein Durcheinander nach Änderungszeit.
+  const sel = $('notiz-projekt-filter');
+  const projekte = [...new Set(d.notizen.map((n) => n.projekt))].sort();
+  const alt = sel.value;
+  sel.replaceChildren(el('option', { value: '', text: 'alle Projekte' }), ...projekte.map((x) => el('option', { value: x, text: x })));
+  sel.value = projekte.includes(alt) ? alt : '';
+  if ($('notiz-suche').value.trim().length >= 2) { sucheNotizen(); return; }
+  zeigeNotizListe(d.notizen.filter((n) => !sel.value || n.projekt === sel.value)
+    .map((n) => ({ projekt: n.projekt, name: n.name, unter: bytes(n.bytes) + ' · ' + zeit(n['geändert_ms']) })));
 }
 
 function zeigeNotizListe(liste) {
   const ul = $('notiz-liste');
+  // Tastatur (2026-12-13): Einträge sind jetzt Knöpfe – vorher nur per Maus wählbar.
   ul.replaceChildren(...liste.map((n) => el('li', {
     class: n.projekt === notiz.projekt && n.name === notiz.name ? 'gewählt' : '',
-    onclick: () => öffneNotiz(n.projekt, n.name),
-  }, el('span', { class: 'projekt-marke', text: n.projekt }), n.name, el('span', { class: 'zustand', text: n.unter || '' }))));
-  if (!liste.length) ul.append(el('li', { class: 'neben', text: 'Noch keine Notizen.' }));
+  }, el('button', { class: 'notiz-eintrag', 'aria-current': n.projekt === notiz.projekt && n.name === notiz.name ? 'true' : 'false',
+    onclick: () => öffneNotiz(n.projekt, n.name) },
+  el('span', { class: 'projekt-marke', text: n.projekt }), ' ', n.name, el('span', { class: 'zustand', text: n.unter || '' })))));
+  if (!liste.length) ul.append(el('li', { class: 'neben', text: $('notiz-suche').value.trim() ? 'Keine Notiz enthält alle Wörter.' : 'Noch keine Notizen – unten eine anlegen.' }));
 }
+
+// Markdown-Vorschau ohne innerHTML (2026-12-13): Überschriften, Listen, Zitate, Codeblöcke, `Code` und **fett** als
+// DOM-Knoten mit textContent. Links bleiben Text – eine Notiz kann von Claude über MCP kommen, ein href wäre ein Weg
+// für javascript:-Adressen. Vorher gab es nur das Eingabefeld; lange Notizen waren schwer zu lesen.
+function inlineMarkdown(text) {
+  const frag = document.createDocumentFragment();
+  const teile = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/);
+  for (const t of teile) {
+    if (!t) continue;
+    if (t.startsWith('`') && t.endsWith('`') && t.length > 2) frag.append(el('code', { text: t.slice(1, -1) }));
+    else if (t.startsWith('**') && t.endsWith('**') && t.length > 4) frag.append(el('strong', { text: t.slice(2, -2) }));
+    else frag.append(t);
+  }
+  return frag;
+}
+function markdownAnsicht(text) {
+  const frag = document.createDocumentFragment();
+  const zeilen = text.split('\n');
+  let liste = null;
+  let code = null;
+  for (const z of zeilen) {
+    if (z.trim().startsWith('```')) {
+      if (code) { frag.append(code); code = null; } else { liste = null; code = el('pre', { class: 'log kurz' }); }
+      continue;
+    }
+    if (code) { code.append(z + '\n'); continue; }
+    const h = /^(#{1,4})\s+(.*)$/.exec(z);
+    const li = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(z);
+    if (h) { liste = null; frag.append(el('h' + Math.min(6, h[1].length + 2), null, inlineMarkdown(h[2]))); continue; }
+    if (li) {
+      if (!liste) { liste = el('ul'); frag.append(liste); }
+      liste.append(el('li', null, inlineMarkdown(li[1].replace(/^\[( |x)\]\s*/i, (m, x) => (x.trim() ? '☑ ' : '☐ ')))));
+      continue;
+    }
+    liste = null;
+    if (z.startsWith('>')) { frag.append(el('blockquote', null, inlineMarkdown(z.replace(/^>\s?/, '')))); continue; }
+    if (z.trim()) frag.append(el('p', null, inlineMarkdown(z)));
+  }
+  if (code) frag.append(code);
+  return frag;
+}
+function zeigeVorschau(an) {
+  $('notiz-vorschau').setAttribute('aria-pressed', String(an));
+  $('notiz-vorschau').textContent = an ? 'Bearbeiten' : 'Vorschau';
+  $('notiz-ansicht').hidden = !an;
+  $('notiz-text').hidden = an;
+  if (an) $('notiz-ansicht').replaceChildren(markdownAnsicht($('notiz-text').value));
+}
+$('notiz-vorschau').addEventListener('click', () => zeigeVorschau($('notiz-ansicht').hidden));
+$('notiz-projekt-filter').addEventListener('change', ladeNotizen);
+// Ungespeicherte Notiz: beim Schließen oder Neuladen des Tabs nachfragen (der Browser zeigt seinen eigenen Text).
+window.addEventListener('beforeunload', (ev) => {
+  if (notiz.name && !$('notiz-text').disabled && $('notiz-text').value !== notiz.original) { ev.preventDefault(); ev.returnValue = ''; }
+});
 
 async function öffneNotiz(projekt, name) {
   if (notiz.name && $('notiz-text').value !== notiz.original
@@ -1080,11 +1170,18 @@ function setzeNotiz(projekt, name, text) {
   $('notiz-text').value = text;
   $('notiz-text').disabled = false;
   $('notiz-löschen').disabled = false;
+  $('notiz-vorschau').disabled = false;
   $('notiz-speichern').disabled = true;
+  $('notiz-status').textContent = text.length.toLocaleString('de-DE') + ' Zeichen';
+  zeigeVorschau(false);
   ladeNotizen();
 }
 
-$('notiz-text').addEventListener('input', () => { $('notiz-speichern').disabled = $('notiz-text').value === notiz.original; });
+$('notiz-text').addEventListener('input', () => {
+  const geändert = $('notiz-text').value !== notiz.original;
+  $('notiz-speichern').disabled = !geändert;
+  $('notiz-status').textContent = $('notiz-text').value.length.toLocaleString('de-DE') + ' Zeichen' + (geändert ? ' · ungespeichert' : '');
+});
 $('notiz-text').addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); $('notiz-speichern').click(); }
 });
@@ -1092,6 +1189,7 @@ $('notiz-speichern').addEventListener('click', (ev) => aktion(ev.target, async (
   await api('werkstatt/notiz', { projekt: notiz.projekt, name: notiz.name, text: $('notiz-text').value });
   notiz.original = $('notiz-text').value;
   $('notiz-speichern').disabled = true;
+  $('notiz-status').textContent = 'gespeichert ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   ladeNotizen();
   return 'Gespeichert.';
 }));
@@ -1102,6 +1200,9 @@ $('notiz-löschen').addEventListener('click', async (ev) => {
     Object.assign(notiz, { projekt: '', name: '', original: '' });
     $('notiz-text').value = '';
     $('notiz-text').disabled = true;
+    $('notiz-vorschau').disabled = true;
+    zeigeVorschau(false);
+    $('notiz-status').textContent = '';
     $('notiz-titel').textContent = 'Keine Notiz gewählt';
     ladeNotizen();
     return 'Gelöscht.';
@@ -1119,16 +1220,17 @@ $('notiz-neu-formular').addEventListener('submit', (ev) => {
   });
 });
 let suchTimer = null;
+async function sucheNotizen() {
+  const q = $('notiz-suche').value.trim();
+  if (q.length < 2) { ladeNotizen(); return; }
+  try {
+    const d = await api('werkstatt/suche?q=' + encodeURIComponent(q) + '&projekt=' + encodeURIComponent($('notiz-projekt-filter').value));
+    zeigeNotizListe(d.treffer.map((t) => ({ projekt: t.projekt, name: t.name, unter: 'Z. ' + t.zeile + ': ' + t.text + (t.treffer > 1 ? ' (' + t.treffer + ' Treffer)' : '') })));
+  } catch (e) { melde(e.message, true); }
+}
 $('notiz-suche').addEventListener('input', () => {
   clearTimeout(suchTimer);
-  suchTimer = setTimeout(async () => {
-    const q = $('notiz-suche').value.trim();
-    if (q.length < 2) { ladeNotizen(); return; }
-    try {
-      const d = await api('werkstatt/suche?q=' + encodeURIComponent(q));
-      zeigeNotizListe(d.treffer.map((t) => ({ projekt: t.projekt, name: t.name, unter: 'Z. ' + t.zeile + ': ' + t.text })));
-    } catch (e) { melde(e.message, true); }
-  }, 300);
+  suchTimer = setTimeout(sucheNotizen, 300);
 });
 
 // ---------------------------------------------------------------- Werkstatt: Aufgaben
@@ -1141,44 +1243,94 @@ async function ladeAufgaben() {
   const projekte = [...new Set(d.aufgaben.map((a) => a.projekt))].sort();
   filter.replaceChildren(el('option', { value: '', text: 'alle Projekte' }), ...projekte.map((p) => el('option', { value: p, text: p })));
   filter.value = projekte.includes(gewählt) ? gewählt : '';
+  aufgaben.alle = d.aufgaben;
+  zeigeAufgaben();
+}
+
+// Suche, Ansicht und Fälligkeit (2026-12-13): Bei vielen Aufgaben fand man nichts, und „bis Freitag“ stand
+// höchstens im Text. Gefiltert wird im Browser – die Liste ist ohnehin vollständig geladen.
+const aufgaben = { alle: [], bearbeiten: null };
+function zeigeAufgaben() {
+  const filter = $('aufgabe-filter').value;
+  const q = $('aufgabe-suche').value.toLowerCase().trim();
+  const ansicht = $('aufgabe-ansicht').value;
   const rang = { hoch: 0, normal: 1, niedrig: 2 };
-  const liste = d.aufgaben.filter((a) => !filter.value || a.projekt === filter.value)
-    .sort((a, b) => rang[a.prio] - rang[b.prio] || b['geändert_ms'] - a['geändert_ms']);
+  const liste = aufgaben.alle.filter((a) => (!filter || a.projekt === filter)
+      && (!q || (a.titel + ' ' + (a.text || '') + ' #' + a.id).toLowerCase().includes(q))
+      && (ansicht !== 'hoch' || a.prio === 'hoch') && (ansicht !== 'überfällig' || a['überfällig']))
+    .sort((a, b) => (b['überfällig'] - a['überfällig']) || rang[a.prio] - rang[b.prio] || b['geändert_ms'] - a['geändert_ms']);
   for (const st of ['offen', 'läuft', 'erledigt']) {
     const teil = liste.filter((a) => a.status === st);
     $('anz-' + st).textContent = teil.length;
     $('spalte-' + st).replaceChildren(...teil.map(aufgabenKarte));
+    if (!teil.length) $('spalte-' + st).append(el('p', { class: 'neben', text: st === 'erledigt' ? 'Noch nichts erledigt.' : 'Nichts hier.' }));
   }
+  const über = aufgaben.alle.filter((a) => a['überfällig']).length;
+  $('aufgabe-info').textContent = liste.length + ' von ' + aufgaben.alle.length + ' Aufgaben' + (über ? ' · ' + über + ' überfällig' : '');
+}
+
+function fälligText(a) {
+  if (!a['fällig']) return '';
+  const [y, m, d] = a['fällig'].split('-');
+  return (a['überfällig'] ? '⚠ überfällig seit ' : 'fällig ') + d + '.' + m + '.' + (y !== String(new Date().getFullYear()) ? y : '');
 }
 
 function aufgabenKarte(a) {
+  if (aufgaben.bearbeiten === a.id) return aufgabenEditor(a);
   const weiter = { offen: ['läuft', 'Starten'], 'läuft': ['erledigt', 'Erledigt'], erledigt: ['offen', 'Wieder öffnen'] }[a.status];
-  return el('div', { class: 'aufgabe prio-' + a.prio },
+  return el('div', { class: 'aufgabe prio-' + a.prio + (a['überfällig'] ? ' überfällig' : '') },
     el('div', { class: 'zeile' }, el('span', { class: 'projekt-marke', text: a.projekt }), el('strong', { text: a.titel })),
     a.text ? el('p', { class: 'neben', text: a.text }) : null,
+    a['fällig'] ? el('small', { class: a['überfällig'] ? 'fällig schlecht' : 'fällig', text: fälligText(a) }) : null,
     el('div', { class: 'zeile' },
       el('small', { class: 'neben', text: '#' + a.id + ' · ' + a.prio + ' · ' + zeit(a['geändert_ms']) }),
       el('button', { class: 'klein', text: weiter[1], onclick: (e) => aktion(e.target, async () => {
         await api('werkstatt/aufgabe-ändern', { id: a.id, status: weiter[0] }); ladeAufgaben(); return null;
       }) }),
-      el('button', { class: 'klein leise', text: '✎', title: 'Beschreibung bearbeiten', onclick: async (e) => {
-        const text = prompt('Beschreibung', a.text || '');
-        if (text === null) return;
-        aktion(e.target, async () => { await api('werkstatt/aufgabe-ändern', { id: a.id, text }); ladeAufgaben(); return null; });
+      el('button', { class: 'klein leise', text: '✎', title: 'Bearbeiten', 'aria-label': 'Aufgabe ' + a.titel + ' bearbeiten', onclick: () => {
+        aufgaben.bearbeiten = a.id; zeigeAufgaben();
+        const t = document.querySelector('.aufgabe-editor input'); if (t) t.focus();
       } }),
-      el('button', { class: 'klein gefahr', text: '✕', title: 'Löschen', onclick: async (e) => {
+      el('button', { class: 'klein gefahr', text: '✕', title: 'Löschen', 'aria-label': 'Aufgabe ' + a.titel + ' löschen', onclick: async (e) => {
         if (!await frage('Aufgabe löschen?', a.titel)) return;
         aktion(e.target, async () => { await api('werkstatt/aufgabe-löschen', { id: a.id }); ladeAufgaben(); return null; });
       } })));
 }
 
-$('aufgabe-filter').addEventListener('change', ladeAufgaben);
+/** Bearbeiten direkt in der Karte statt prompt(): Titel, Text, Priorität, Fälligkeit; Esc bricht ab. */
+function aufgabenEditor(a) {
+  const titel = el('input', { value: a.titel, maxlength: '200', 'aria-label': 'Titel', required: 'required' });
+  const text = el('textarea', { rows: '3', maxlength: '20000', 'aria-label': 'Beschreibung' });
+  text.value = a.text || '';
+  const prio = el('select', { 'aria-label': 'Priorität' }, ...['hoch', 'normal', 'niedrig'].map((x) => el('option', { value: x, text: x })));
+  prio.value = a.prio;
+  const fällig = el('input', { type: 'date', value: a['fällig'] || '', 'aria-label': 'Fällig am' });
+  const form = el('form', { class: 'aufgabe aufgabe-editor stapel' }, titel, text, el('div', { class: 'zeile' }, prio, fällig),
+    el('div', { class: 'zeile' }, el('button', { type: 'submit', class: 'klein primär', text: 'Speichern' }),
+      el('button', { type: 'button', class: 'klein leise', text: 'Abbrechen', onclick: () => { aufgaben.bearbeiten = null; zeigeAufgaben(); } })));
+  form.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { aufgaben.bearbeiten = null; zeigeAufgaben(); } });
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    aktion(ev.submitter, async () => {
+      await api('werkstatt/aufgabe-ändern', { id: a.id, titel: titel.value.trim(), text: text.value, prio: prio.value, 'fällig': fällig.value });
+      aufgaben.bearbeiten = null;
+      ladeAufgaben();
+      return 'Gespeichert.';
+    });
+  });
+  return form;
+}
+
+$('aufgabe-filter').addEventListener('change', zeigeAufgaben);
+$('aufgabe-suche').addEventListener('input', zeigeAufgaben);
+$('aufgabe-ansicht').addEventListener('change', zeigeAufgaben);
 $('aufgabe-formular').addEventListener('submit', (ev) => {
   ev.preventDefault();
   aktion(ev.submitter, async () => {
     await api('werkstatt/aufgabe', { projekt: $('aufgabe-projekt').value.trim(), titel: $('aufgabe-titel').value.trim(),
-      prio: $('aufgabe-prio').value });
+      prio: $('aufgabe-prio').value, 'fällig': $('aufgabe-fällig').value });
     $('aufgabe-titel').value = '';
+    $('aufgabe-fällig').value = '';
     ladeAufgaben();
     return null;
   });
@@ -1209,8 +1361,18 @@ async function ladeAblage() {
         if (!await frage('Datei löschen?', f.projekt + ' / ' + f.name + ' ' + f.version)) return;
         aktion(e.target, async () => { await api('ablage/löschen', { id: f.id }); ladeAblage(); return 'Gelöscht.'; });
       } })))));
-  if (!d.dateien.length) $('ablage-tabelle').append(el('tr', null, el('td', { colspan: '7', class: 'neben', text: 'Noch leer.' })));
+  if (!d.dateien.length) $('ablage-tabelle').append(el('tr', null, el('td', { colspan: '7', class: 'neben', text: 'Noch leer – oben eine Datei hochladen.' })));
+  filtereAblage();
 }
+
+// Suche in der Ablage (2026-12-13): blendet Zeilen aus, statt neu zu laden – die Liste ist vollständig da.
+function filtereAblage() {
+  const q = $('ablage-suche').value.toLowerCase().trim();
+  for (const tr of $('ablage-tabelle').children) {
+    if (tr.children.length > 1) tr.hidden = !!q && !tr.textContent.toLowerCase().includes(q);
+  }
+}
+$('ablage-suche').addEventListener('input', filtereAblage);
 
 $('ablage-formular').addEventListener('submit', (ev) => {
   ev.preventDefault();

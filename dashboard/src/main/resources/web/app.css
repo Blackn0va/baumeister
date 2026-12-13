@@ -671,3 +671,41 @@ button.gefahr:hover { background: #3a1d20; }
 .einstell-gruppen { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); align-items: start; }
 .einstellraster > span { flex-wrap: nowrap; }
 .einstellraster > span small { white-space: normal; }
+
+/* ---------------------------------------------------------------- Werkstatt, KI, Ausbau (2026-12-13) */
+.notiz-eintrag { all: unset; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem;
+                 width: 100%; cursor: pointer; border-radius: 0.35rem; padding: 0.3rem 0.4rem; }
+.notiz-eintrag:focus-visible { outline: 2px solid var(--akzent); outline-offset: 1px; }
+.notizliste li { padding: 0; }
+.notizliste li .zustand { width: 100%; margin-left: 0; }
+.notiz-ansicht { min-height: 55vh; max-height: 75vh; overflow: auto; background: #0d0c12; border: 1px solid var(--linie);
+                 border-radius: 0.45rem; padding: 0.7rem 1rem; line-height: 1.55; }
+.notiz-ansicht h3, .notiz-ansicht h4, .notiz-ansicht h5, .notiz-ansicht h6 { color: var(--text); margin: 0.9rem 0 0.4rem; }
+.notiz-ansicht h3 { font-size: 1.25rem; }
+.notiz-ansicht p { margin: 0.35rem 0; }
+.notiz-ansicht ul { margin: 0.3rem 0; padding-left: 1.3rem; }
+.notiz-ansicht code { background: var(--panel2); padding: 0 0.3rem; border-radius: 0.25rem; font-size: 0.88em; }
+.notiz-ansicht blockquote { margin: 0.4rem 0; padding-left: 0.8rem; border-left: 3px solid var(--akzent); color: var(--leise); }
+.aufgabe-werkzeuge { margin-top: 0.6rem; }
+.aufgabe.überfällig { border-color: #7d2f2f; }
+.aufgabe .fällig { color: var(--leise); }
+.aufgabe .fällig.schlecht { color: #fecaca; font-weight: 600; }
+.aufgabe-editor input, .aufgabe-editor textarea { width: 100%; font: inherit; color: var(--text); background: var(--panel);
+                 border: 1px solid var(--linie); border-radius: 0.45rem; padding: 0.4rem 0.6rem; }
+.spalte > p.neben { margin: 0.3rem 0; }
+.ablage-suche { margin: 0.4rem 0 0; width: min(28rem, 100%); }
+.ki-eingabe { align-items: stretch; }
+.ki-eingabe textarea { flex: 1; resize: vertical; min-height: 2.6rem; font: inherit; color: var(--text); background: var(--panel2);
+                       border: 1px solid var(--linie); border-radius: 0.45rem; padding: 0.45rem 0.8rem; }
+.ki-eingabe textarea:focus { outline: 2px solid var(--akzent); outline-offset: 1px; }
+.ki-wer { display: flex; align-items: center; gap: 0.5rem; }
+.ki-kopieren { margin-left: auto; font-size: 0.72rem; padding: 0 0.45rem; }
+.ki-leer { margin: auto; text-align: center; max-width: 32rem; }
+.ab-hilfen { gap: 0.4rem; }
+.ab-filter { gap: 0.3rem; }
+.ab-filter button.aktiv, .bereich-wahl button.aktiv { border-color: var(--akzent); background: #2a2140; color: var(--text); }
+#aufgabe-titel { flex: 1 1 14rem; margin-left: 0; width: auto; }
+.aufgabe-werkzeuge .filter { margin-left: 0; }
+[data-seite="notizen"].raster { grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); }
+[data-seite="notizen"] .breit2 { grid-column: auto; }
+@media (max-width: 800px) { [data-seite="notizen"].raster { grid-template-columns: 1fr; } }
