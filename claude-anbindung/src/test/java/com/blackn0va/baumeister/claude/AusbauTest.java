@@ -305,6 +305,23 @@ class AusbauTest {
     }
 
     @Test
+    void prMergedOnGitHubIsMarkedAndNotOfferedAgain() throws Exception {
+        Ausbau a = ausbau(budget(90));
+        String id = (String) a.start("Bitte eine Kachel ergänzen.", 5).get("id");
+        String branch = "ausbau/" + id;
+        cloud.info = new Ausbau.Info("idle", "end_turn", 120, List.of("fertig"));
+        git.pull = new Ausbau.PullState("open", false, true, branch, "a".repeat(40), "t");
+        clock.now = clock.now.plusSeconds(60);
+        assertNull(a.list().get(0).get("gemergt"), "offen: nichts markiert");
+        git.pull = new Ausbau.PullState("closed", true, null, branch, "a".repeat(40), "t");
+        clock.now = clock.now.plusSeconds(60);
+        assertNull(a.list().get(0).get("gemergt"), "erst nach PR_SYNC_MS wieder gefragt");
+        clock.now = clock.now.plusMillis(Ausbau.PR_SYNC_MS);
+        assertEquals("auf GitHub", a.list().get(0).get("gemergt"));
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.merge(id)).getMessage().contains("Schon"));
+    }
+
+    @Test
     void pluginArtifactsAreFetchedByTheirOwnNameOnly() throws Exception {
         Ausbau a = ausbau(budget(90));
         byte[] jar = "PK-plugin".getBytes(StandardCharsets.US_ASCII);

@@ -231,11 +231,59 @@ final class Ausbau {
                     changed |= refresh(r, sid);
                 }
             }
+            changed |= syncMerged(now);
             if (changed) {
                 save();
             }
         }
         return runs.stream().map(LinkedHashMap::new).map(m -> (Map<String, Object>) m).toList();
+    }
+
+    /** Wie oft je Lauf nachgesehen wird, ob sein PR inzwischen auf GitHub gemergt wurde. */
+    static final long PR_SYNC_MS = 5 * 60_000L;
+
+    /**
+     * PRs, die auf GitHub (oder per gh) gemergt oder geschlossen wurden, als solche markieren (2026-12-13). Vorher
+     * kannte nur merge() den Zustand – PR #1 und #2 waren gemergt, das Dashboard bot trotzdem „Mergen“ an. Höchstens
+     * die fünf neuesten offenen Läufe, je Lauf alle PR_SYNC_MS; ein GitHub-Fehler ändert nichts (nur Anzeige).
+     */
+    private boolean syncMerged(long now) {
+        if (git.isEmpty()) {
+            return false;
+        }
+        boolean changed = false;
+        int checked = 0;
+        for (Map<String, Object> r : runs) {
+            if (checked >= 5) {
+                break;
+            }
+            if (!Boolean.TRUE.equals(r.get("fertig")) || r.get("gemergt") != null || r.get("geschlossen") != null
+                    || !(r.get("pr") instanceof String url)) {
+                continue;
+            }
+            long last = r.get("pr_geprüft_ms") instanceof Number n ? n.longValue() : 0;
+            if (now - last < PR_SYNC_MS) {
+                continue;
+            }
+            java.util.regex.Matcher m = PR_URL.matcher(url);
+            if (!m.matches()) {
+                continue;
+            }
+            checked++;
+            r.put("pr_geprüft_ms", now);
+            changed = true;
+            try {
+                PullState p = git.get().pullState(Integer.parseInt(m.group(1)));
+                if (p.merged()) {
+                    r.put("gemergt", "auf GitHub");
+                } else if (!"open".equals(p.state())) {
+                    r.put("geschlossen", true);
+                }
+            } catch (Exception e) {
+                LOG.fine("claude | ausbau_pr_abgleich | id=" + r.get("id") + " grund=" + kurz(e));
+            }
+        }
+        return changed;
     }
 
     private boolean refresh(Map<String, Object> r, String sid) throws IOException {
