@@ -544,8 +544,15 @@
           <label for="sz-stunden">Zeitraum</label>
           <select id="sz-stunden"><option value="1">1 Stunde</option><option value="6">6 Stunden</option><option value="24" selected>24 Stunden</option><option value="72">3 Tage</option><option value="168">7 Tage</option><option value="720">30 Tage</option></select>
           <button type="submit" class="primär">Auswerten</button>
-          <input id="sz-filter" class="filter" placeholder="Spieler filtern …">
+          <select id="sz-zeigen" aria-label="Welche Spieler zeigen"><option value="alle">alle Spieler</option><option value="auffällig">nur auffällige</option></select>
+          <input id="sz-filter" class="filter" placeholder="Spieler filtern …" aria-label="Spieler filtern">
         </form>
+        <div id="sz-zusammenfassung" class="sz-zusammenfassung" aria-live="polite"></div>
+      </article>
+      <article class="karte breit">
+        <h2>Verlauf <small class="neben">abgebaute Blöcke je Auswertung der letzten Stunde (die Automatik wertet alle 15 min aus, solange jemand online ist)</small></h2>
+        <div class="lg-diagramm"><svg id="sz-verlauf" class="sz-verlauf" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Verlauf der Auswertungen"></svg></div>
+        <p id="sz-verlauf-text" class="neben"></p>
       </article>
       <div id="sz-liste" class="sz-liste breit"></div>
     </section>
@@ -564,11 +571,16 @@
         </div>
       </article>
       <article class="karte breit">
+        <h2>Einschätzung <small class="neben">was auffällt und was du tun kannst</small></h2>
+        <ul id="lg-hinweise" class="hinweis-liste" aria-live="polite"><li class="neben">Wird geladen …</li></ul>
+      </article>
+      <article class="karte breit">
         <h2>Verlauf <small class="neben">letzte Stunde, alle 5 s · Linie: Rechenzeit je Tick, gestrichelt: 50-ms-Budget</small>
           <span class="zeile lg-wahl" role="group" aria-label="Kurve">
             <button class="klein aktiv" data-lg-kurve="mspt">MSPT</button><button class="klein" data-lg-kurve="tps">TPS</button><button class="klein" data-lg-kurve="heap">Heap</button><button class="klein" data-lg-kurve="objekte">Objekte</button>
           </span></h2>
         <div class="lg-diagramm"><svg id="lg-kurve" viewBox="0 0 600 170" preserveAspectRatio="none" aria-label="Verlauf"></svg><div id="lg-zeiger" class="ls-tipp" hidden></div></div>
+        <p id="lg-auswertung" class="neben"></p>
       </article>
       <article class="karte breit2">
         <h2>Hotspots <small class="neben" id="lg-scan"></small></h2>

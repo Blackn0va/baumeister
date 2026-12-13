@@ -382,7 +382,7 @@ final class WebServer {
                         java.time.LocalDate.now())));
                 case "baumeister" -> json(ex, 200, ok(dash.baumeister().status()));
                 case "leistung" -> json(ex, 200, ok(dash.leistung().status()));
-                case "schutz" -> json(ex, 200, ok(dash.schutz().status()));
+                case "schutz" -> json(ex, 200, ok(schutz()));
                 case "ausbau" -> json(ex, 200, ok(dash.ki().ausbau()));
                 case "ausbau/fassung" -> json(ex, 200, ok(dash.fassung()));
                 case "welt/regeln" -> json(ex, 200, ok(Map.of("regeln", dash.welt().rules())));
@@ -827,6 +827,24 @@ final class WebServer {
         m.put("ampeln", signale);
         m.put("gesamt", Ampel.gesamt(signale));
         return m;
+    }
+
+    /**
+     * Grief-Wache mit Einschätzung (2026-12-13): Grenze und Ausnahmen aus der Automatik, Ops vom Server – dieselben
+     * Regeln wie der Grief-Alarm, damit Seite und Alarm dasselbe sagen. Dazu der Verlauf der letzten Auswertungen.
+     */
+    private Map<String, Object> schutz() throws IOException {
+        Map<String, Object> s = dash.schutz().status();
+        Automatik a = automatik;
+        Map<String, Object> cfgA = a == null ? Automatik.defaults() : a.settings();
+        long grenze = cfgA.get("grief_grenze") instanceof Number n ? n.longValue() : 500;
+        java.util.Set<String> vertraut = new java.util.HashSet<>(dash.opsNames());
+        if (cfgA.get("grief_ausnahmen") instanceof List<?> l) {
+            l.forEach(o -> vertraut.add(String.valueOf(o)));
+        }
+        Map<String, Object> out = Schutz.bewerten(s, grenze, vertraut);
+        out.put("verlauf", dash.schutz().verlauf());
+        return out;
     }
 
     /** Herkunft, die WebAuthn erwartet: https://&lt;fido.name&gt;:&lt;port&gt; (Port 443 ohne Angabe). */

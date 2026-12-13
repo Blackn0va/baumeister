@@ -607,3 +607,34 @@ button.gefahr:hover { background: #3a1d20; }
   .ls-unten.links { font-size: 0.72rem; max-width: calc(100% - 1.4rem); }
 }
 
+
+/* ---------------------------------------------------------------- Einschätzung Leistung/Schutz (2026-12-13) */
+.hinweis-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.hinweis-eintrag { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); gap: 0.6rem; align-items: start;
+                   padding: 0.6rem 0.75rem; border-radius: var(--radius); background: var(--panel2);
+                   border: 1px solid var(--linie); border-left: 4px solid var(--leise); }
+.hinweis-eintrag p { margin: 0.15rem 0 0.4rem; }
+.hinweis-eintrag.schlecht { border-left-color: var(--fehler); }
+.hinweis-eintrag.warn { border-left-color: var(--warn); }
+.hinweis-eintrag.info { border-left-color: #60a5fa; }
+.hinweis-eintrag.gut { border-left-color: var(--ok); }
+.hinweis-symbol { font-size: 1.15rem; line-height: 1.3; text-align: center; }
+.sz-zusammenfassung { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: center; margin-top: 0.6rem; }
+.sz-chip { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 0.05rem 0.5rem; margin-left: 0.4rem;
+           border-radius: 1rem; border: 1px solid var(--linie); background: var(--panel2); color: var(--leise); }
+.sz-zusammenfassung .sz-chip { margin-left: 0; font-size: 0.85rem; }
+.sz-chip.schlecht { color: #fecaca; border-color: #7d2f2f; background: #2a1719; }
+.sz-chip.warn { color: var(--warn); border-color: #7a5d17; background: #2a2210; }
+.sz-chip.gut { color: var(--ok); border-color: #2f6b45; background: #15281d; }
+.sz-karte.schlecht { border-color: #7d2f2f; }
+.sz-karte.warn { border-color: #7a5d17; }
+.sz-gründe { margin: 0; padding-left: 1.1rem; font-size: 0.86rem; color: var(--text); }
+.sz-vorschlag { margin: 0; font-size: 0.86rem; background: #ffffff08; border-radius: 0.45rem; padding: 0.45rem 0.6rem; }
+.sz-verlauf { width: 100%; height: 8rem; display: block; }
+.sz-verlauf .sz-säule { fill: #4c3a86; }
+.sz-verlauf .sz-säule.hoch { fill: var(--fehler); }
+.sz-verlauf .lg-budget { stroke: var(--warn); stroke-dasharray: 6 5; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.sz-verlauf .lg-leer { fill: var(--leise); font-size: 11px; }
+
+.sz-kopf { grid-template-columns: auto minmax(0, 1fr); }
+.sz-kopf .ls-tun { grid-column: 1 / -1; justify-content: flex-start; }

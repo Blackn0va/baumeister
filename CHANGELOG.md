@@ -11,6 +11,14 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   bis jetzt** – Spielerstunden, Spitze, TPS, Antwortquote und CPU heute gegenüber gestern und demselben Wochentag
   letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit (sonst sähe jeder Vormittag wie ein Einbruch aus). Der
   Verlauf hält dafür 8 statt 7 Tage; die Heatmap zeigt weiter genau eine Woche.
+- **Leistung und Grief-Wache mit Einschätzung:** Die Leistungsseite sagt, was auffällt und was zu tun ist – Lag mit
+  Ursache (voller Chunk mit Knopf „Gegenstände entfernen“, bei Dorfbewohnern „im Leitstand zeigen“), einzelne lange
+  Ticks, Hänger über 1 s (→ Fehlerbild), Heap fast voll oder stetig wachsend, Speicherbereinigung, steigende
+  Rechenzeit, zu viele Chunks je Spieler (→ server.properties), langsame Leitung einzelner Spieler. Unter der Kurve
+  steht die letzte Stunde in Zahlen (Mittel, längster Tick mit Uhrzeit, tiefste TPS, Heap je Stunde). Die Grief-Wache
+  stuft jeden Spieler ein (verdächtig ab der Grenze des Grief-Alarms je Stunde, beobachten bei Abbau ohne Bauen oder
+  vielen Kistenentnahmen, vertraut für Ops und Ausnahmen), nennt die Gründe und einen Vorschlag, filtert auf
+  „nur auffällige“ und zeigt den **Verlauf** der stündlichen Auswertungen als Säulen mit Grenzlinie.
 - **Leitstand flüssiger und sparsamer:** Kartenregionen kommen mit ETag – nach 60 s fragt der Browser nach und bekommt
   304, solange das Plugin die Region nicht neu geschrieben hat (kein Entpacken und Schattieren auf dem Server).
   Regionen werden über eine Farbtabelle gezeichnet (ein Zugriff je Punkt statt Rechnung je Farbkanal), die Heatmap

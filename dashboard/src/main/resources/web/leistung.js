@@ -57,6 +57,47 @@ async function ladeLeistung() {
   zeichneLgKurve();
   zeichneLgVorgenerierung(a.vorgenerierung, welten);
   zeichneLgPings(a.verbindungen || []);
+  zeichneLgHinweise(d.hinweise || []);
+  zeichneLgAuswertung(d.auswertung || {});
+}
+
+// ---------------------------------------------------------------- Einschätzung (2026-12-13)
+
+const LG_SYMBOL = { schlecht: '⛔', warn: '⚠', info: 'ℹ', gut: '✓' };
+
+/** Hinweise des Servers (Leistung.hinweise) mit Knopf für die vorgeschlagene Aktion. */
+function zeichneLgHinweise(liste) {
+  $('lg-hinweise').replaceChildren(...liste.map((h) => {
+    const a = h.aktion;
+    let knopf = null;
+    if (a && a.art === 'seite') knopf = el('button', { class: 'klein', text: a.text, onclick: () => wechsle(a.seite) });
+    if (a && a.art === 'karte') knopf = el('button', { class: 'klein', text: '◎ ' + a.text, onclick: () => lgZeigeChunk(a.welt, a.cx, a.cz, h.titel) });
+    if (a && a.art === 'gegenstände') knopf = el('button', { class: 'klein primär', text: a.text, onclick: (e) => lgGegenständeWeg(e.target, a.welt, a.cx, a.cz) });
+    return el('li', { class: 'hinweis-eintrag ' + h.stufe },
+      el('span', { class: 'hinweis-symbol', 'aria-hidden': 'true', text: LG_SYMBOL[h.stufe] || '·' }),
+      el('div', null, el('strong', { text: h.titel }), el('p', { class: 'neben', text: h.text }), knopf));
+  }));
+}
+
+function zeichneLgAuswertung(a) {
+  if (!a.minuten) { $('lg-auswertung').textContent = ''; return; }
+  const teile = ['Letzte ' + a.minuten + ' min: Ø ' + zahl(a.mspt_mittel, 1) + ' ms je Tick'];
+  if (a.mspt_spitze > 0) teile.push('längster Tick ' + zahl(a.mspt_spitze, 0) + ' ms um ' + new Date(a.spitze_ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+  if (a.tps_min >= 0) teile.push('tiefste TPS ' + zahl(a.tps_min, 1));
+  if (a.heap_mb_je_h) teile.push('Heap ' + (a.heap_mb_je_h > 0 ? '+' : '') + a.heap_mb_je_h + ' MB je Stunde');
+  $('lg-auswertung').textContent = teile.join(' · ');
+}
+
+function lgZeigeChunk(welt, cx, cz, text) {
+  wechsle('leitstand');
+  karte.markierung = { welt, cx, cz, text };
+  setTimeout(() => zeigeSpieler({ name: 'Chunk ' + cx + '/' + cz, welt, x: cx * 16 + 8, y: 64, z: cz * 16 + 8 }, true), 300);
+}
+
+async function lgGegenständeWeg(knopf, welt, cx, cz) {
+  if (!await frage('Gegenstände entfernen?', 'Alle herumliegenden Gegenstände in ' + welt + ', Chunk ' + cx + ' / ' + cz
+    + ' (Blöcke ' + cx * 16 + '…' + (cx * 16 + 15) + ' / ' + cz * 16 + '…' + (cz * 16 + 15) + ') werden gelöscht. Tiere, Bewohner und Kisteninhalte bleiben.', 'Entfernen')) return;
+  aktion(knopf, async () => { const r = await api('leistung/gegenstände', { welt, cx, cz }); setTimeout(ladeLeistung, 5500); return r.antwort; });
 }
 
 // Ping (2026-12-09): Ampel gut ≤ 80 ms, mittel ≤ 200 ms, darüber schlecht (Stufe kommt vom Plugin).
@@ -160,16 +201,9 @@ function zeichneLgHotspots(a) {
       el('span', { class: 'ls-wer' }, el('strong', { text: h.welt + ' · Chunk ' + h.cx + ' / ' + h.cz }),
         el('small', { class: 'neben', text: 'meist ' + h.art.replace(/_/g, ' ') + ' (' + h.art_anzahl + ') · Mitte ' + x + ' / ' + z })),
       el('span', { class: 'ls-tun' },
-        el('button', { class: 'klein leise', text: '◎ Karte', title: 'Im Leitstand zeigen', onclick: () => {
-          wechsle('leitstand');
-          karte.markierung = { welt: h.welt, cx: h.cx, cz: h.cz, text: h.anzahl + ' Objekte · meist ' + h.art.replace(/_/g, ' ') };
-          setTimeout(() => zeigeSpieler({ name: 'Chunk ' + h.cx + '/' + h.cz, welt: h.welt, x, y: 64, z }, true), 300);
-        } }),
-        el('button', { class: 'klein', text: 'Gegenstände weg', onclick: async (e) => {
-          if (!await frage('Gegenstände entfernen?', 'Alle herumliegenden Gegenstände in ' + h.welt + ', Chunk ' + h.cx + ' / ' + h.cz
-            + ' (Blöcke ' + h.cx * 16 + '…' + (h.cx * 16 + 15) + ' / ' + h.cz * 16 + '…' + (h.cz * 16 + 15) + ') werden gelöscht. Tiere, Bewohner und Kisteninhalte bleiben.', 'Entfernen')) return;
-          aktion(e.target, async () => { const r = await api('leistung/gegenstände', { welt: h.welt, cx: h.cx, cz: h.cz }); setTimeout(ladeLeistung, 5500); return r.antwort; });
-        } })));
+        el('button', { class: 'klein leise', text: '◎ Karte', title: 'Im Leitstand zeigen', 'aria-label': 'Chunk ' + h.cx + ' / ' + h.cz + ' im Leitstand zeigen',
+          onclick: () => lgZeigeChunk(h.welt, h.cx, h.cz, h.anzahl + ' Objekte · meist ' + h.art.replace(/_/g, ' ')) }),
+        el('button', { class: 'klein', text: 'Gegenstände weg', onclick: (e) => lgGegenständeWeg(e.target, h.welt, h.cx, h.cz) })));
   }));
   if (!liste.length) $('lg-hotspots').append(el('li', { class: 'neben', text: a.scan_ms >= 0 ? 'Keine Objekte in geladenen Chunks.' : 'Erste Zählung läuft …' }));
 }

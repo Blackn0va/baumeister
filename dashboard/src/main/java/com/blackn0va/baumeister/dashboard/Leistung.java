@@ -126,7 +126,237 @@ final class Leistung {
         out.put("verlauf", v);
         out.put("verlauf_felder", List.of("zeit_ms", "tps", "mspt", "mspt_max", "heap_mb", "objekte", "chunks",
                 "abstand_max"));
+        out.put("auswertung", auswertung(v));
+        out.put("hinweise", hinweise(out));
         return out;
+    }
+
+    // ---------------------------------------------------------------- Einschätzung (2026-12-13)
+
+    /** Ab so vielen Objekten in einem Chunk lohnt ein Blick – dieselbe Grenze färbt die Hotspots rot. */
+    static final int HOTSPOT_VIELE = 200;
+    /** Geladene Chunks je Spieler, ab denen die Sichtweite verdächtig groß ist (Sichtweite 10 ≈ 441 Chunks). */
+    static final int CHUNKS_JE_SPIELER = 800;
+
+    /**
+     * Verlauf der letzten Stunde in Zahlen: MSPT-Mittel und Spitze (mit Zeitpunkt), tiefste TPS, Heap-Änderung je
+     * Stunde (lineare Steigung – wächst sie stetig, ist das ein Hinweis auf ein Leck), Minuten im Verlauf. Vorher nur als
+     * Kurve – „war das eben schlimm?“ musste man mit dem Zeiger ablesen. Rein, testbar.
+     */
+    static Map<String, Object> auswertung(List<List<Double>> v) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        double sum = 0;
+        int n = 0;
+        double peak = -1;
+        double peakAt = 0;
+        double tpsMin = -1;
+        double sx = 0;
+        double sy = 0;
+        double sxx = 0;
+        double sxy = 0;
+        int hn = 0;
+        double t0 = v.isEmpty() ? 0 : v.get(0).get(0);
+        for (List<Double> p : v) {
+            double mspt = p.get(2);
+            if (mspt >= 0) {
+                sum += mspt;
+                n++;
+            }
+            double max = p.get(3) >= 0 ? p.get(3) : mspt;
+            if (max > peak) {
+                peak = max;
+                peakAt = p.get(0);
+            }
+            if (p.get(1) >= 0 && (tpsMin < 0 || p.get(1) < tpsMin)) {
+                tpsMin = p.get(1);
+            }
+            if (p.get(4) > 0) {
+                double x = (p.get(0) - t0) / 3_600_000.0;
+                sx += x;
+                sy += p.get(4);
+                sxx += x * x;
+                sxy += x * p.get(4);
+                hn++;
+            }
+        }
+        double den = hn * sxx - sx * sx;
+        long minuten = v.size() < 2 ? 0 : Math.round((v.get(v.size() - 1).get(0) - t0) / 60_000.0);
+        m.put("minuten", minuten);
+        m.put("mspt_mittel", n == 0 ? -1 : Math.round(sum / n * 10) / 10.0);
+        m.put("mspt_spitze", Math.round(peak * 10) / 10.0);
+        m.put("spitze_ms", (long) peakAt);
+        m.put("tps_min", tpsMin);
+        // Steigung erst ab 10 Minuten Verlauf: Davor schwankt der Heap nur mit der Speicherbereinigung.
+        m.put("heap_mb_je_h", hn < 2 || den == 0 || minuten < 10 ? 0L : Math.round((hn * sxy - sx * sy) / den));
+        m.put("mspt_letzte_10min", fenster(v, 600_000, true));
+        m.put("mspt_davor", fenster(v, 600_000, false));
+        return m;
+    }
+
+    /** MSPT-Mittel der letzten {@code ms} (oder davor); -1 ohne Werte. */
+    private static double fenster(List<List<Double>> v, long ms, boolean last) {
+        if (v.isEmpty()) {
+            return -1;
+        }
+        double cut = v.get(v.size() - 1).get(0) - ms;
+        double sum = 0;
+        int n = 0;
+        for (List<Double> p : v) {
+            if ((p.get(0) > cut) == last && p.get(2) >= 0) {
+                sum += p.get(2);
+                n++;
+            }
+        }
+        return n == 0 ? -1 : Math.round(sum / n * 10) / 10.0;
+    }
+
+    /**
+     * Konkrete Hinweise aus Momentaufnahme und Verlauf: je Eintrag stufe (schlecht/warn/info/gut), titel, text und
+     * optional eine Aktion für die Seite (gegenstände = Items im Chunk entfernen, karte = Chunk zeigen, seite = andere
+     * Seite öffnen). Vorher zeigte die Seite Zahlen mit Ampel; was man tun soll, stand nirgends – „TPS 16“ führte zur
+     * Frage „und jetzt?“. Reihenfolge: schlimmstes zuerst. Rein, testbar.
+     */
+    static List<Map<String, Object>> hinweise(Map<String, Object> status) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!Boolean.TRUE.equals(status.get("vorhanden")) || !(status.get("aktuell") instanceof Map<?, ?> akt)) {
+            out.add(hinweis("info", "Keine Leistungsdaten", "Das Plugin schreibt (noch) keine Leistungsdatei – Plugin ab "
+                    + "2026-12-09 nötig, und der Server muss laufen.", seite("minecraft", "Server & Spieler")));
+            return out;
+        }
+        if (Boolean.TRUE.equals(status.get("veraltet"))) {
+            out.add(hinweis("schlecht", "Keine frischen Werte", "Seit " + status.get("alter_s") + " s schreibt das "
+                    + "Plugin nicht mehr – der Server ist aus oder hängt. Im Fehlerbild nach „Can't keep up“ oder einem "
+                    + "Absturz suchen.", seite("fehlerbild", "Fehlerbild")));
+            return out;
+        }
+        Map<?, ?> t = akt.get("tick") instanceof Map<?, ?> x ? x : Map.of();
+        double tps = dbl(t.get("tps"));
+        double mspt = dbl(t.get("mspt"));
+        double p95 = dbl(t.get("mspt_p95"));
+        Map<?, ?> top = akt.get("hotspots") instanceof List<?> hs && !hs.isEmpty() && hs.get(0) instanceof Map<?, ?> h
+                ? h : null;
+        boolean langsam = tps >= 0 && tps < 18 || mspt > 45;
+        if (langsam) {
+            String text = "Der Hauptthread braucht im Mittel " + fmt(mspt) + " ms je Tick (Budget 50 ms), " + fmt(tps)
+                    + " TPS.";
+            Map<String, Object> aktion = null;
+            if (top != null && num(top.get("anzahl"), 0) >= HOTSPOT_VIELE) {
+                text += " Verdächtig: " + chunkText(top) + ".";
+                aktion = hotspotAktion(top);
+            } else {
+                text += " Kein auffälliger Chunk – Weltgenerierung, Redstone oder ein Plugin. Im Spiel /bm leistung "
+                        + "oder einen Profiler (spark) laufen lassen.";
+            }
+            out.add(hinweis("schlecht", "Server kommt nicht hinterher", text, aktion));
+        }
+        if (top != null && num(top.get("anzahl"), 0) >= HOTSPOT_VIELE && !langsam) {
+            out.add(hinweis("warn", "Viele Objekte an einer Stelle", chunkText(top) + ". Noch läuft der Takt rund, "
+                    + "aber das wächst meist weiter.", hotspotAktion(top)));
+        }
+        if (!langsam && p95 > 50) {
+            out.add(hinweis("warn", "Einzelne lange Ticks", "Im Mittel " + fmt(mspt) + " ms, aber 5 % der Ticks "
+                    + "brauchen über " + fmt(p95) + " ms – Spieler spüren das als kurzes Stocken. Häufig: neue Chunks "
+                    + "beim Erkunden; „Welt vorab erzeugen“ hilft.", null));
+        }
+        long hänger = num(t.get("lücken_1000"), 0);
+        if (hänger > 0) {
+            out.add(hinweis("warn", hänger == 1 ? "Ein Hänger über 1 s" : hänger + " Hänger über 1 s", "In der letzten "
+                    + "Minute stand der Server mindestens einmal über eine Sekunde still. Das Fehlerbild zeigt, ob "
+                    + "„Can't keep up“ oder eine Ausnahme dazu passt.", seite("fehlerbild", "Fehlerbild")));
+        }
+        Map<?, ?> heap = akt.get("heap") instanceof Map<?, ?> x ? x : Map.of();
+        double used = num(heap.get("belegt_mb"), 0);
+        double max = num(heap.get("max_mb"), 0);
+        Map<?, ?> aus = status.get("auswertung") instanceof Map<?, ?> a ? a : Map.of();
+        long wachstum = num(aus.get("heap_mb_je_h"), 0);
+        if (max > 0 && used / max >= 0.9) {
+            out.add(hinweis("schlecht", "Heap fast voll", Math.round(100 * used / max) + " % von " + Math.round(max)
+                    + " MB belegt. Mehr Speicher geben (-Xmx im Startskript) oder Sichtweite und Objekte senken."
+                    + (wachstum > 200 ? " Er wächst stetig um etwa " + wachstum + " MB je Stunde – ein Leck in einem "
+                    + "Plugin ist möglich." : ""), null));
+        } else if (max > 0 && used / max >= 0.8 && wachstum > 200) {
+            out.add(hinweis("warn", "Heap wächst", Math.round(100 * used / max) + " % belegt und etwa " + wachstum
+                    + " MB mehr je Stunde. Bleibt das so, wird es eng.", null));
+        }
+        long gcMs = num(t.get("gc_ms"), 0);
+        if (gcMs > 2000) {
+            out.add(hinweis("warn", "Speicherbereinigung bremst", gcMs + " ms Speicherbereinigung in der letzten "
+                    + "Minute. Meist hilft mehr Heap oder G1 mit den Aikar-Flags.", null));
+        }
+        double letzte = dbl(aus.get("mspt_letzte_10min"));
+        double davor = dbl(aus.get("mspt_davor"));
+        if (!langsam && letzte > 25 && davor > 0 && letzte > davor * 1.5) {
+            out.add(hinweis("warn", "Rechenzeit steigt", "Die letzten 10 Minuten im Mittel " + fmt(letzte) + " ms je "
+                    + "Tick, davor " + fmt(davor) + " ms. Was hat sich geändert – neuer Bau, Farm, Spieler?", null));
+        }
+        int spieler = 0;
+        long chunks = 0;
+        if (akt.get("welten") instanceof List<?> ws) {
+            for (Object o : ws) {
+                if (o instanceof Map<?, ?> w) {
+                    spieler += (int) num(w.get("spieler"), 0);
+                    chunks += num(w.get("chunks"), 0);
+                }
+            }
+        }
+        if (spieler > 0 && chunks > (long) CHUNKS_JE_SPIELER * spieler) {
+            out.add(hinweis("info", "Viele Chunks je Spieler", chunks + " Chunks für " + spieler + " Spieler geladen ("
+                    + chunks / spieler + " je Spieler). Eine kleinere Sichtweite (view-distance) entlastet spürbar.",
+                    seite("eigenschaften", "server.properties")));
+        }
+        if (akt.get("verbindungen") instanceof List<?> vs) {
+            for (Object o : vs) {
+                if (o instanceof Map<?, ?> c && "schlecht".equals(c.get("stufe"))) {
+                    out.add(hinweis("info", "Langsame Leitung: " + c.get("name"), "Ping " + c.get("ping_ms") + " ms – "
+                            + "ruckelt es bei " + c.get("name") + ", liegt es an der Verbindung, nicht am Server.",
+                            null));
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            out.add(hinweis("gut", "Alles rund", "Takt, Speicher und Objekte im grünen Bereich – nichts zu tun.", null));
+        }
+        return out;
+    }
+
+    private static String chunkText(Map<?, ?> h) {
+        return num(h.get("anzahl"), 0) + " Objekte in " + h.get("welt") + ", Chunk " + h.get("cx") + " / " + h.get("cz")
+                + ", meist " + String.valueOf(h.get("art")).replace('_', ' ') + " (" + h.get("art_anzahl") + ")";
+    }
+
+    /** Herumliegende Gegenstände kann das Dashboard entfernen; Tiere und Bewohner nicht – die zeigt es auf der Karte. */
+    private static Map<String, Object> hotspotAktion(Map<?, ?> h) {
+        Map<String, Object> a = new LinkedHashMap<>();
+        boolean items = "item".equals(h.get("art"));
+        a.put("art", items ? "gegenstände" : "karte");
+        a.put("text", items ? "Gegenstände in diesem Chunk entfernen" : "Chunk im Leitstand zeigen");
+        a.put("welt", h.get("welt"));
+        a.put("cx", h.get("cx"));
+        a.put("cz", h.get("cz"));
+        return a;
+    }
+
+    private static Map<String, Object> seite(String seite, String text) {
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("art", "seite");
+        a.put("seite", seite);
+        a.put("text", "Zu " + text);
+        return a;
+    }
+
+    private static Map<String, Object> hinweis(String stufe, String titel, String text, Map<String, Object> aktion) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("stufe", stufe);
+        m.put("titel", titel);
+        m.put("text", text);
+        if (aktion != null) {
+            m.put("aktion", aktion);
+        }
+        return m;
+    }
+
+    private static String fmt(double v) {
+        return String.format(java.util.Locale.GERMANY, "%.1f", v);
     }
 
     /**
