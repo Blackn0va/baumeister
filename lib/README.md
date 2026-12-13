@@ -7,6 +7,11 @@ Es liegt nicht hier, sondern kommt über Maven und wird ins Plugin-Jar geschatte
 Lizenzen (GPL-3.0, Apache-2.0, MIT, BSD, Artistic-2.0). Wer baut, legt sie selbst hierher; `pom.xml` erwartet genau
 diese Dateinamen (`systemPath`).
 
+**Holen:** `bash lib/holen.sh` lädt alle zehn aus öffentlichen Quellen und prüft jede gegen den SHA-256 aus der Tabelle
+unten (seit 2026-12-13; gemessen: alle byte-gleich). Eine vorhandene Datei mit anderem Hash wird nicht überschrieben,
+sondern als Fehler gemeldet. GitHub Actions (`.github/workflows/plugin.yml`) baut und testet das Plugin damit bei jedem
+Pull Request.
+
 ## Woher
 
 | Datei | Herkunft |

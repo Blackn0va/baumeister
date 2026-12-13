@@ -1,0 +1,67 @@
+# Plugin prüfen (2026-12-13): das Baumeister-Plugin bauen und alle Tests laufen lassen – bei jedem Pull Request und
+# auf main.
+#
+# Warum: Bisher baute nur pruefen.yml (Dashboard, Claude-Anbindung). Das Plugin brauchte die Server-APIs aus lib/,
+# die nicht im Repo liegen – ein PR, der das Plugin bricht, fiel erst beim Bau von Hand auf. lib/holen.sh holt sie
+# jetzt aus öffentlichen Quellen und prüft jede Datei gegen ihren SHA-256-Pin (byte-gleich mit lib/README.md).
+#
+# Eigene Datei statt Job in pruefen.yml: Die Claude-Anbindung sucht das Dashboard-Artefakt gezielt in Läufen von
+# pruefen.yml (GitHubRest.latestBuild). Ein Plugin-Fehler soll das Einspielen des Dashboards nicht blockieren.
+# Actions auf Commit-SHAs gepinnt wie in pruefen.yml. Rechte nur lesend, kein Artefakt (das Plugin wird weiter von Hand
+# eingespielt).
+name: Plugin
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "pom.xml"
+      - "lib/holen.sh"
+      - ".github/workflows/plugin.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "pom.xml"
+      - "lib/holen.sh"
+      - ".github/workflows/plugin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bauen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      # Eigenes Maven-Lager statt „cache: maven“ von setup-java: Dessen Schlüssel hängt an allen pom.xml und wird schon
+      # von pruefen.yml belegt – ohne die Plugin-Abhängigkeiten (Shade, PacketEvents). Ein belegter Schlüssel wird nie
+      # überschrieben, das Plugin lud also jedes Mal alles neu aus Maven Central, und der wiederholte Lauf am
+      # 2026-12-13 scheiterte daran („Could not find maven-shade-plugin 3.6.0“, nach grünen Tests).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: m2-plugin-${{ hashFiles('pom.xml') }}
+          restore-keys: m2-plugin-
+      # Die JARs nur einmal je Pin-Stand laden: Maven Central drosselt geteilte Runner-Adressen (429 am 2026-12-13).
+      # holen.sh prüft auch gecachte Dateien gegen ihren Hash – ein verdorbener Cache macht den Lauf rot, nicht falsch.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: lib/*.jar
+          key: lib-${{ hashFiles('lib/holen.sh') }}
+      - name: Server-APIs holen und prüfen
+        run: bash lib/holen.sh
+      - name: Plugin bauen und testen
+        run: mvn -B -q package
