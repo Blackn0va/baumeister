@@ -46,7 +46,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: maven
+      # Eigenes Maven-Lager statt „cache: maven“ von setup-java: Dessen Schlüssel hängt an allen pom.xml und wird schon
+      # von pruefen.yml belegt – ohne die Plugin-Abhängigkeiten (Shade, PacketEvents). Ein belegter Schlüssel wird nie
+      # überschrieben, das Plugin lud also jedes Mal alles neu aus Maven Central, und der wiederholte Lauf am
+      # 2026-12-13 scheiterte daran („Could not find maven-shade-plugin 3.6.0“, nach grünen Tests).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: m2-plugin-${{ hashFiles('pom.xml') }}
+          restore-keys: m2-plugin-
       # Die JARs nur einmal je Pin-Stand laden: Maven Central drosselt geteilte Runner-Adressen (429 am 2026-12-13).
       # holen.sh prüft auch gecachte Dateien gegen ihren Hash – ein verdorbener Cache macht den Lauf rot, nicht falsch.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
