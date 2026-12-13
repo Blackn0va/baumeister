@@ -5,6 +5,15 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Wochenbilanz:** neue Dashboard-Seite unter *System* (und MCP-Werkzeug `wochenbilanz`): die letzten sieben Tage
+  mit Spielerstunden, Spitze, aktiven und neuen Spielern, Antwortquote des Servers, TPS mit Spielern, schlechtester
+  Stunde, längster Zeit ohne Antwort und den Bauten der Woche, dazu Säulen je Tag. **Auszeichnungen** nach festen,
+  nachrechenbaren Schwellen (z. B. „Eiserner Takt“ ab 19,5 TPS mit Spielern, „Nachteulen“ ab 25 % Spielzeit zwischen
+  0 und 5 Uhr) und die **ruhigste Stunde** für den täglichen Neustart. „Als Notiz speichern“ legt die Bilanz als
+  Markdown ins Projektgedächtnis. Alles aus Daten, die das Dashboard schon hat – keine neuen Dateien, kein RCON.
+- Weniger Last im Hintergrund: Ein offener Dashboard-Tab fragt den Serverzustand nur noch auf Übersicht, Server &
+  Spieler, Dienste und Leitstand (und während ein Neustart angesetzt ist) alle 5 s ab, sonst alle 15 s. Jede Abfrage
+  startet systemctl und fragt RCON – auf Seiten wie Notizen oder Konto war das zwei Drittel umsonst.
 - Ausbau: Endet ein Lauf des Cloud-Agenten, kommt ein Hinweis im Dashboard (Live-Feed „🛠“) und eine
   Webhook-Meldung mit dem Link zum Pull Request bzw. dem Grund, warum keiner entstand.
 - **Einspielen nach dem Merge:** Der neue Workflow „Prüfen“ baut und testet Dashboard und Claude-Anbindung bei

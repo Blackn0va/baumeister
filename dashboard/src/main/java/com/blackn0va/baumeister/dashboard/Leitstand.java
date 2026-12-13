@@ -78,6 +78,25 @@ final class Leitstand {
                 ereignisse.since(0, Ereignisse.KEEP), buch.all(), dash.overview());
     }
 
+    /**
+     * Wochenbilanz (siehe Wochenbilanz). Ohne lesbare Statusdatei des Plugins fehlen nur die Bauten – die übrige
+     * Bilanz soll nicht an einem abgeschalteten Plugin hängen.
+     */
+    Map<String, Object> wochenbilanz() {
+        long now = clock.millis();
+        List<?> chronik = List.of();
+        try {
+            if (dash.baumeister().status().get("chronik") instanceof List<?> l) {
+                chronik = l;
+            }
+        } catch (IOException e) {
+            LOG.fine("dashboard | wochenbilanz_ohne_chronik | grund=" + e.getMessage());
+        }
+        return Wochenbilanz.build(now, java.time.ZoneId.systemDefault(),
+                metriken.since(now - (Wochenbilanz.TAGE + 1) * 86_400_000L), buch.all(), chronik,
+                ereignisse.since(0, Ereignisse.KEEP));
+    }
+
     /** Einmal je Minute aus dem Takt: Rechner- und Minecraft-Werte in den Verlauf. */
     void sampleMinute() {
         Map<String, Object> host = dash.stats().snapshot();

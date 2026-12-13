@@ -17,6 +17,7 @@
 <script src="/leistung.js" defer></script>
 <script src="/schutz.js" defer></script>
 <script src="/ausbau.js" defer></script>
+<script src="/bilanz.js" defer></script>
 </head>
 <body>
 
@@ -126,6 +127,39 @@
         <h2>Wann wird gespielt? <small class="neben">letzte 7 Tage, je Wochentag und Stunde</small></h2>
         <div id="aktivität" class="heatmap"></div>
         <p class="neben" id="aktivität-info"></p>
+      </article>
+    </section>
+
+    <!-- ======================================================== Wochenbilanz (2026-12-13) -->
+    <section data-seite="bilanz" class="raster" hidden>
+      <article class="karte breit heute">
+        <div class="zeile"><h2>Wochenbilanz <small class="neben" id="bz-zeitraum"></small></h2>
+          <span class="zeile"><button id="bz-neu" class="klein">Neu berechnen</button><button id="bz-notiz" class="klein" title="Bilanz als Markdown unter Werkstatt → Notizen (dev01) ablegen">Als Notiz speichern</button></span></div>
+        <div class="heute-raster">
+          <div class="heute-kachel"><small>Spielerstunden</small><strong id="bz-stunden">–</strong><span id="bz-stunden-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Höchstens gleichzeitig</small><strong id="bz-spitze">–</strong><span id="bz-spitze-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Aktive Spieler</small><strong id="bz-aktiv">–</strong><span id="bz-aktiv-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Server antwortete</small><strong id="bz-antwort">–</strong><span id="bz-antwort-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>TPS mit Spielern</small><strong id="bz-tps">–</strong><span id="bz-tps-text" class="neben"></span></div>
+          <div class="heute-kachel"><small>Fertige Bauten</small><strong id="bz-bauten">–</strong><span id="bz-bauten-text" class="neben"></span></div>
+        </div>
+      </article>
+      <article class="karte breit2">
+        <h2>Spielerstunden je Tag <small class="neben">lila: lebhaftester Tag</small></h2>
+        <div id="bz-tage" class="bz-tage"></div>
+      </article>
+      <article class="karte">
+        <h2>Auszeichnungen</h2>
+        <div id="bz-preise" class="bz-preise"></div>
+      </article>
+      <article class="karte">
+        <h2>Wer war da? <small class="neben">nach Spielzeit gesamt</small></h2>
+        <ul id="bz-spieler" class="ls-liste bz-spieler"></ul>
+      </article>
+      <article class="karte breit">
+        <h2>Hinweise für nächste Woche</h2>
+        <ul id="bz-tipps" class="bz-tipps"></ul>
+        <p class="neben">Quelle: Verlauf je Minute (nur solange das Dashboard lief), Spielerbuch, Chronik des Plugins. „Neu“ zählt seit dem letzten Start des Dashboards.</p>
       </article>
     </section>
 

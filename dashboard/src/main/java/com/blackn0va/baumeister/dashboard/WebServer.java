@@ -68,6 +68,7 @@ final class WebServer {
             Map.entry("/leistung.js", new String[] {"/web/leistung.js", "text/javascript; charset=utf-8"}),
             Map.entry("/schutz.js", new String[] {"/web/schutz.js", "text/javascript; charset=utf-8"}),
             Map.entry("/ausbau.js", new String[] {"/web/ausbau.js", "text/javascript; charset=utf-8"}),
+            Map.entry("/bilanz.js", new String[] {"/web/bilanz.js", "text/javascript; charset=utf-8"}),
             Map.entry("/app.css", new String[] {"/web/app.css", "text/css; charset=utf-8"}),
             Map.entry("/favicon.svg", new String[] {"/web/favicon.svg", "image/svg+xml"}),
             // Web-App fürs Handy (2026-12-09): Manifest und Icons, ohne Anmeldung abrufbar wie favicon.svg – Chrome
@@ -383,6 +384,7 @@ final class WebServer {
                         System.currentTimeMillis(), Math.max(1, Math.min(24, longOf(q.get("stunden"), 24)))
                         * 3_600_000L, 16)));
                 case "aktivität" -> json(ex, 200, ok(ls().metriken.heatmap(java.time.ZoneId.systemDefault())));
+                case "wochenbilanz" -> json(ex, 200, ok(ls().wochenbilanz()));
                 default -> throw new Dashboard.UserError(404, "Unbekannte Route.");
             }
             return;
@@ -469,6 +471,11 @@ final class WebServer {
                 Map<String, Object> r = shop().werkstatt().writeNote("dev01", "Bericht " + tag, ls().bericht(tag),
                         false);
                 json(ex, 200, ok(r));
+            }
+            case "wochenbilanz/notiz" -> {
+                Map<String, Object> w = ls().wochenbilanz();
+                json(ex, 200, ok(shop().werkstatt().writeNote("dev01", "Wochenbilanz " + w.get("bis"),
+                        Wochenbilanz.markdown(w, java.time.ZoneId.systemDefault()), false)));
             }
             case "bestätigen" -> confirmWithPassword(ex, session, f, address);
             case "fido/bestätigen-start" -> json(ex, 200, ok(Map.of("optionen", fido.startAssertion("bestätigen",

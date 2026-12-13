@@ -27,6 +27,7 @@ Ein kleiner Java-Dienst (nur JDK, keine Bibliothek) mit Weboberfläche auf `http
 | Spielerbuch | alle Spieler, die je da waren: Spielzeit, zuletzt online, Tode, Kills, Strecke, Abbau, Fortschritte, Geld, Ort beim Abmelden; Ranglisten nach 7 Kriterien, Profil mit meistabgebauten Blöcken, Gegnern, Todesursachen; Karte, Kick, Bann, OP, Whitelist direkt aus dem Profil (IP aus Essentials wird nie gelesen) |
 | Automatik | täglicher Minecraft-Neustart zur Wunschzeit mit Ansage (ab Werk aus), täglicher Tagesbericht als Notiz „dev01 / Bericht …“, Alarme mit Hysterese (TPS, Platte, RAM, ausgefallene Dienste, gestörte Ziele, Claude-Budget ab 80 %, Claude-Fehler im Baumeister), Benachrichtigung per Discord/ntfy/JSON-Webhook (ab Werk leer); **Zeitplan** für eigene Ansagen und Konsolenbefehle (täglich um … oder alle N Minuten, Ansagen nur mit Spielern, „Jetzt“ zum Testen; stop/restart/reload gesperrt) |
 | Verlauf | 7 Tage je Minute: CPU, RAM, Spieler (Spitze), TPS – Kurven 1 h / 24 h / 7 Tage in der Übersicht; **„Wann wird gespielt?“** als Raster Wochentag × Stunde mit vollster und ruhigster Stunde |
+| Wochenbilanz | die letzten 7 Tage: Spielerstunden, Spitze, aktive und neue Spieler, wie oft der Server antwortete, TPS mit Spielern, schlechteste Stunde, längste Zeit ohne Antwort, Bauten mit fleißigstem Bauherrn, Säulen je Tag; **Auszeichnungen** nach festen Schwellen (Dauerläufer, Eiserner Takt, Nachteulen, Volles Haus, Baufieber, Frischer Wind, Ruckelstunde, Stille Woche); **ruhigste Stunde** für den täglichen Neustart; „Als Notiz speichern“ legt sie unter Werkstatt → Notizen (dev01) ab |
 | Speicher | Minecraft-Ordner nach Bereichen (Welt, Logs, Plugins, Plugin-Sicherungen …), Welt je Dimension, die 15 größten Dateien, freier Platz; **Aufräumen** alter `*.log.gz`/`absturz-*.log` und alter `plugins-backup-*` (Mindestalter 7 Tage, die neueste Sicherung bleibt immer) |
 | Fehlerbild | **Quittieren** bekannter Muster (ausgeblendet, bis sie danach wieder auftreten); Warnungen und Fehler aus `latest.log` und den gepackten Logs (bis 7 Tage) zu Mustern gebündelt (Zahlen, UUIDs, Namen als Platzhalter) mit Anzahl und Zeitraum; Absturzberichte mit Beschreibung und Ausnahme, lesbar im Browser |
 | server.properties | 24 freigegebene Werte (MOTD, Spielerzahl, Schwierigkeit, Sichtweite, Whitelist …) mit Typ und Grenzen, Sicherung je Änderung; Geheimnisse ohne Wert; RCON, Ports, online-mode, level-name gesperrt – auch im Helfer |
@@ -51,14 +52,14 @@ jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das
 
 **Navigation:** System · Minecraft · Werkstatt · MCP & KI, Konto rechts oben.
 
-**MCP-Werkzeuge (85) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
+**MCP-Werkzeuge (86) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
 (nur lesend / zerstörerisch), damit Claude vor heiklen Aufrufen nachfragt:
 - **lesen:** server_status, dienste, journal, verlauf, pakete_liste, sicherungen_liste, firewall_regeln,
   sicherheit_pruefen, datenbanken_pruefen, plugins_liste, bericht_heute, automatik, minecraft_status, server_log, log_suchen (auch gepackte Logs),
   ereignisse, spieler_positionen, spieler_spur, spielerbuch, spieler_profil, welten, plugin_einstellungen, knoten, mods,
   notizen_liste, notiz_lesen, notizen_suchen, aufgaben_liste, ablage_liste, ablage_link, erreichbarkeit,
   speicher, absturzberichte, absturzbericht_lesen, log_fehlerbild, aktivitaet, server_eigenschaften, baumeister_status,
-  server_heute, welt_regeln, dns_aufloesen, tls_pruefen, http_pruefen (Sicherheitsköpfe), port_pruefen, ki_lokal
+  server_heute, wochenbilanz, welt_regeln, dns_aufloesen, tls_pruefen, http_pruefen (Sicherheitsköpfe), port_pruefen, ki_lokal
 - **verwalten:** bericht_speichern, konsole, nachricht, spieler_aktion, plugin_aktion, knoten_aktion, mods_link, sicherung_starten,
   minecraft_starten, plan_abbrechen, notiz_schreiben/_loeschen, aufgabe_anlegen/_aendern/_loeschen,
   ablage_hochladen/_loeschen, erreichbarkeit_ziel/_entfernen, ki_claude, zeitplan_setzen/_entfernen, vera_steuern,
@@ -140,7 +141,7 @@ gilt wieder das Passwort (und es gibt keine registrierten Schlüssel mehr).
 ## Entwicklung
 
 ```bash
-mvn -f dashboard/pom.xml test     # 107 Tests, darunter HTTP Ende zu Ende und der Helfer im Probelauf (bash nötig)
+mvn -f dashboard/pom.xml test     # 141 Tests, darunter HTTP Ende zu Ende und der Helfer im Probelauf (bash nötig)
 ```
 
 Lokal ansehen: `dashboard.properties` mit `adresse=127.0.0.1`, `tls=nein`, `zugang=<datei>`, dann

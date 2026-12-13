@@ -375,6 +375,6 @@ class PflegeTest {
             McpEndpoint.Tool t = m.tools().stream().filter(x -> x.name().equals(w.getKey())).findFirst().orElseThrow();
             assertEquals(w.getValue(), t.level(), t.name());
         }
-        assertEquals(85, m.tools().size());
+        assertEquals(86, m.tools().size(), "85 + wochenbilanz (2026-12-13)");
     }
 }
