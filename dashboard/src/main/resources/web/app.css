@@ -535,3 +535,25 @@ button.gefahr:hover { background: #3a1d20; }
 .ab-fassung > div { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.6rem 0.8rem; border-radius: 0.6rem;
                     background: var(--panel2); border: 1px solid var(--linie); }
 .ab-fassung strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; }
+
+/* ---------------------------------------------------------------- Wochenbilanz (2026-12-13) */
+.bz-tage { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; align-items: end; }
+.bz-tag { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; font-variant-numeric: tabular-nums; }
+.bz-tag.leer { opacity: 0.45; }
+.bz-säule { width: 100%; max-width: 3.2rem; height: 8rem; display: flex; align-items: flex-end; border-radius: 0.4rem;
+            background: var(--panel2); overflow: hidden; }
+.bz-säule i { display: block; width: 100%; background: #4c3a86; border-radius: 0.4rem 0.4rem 0 0;
+              transition: height 0.4s ease-out; }
+.bz-säule i.spitze { background: var(--akzent); }
+.bz-preise { display: flex; flex-direction: column; gap: 0.5rem; }
+.bz-preis { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.7rem; align-items: center;
+            padding: 0.5rem 0.7rem; border-radius: var(--radius); background: var(--panel2); border: 1px solid var(--linie); }
+.bz-preis > span:last-child { display: flex; flex-direction: column; }
+.bz-preis.gut { border-color: #2f6b45; }
+.bz-preis.warnung { border-color: #7a5d17; }
+.bz-symbol { font-size: 1.6rem; line-height: 1; }
+.bz-platz { width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border-radius: 50%; font-size: 0.8rem;
+            font-weight: 650; background: var(--panel2); border: 1px solid var(--linie); }
+.bz-spieler > li:first-child .bz-platz { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+.bz-tipps { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.45rem; }
+@media (prefers-reduced-motion: reduce) { .bz-säule i { transition: none; } }

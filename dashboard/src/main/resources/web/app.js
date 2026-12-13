@@ -162,7 +162,7 @@ $('abmelden').addEventListener('click', async () => {
 // Drei Bereiche (Wunsch 2026-12-06: „das eine ist System, das andere Minecraft, dann MCP“), je mit eigenen Seiten.
 // Die Seiten behalten ihre alten Namen, damit Lesezeichen wie #konsole weiter funktionieren.
 const BEREICHE = {
-  system: [['übersicht', 'Übersicht'], ['server', 'Dienste & Updates'], ['speicher', 'Speicher'], ['automatik', 'Automatik'], ['test', 'Sicherheit']],
+  system: [['übersicht', 'Übersicht'], ['bilanz', 'Wochenbilanz'], ['server', 'Dienste & Updates'], ['speicher', 'Speicher'], ['automatik', 'Automatik'], ['test', 'Sicherheit']],
   minecraft: [['leitstand', 'Leitstand'], ['leistung', 'Leistung'], ['schutz', 'Schutz'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['fehlerbild', 'Fehlerbild'],
     ['eigenschaften', 'server.properties'], ['plugin', 'Plugin'], ['plugins', 'Plugins'], ['mods', 'Mods'], ['knoten', 'Knoten']],
   werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
@@ -196,6 +196,8 @@ function wechsle(name) {
   unter.hidden = BEREICHE[gruppe].length < 2;
   for (const s of document.querySelectorAll('[data-seite]')) s.hidden = s.dataset.seite !== name;
   if (name === 'konsole') { starteLog(); $('befehl').focus(); } else { stoppeLog(); }
+  // Seltener Takt auf anderen Seiten (starteTakt): beim Wechsel auf eine Statusseite sofort frische Werte statt bis zu 15 s alter.
+  if (STATUS_SEITEN.has(name) && zustand.csrf) ladeÜbersicht();
   if (name === 'minecraft') ladeSicherungen();
   if (name === 'server') { ladePakete(false); if (!$('journal').textContent) ladeJournal(); }
   if (name === 'plugin' && !einstellung.einträge.length) ladeEinstellungen();
@@ -214,6 +216,7 @@ function wechsle(name) {
   if (name === 'plugins') ladePlugins();
   if (name === 'übersicht') { ladeVerlauf(); ladeAktivität(); ladeHeute(); }
   if (name === 'speicher') ladeSpeicher(false);
+  if (name === 'bilanz') ladeBilanz();
   if (name === 'eigenschaften') ladeEigenschaften();
   if (name === 'fehlerbild') ladeFehlerbild();
   if (name === 'notizen') ladeNotizen();
@@ -224,10 +227,21 @@ function wechsle(name) {
 
 // ---------------------------------------------------------------- Takt
 
+// Seiten, die Zustand aus /api/status zeigen (Rechner, Dienste, Minecraft, Spieler online). Vorher fragte jeder offene
+// Tab alle 5 s nach – auch auf Notizen oder Konto, wo nur die Planleiste davon lebt. Jede Abfrage startet auf dem
+// Celeron systemctl und fragt RCON und den Statusping. Jetzt: 5 s nur hier und solange ein Neustart angesetzt ist
+// (Countdown), sonst 15 s. Wer eine Seite ergänzt, die Statuswerte zeigt, trägt sie hier ein.
+const STATUS_SEITEN = new Set(['übersicht', 'minecraft', 'server', 'leitstand']);
+let taktZähler = 0;
+
 function starteTakt() {
   stoppeTakt();
   ladeÜbersicht();
-  zustand.timer = setInterval(() => { if (!document.hidden) ladeÜbersicht(); }, 5000);
+  zustand.timer = setInterval(() => {
+    if (document.hidden) return;
+    taktZähler++;
+    if (STATUS_SEITEN.has(zustand.reiter) || !$('planleiste').hidden || taktZähler % 3 === 0) ladeÜbersicht();
+  }, 5000);
 }
 
 function stoppeTakt() {
@@ -1411,6 +1425,7 @@ function paletteEinträge() {
   e.push({ text: 'Datei in die Ablage hochladen', unter: 'Werkstatt', tun: () => { wechsle('ablage'); $('ablage-datei').click(); } });
   e.push({ text: 'Claude fragen', unter: 'KI', tun: () => { wechsle('ki'); $('ki-frage').focus(); } });
   e.push({ text: 'Tagesbericht ansehen', unter: 'System', tun: () => wechsle('automatik') });
+  e.push({ text: 'Wochenbilanz mit Auszeichnungen', unter: 'System', tun: () => wechsle('bilanz') });
   e.push({ text: 'Sicherheit prüfen', unter: 'System', tun: () => { wechsle('test'); $('test-sicherheit').click(); } });
   return e;
 }

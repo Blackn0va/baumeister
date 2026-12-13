@@ -317,6 +317,10 @@ final class McpEndpoint {
                 + "1=Mo, stunde, minuten, minuten_mit_spielern, spieler_mittel, spitze, tps_mittel] – z. B. für die "
                 + "ruhigste Zeit für einen Neustart.", schema(), 0, 'L',
                 (a, c) -> ls().metriken.heatmap(java.time.ZoneId.systemDefault())));
+        t.add(new Tool("wochenbilanz", "Wochenbilanz", "Die letzten 7 Tage als Markdown: Spielerstunden, Spitze, aktive "
+                + "und neue Spieler, Antwortquote und TPS, schlechteste Stunde, ruhigste Stunde für Neustarts, Bauten, "
+                + "Auszeichnungen.", schema(), 0, 'L',
+                (a, c) -> Wochenbilanz.markdown(ls().wochenbilanz(), java.time.ZoneId.systemDefault())));
         t.add(new Tool("server_eigenschaften", "server.properties", "Einträge aus server.properties; Geheimnisse ohne "
                 + "Wert, änderbare mit Typ, Grenzen und Erklärung.", schema(), 0, 'L',
                 (a, c) -> dash.eigenschaften().read()));

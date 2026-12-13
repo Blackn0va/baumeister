@@ -99,6 +99,20 @@ final class Metriken {
         return out;
     }
 
+    /**
+     * Rohpunkte ab {@code from} (Kopie). Für die Wochenbilanz: Sie braucht jede Minute (Spielerminuten, Stunden ohne
+     * Antwort), die verdichtete Abfrage oben mittelt diese Einzelheiten weg.
+     */
+    synchronized List<Point> since(long from) {
+        List<Point> out = new ArrayList<>();
+        for (Point p : points) {
+            if (p.time >= from) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
     private static double avg(List<Point> part, int which) {
         double sum = 0;
         int n = 0;
