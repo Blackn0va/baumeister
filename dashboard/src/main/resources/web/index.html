@@ -777,15 +777,16 @@
     <!-- ======================================================== Ausbau per Cloud-Agent (2026-12-13) -->
     <section data-seite="ausbau" class="raster" hidden>
       <article class="karte breit">
-        <h2>Dashboard ausbauen mit Claude <small id="ab-stand" class="neben"></small></h2>
-        <p class="neben lg-hilfe">Beschreibe, was das Dashboard können soll. Ein Claude-Agent arbeitet in Anthropics Cloud am Quelltext (GitHub), baut, testet und öffnet einen Pull Request. Auf dev01 kommt nichts, bevor du den Pull Request mergst – danach wird wie gewohnt eingespielt. Bezahlt aus dem Claude-Guthaben, mit harter Obergrenze je Lauf.</p>
+        <h2>Dashboard und Plugin ausbauen mit Claude <small id="ab-stand" class="neben"></small></h2>
+        <p class="neben lg-hilfe">Beschreibe, was das Dashboard oder das Baumeister-Plugin im Spiel können soll. Ein Claude-Agent arbeitet in Anthropics Cloud am Quelltext (GitHub), baut, testet und öffnet einen Pull Request. Auf dev01 kommt nichts, bevor du den Pull Request mergst. Danach spielt „Einspielen“ unten das Dashboard ein; Plugin-Änderungen werden noch von Hand eingespielt. Bezahlt aus dem Claude-Guthaben, mit harter Obergrenze je Lauf.</p>
         <form id="ab-form" class="stapel">
           <textarea id="ab-wunsch" rows="5" maxlength="4000" aria-label="Wunsch" aria-describedby="ab-zähler" placeholder="z. B. Auf der Leistungsseite eine Kurve der Spielerzahl über die letzte Stunde anzeigen."></textarea>
           <div class="zeile ab-hilfen"><small id="ab-zähler" class="neben">0 / 4000 Zeichen</small>
             <span class="neben">Vorlagen:</span>
             <button type="button" class="klein leise" data-ab-vorlage="Auf der Seite … fehlt …. Bitte so ergänzen: …. Fertig ist es, wenn …">Neue Funktion</button>
             <button type="button" class="klein leise" data-ab-vorlage="Fehler: Wenn ich … tue, passiert …, erwartet hätte ich …. Seite: …">Fehler beheben</button>
-            <button type="button" class="klein leise" data-ab-vorlage="Bitte die Seite … übersichtlicher machen: …">Aufräumen</button></div>
+            <button type="button" class="klein leise" data-ab-vorlage="Bitte die Seite … übersichtlicher machen: …">Aufräumen</button>
+            <button type="button" class="klein leise" data-ab-vorlage="Im Spiel (Plugin): Wenn ein Spieler …, soll …. Befehl/Recht: …. Fertig ist es, wenn …">Im Spiel</button></div>
           <div class="zeile">
             <label for="ab-obergrenze">Höchstens</label>
             <select id="ab-obergrenze"><option value="5">5 USD</option><option value="10" selected>10 USD</option><option value="20">20 USD</option><option value="30">30 USD</option><option value="50">50 USD</option></select>
