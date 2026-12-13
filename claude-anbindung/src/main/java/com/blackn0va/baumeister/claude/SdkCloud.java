@@ -15,6 +15,7 @@ import com.anthropic.models.beta.environments.BetaCloudConfigParams;
 import com.anthropic.models.beta.environments.BetaLimitedNetworkParams;
 import com.anthropic.models.beta.environments.BetaPackagesParams;
 import com.anthropic.models.beta.environments.EnvironmentCreateParams;
+import com.anthropic.models.beta.environments.EnvironmentUpdateParams;
 import com.anthropic.models.beta.sessions.BetaManagedAgentsAgentParams;
 import com.anthropic.models.beta.sessions.BetaManagedAgentsGitHubRepositoryResourceParams;
 import com.anthropic.models.beta.sessions.SessionCreateParams;
@@ -44,7 +45,7 @@ import java.util.logging.Logger;
  * aktualisiert statt neu angelegt – Sessions hängen an seiner Fassung (Doku: „Agent ONCE, not every run“).
  *
  * Umgebung: Cloud-Container mit begrenztem Netz (nur Paketquellen: JDK und Maven per apt, Abhängigkeiten aus Maven
- * Central). Werkzeuge: Bash, Dateien – ohne Websuche und Webabruf (ein Ausbau braucht das Repo, nicht das Netz).
+ * Central, dazu die Quellen von lib/holen.sh für das Plugin – siehe HOSTS). Werkzeuge: Bash, Dateien – ohne Websuche und Webabruf (ein Ausbau braucht das Repo, nicht das Netz).
  * Erlaubnis „always_allow“: Niemand sitzt daneben, der Rückfragen beantwortet; eine offene Rückfrage hielte die
  * Session an. Die Grenze ist der Container selbst – er sieht das GitHub-Zeichen nie.
  *
@@ -53,6 +54,16 @@ import java.util.logging.Logger;
 final class SdkCloud implements Ausbau.Cloud {
 
     static final String MODEL = "claude-opus-5-5";
+
+    /**
+     * Erlaubte Hosts im Container. Nachtrag 2026-12-13: Vorher nur Maven Central – das Plugin war im Container nicht
+     * baubar, weil lib/holen.sh die Spigot-API (hub.spigotmc.org), WorldEdit/CoreProtect (cdn.modrinth.com) und die
+     * Voicechat-API (maven.maxhenkel.de) holt und Maven PacketEvents aus repo.codemc.io lädt. Jede Datei ist dort per
+     * SHA-256 bzw. SHA-1 gepinnt (holen.sh, checksumPolicy fail). Ändert sich die Liste, wird die bestehende Umgebung
+     * beim nächsten Start aktualisiert (Schlüssel „hosts“ in ausbau-ids.properties).
+     */
+    static final List<String> HOSTS = List.of("repo.maven.apache.org", "repo1.maven.org", "hub.spigotmc.org",
+            "cdn.modrinth.com", "maven.maxhenkel.de", "repo.codemc.io");
     private static final Logger LOG = Logger.getLogger("claude");
 
     private final AnthropicClient client;
@@ -146,18 +157,18 @@ final class SdkCloud implements Ausbau.Cloud {
         if (p.getProperty("umgebung") == null) {
             var env = client.beta().environments().create(EnvironmentCreateParams.builder()
                     .name("baumeister-ausbau")
-                    .config(BetaCloudConfigParams.builder()
-                            .networking(BetaLimitedNetworkParams.builder().allowPackageManagers(true)
-                                    // Maven Central ausdrücklich: ob „Paketquellen“ ihn einschließen, ist nicht belegt.
-                                    .addAllowedHost("repo.maven.apache.org").addAllowedHost("repo1.maven.org")
-                                    .build())
-                            .packages(BetaPackagesParams.builder().addApt("openjdk-21-jdk-headless").addApt("maven")
-                                    .build())
-                            .build())
+                    .config(config())
                     .build());
             p.setProperty("umgebung", env.id());
+            p.setProperty("hosts", String.join(",", HOSTS));
             changed = true;
             LOG.info("claude | ausbau_umgebung_angelegt | id=" + env.id());
+        } else if (!String.join(",", HOSTS).equals(p.getProperty("hosts"))) {
+            client.beta().environments().update(p.getProperty("umgebung"),
+                    EnvironmentUpdateParams.builder().config(config()).build());
+            p.setProperty("hosts", String.join(",", HOSTS));
+            changed = true;
+            LOG.info("claude | ausbau_umgebung_aktualisiert | id=" + p.getProperty("umgebung") + " hosts=" + HOSTS.size());
         }
         String system = Ausbau.system();
         String hash = Integer.toHexString(system.hashCode());
@@ -188,6 +199,16 @@ final class SdkCloud implements Ausbau.Cloud {
                     java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         }
         return p;
+    }
+
+    private static BetaCloudConfigParams config() {
+        // Maven Central ausdrücklich: ob „Paketquellen“ ihn einschließen, ist nicht belegt.
+        var net = BetaLimitedNetworkParams.builder().allowPackageManagers(true);
+        HOSTS.forEach(net::addAllowedHost);
+        return BetaCloudConfigParams.builder()
+                .networking(net.build())
+                .packages(BetaPackagesParams.builder().addApt("openjdk-21-jdk-headless").addApt("maven").build())
+                .build();
     }
 
     private static BetaManagedAgentsAgentToolset20260401Params toolset() {

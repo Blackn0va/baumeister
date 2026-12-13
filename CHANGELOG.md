@@ -5,6 +5,10 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Ausbau auch fürs Plugin:** Der Cloud-Agent darf jetzt neben dem Dashboard auch das Baumeister-Plugin erweitern und
+  baut und testet es im Container (`bash lib/holen.sh && mvn -q package`). Dafür erreicht der Container zusätzlich die
+  gepinnten Quellen der Server-APIs; die bestehende Umgebung wird beim nächsten Lauf selbst nachgezogen. Plugin-
+  Änderungen spielt nach dem Merge weiter jemand von Hand ein – „Einspielen“ kennt nur das Dashboard.
 - **Plugin auf GitHub geprüft:** Jeder Pull Request baut jetzt auch das Baumeister-Plugin und lässt alle Tests laufen
   (Workflow „Plugin“, gut 1 min). `lib/holen.sh` holt die Server-APIs dafür aus öffentlichen Quellen und prüft jede
   Datei per SHA-256 gegen den belegten Stand; lokal genügt dasselbe Skript statt Zusammensuchen von Hand.

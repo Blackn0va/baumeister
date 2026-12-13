@@ -297,6 +297,11 @@ class AusbauTest {
         assertTrue(s.contains("script-src 'self'"));
         assertTrue(s.contains("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"));
         assertTrue(s.contains("Offene Wünsche") && s.contains("1 bis 3"), "offene Wünsche werden umgesetzt");
+        assertTrue(s.contains("src/ (Plugin)") && s.contains("bash lib/holen.sh && mvn -q"), "Plugin gehört dazu");
+        assertTrue(Ausbau.prompt("x", "ausbau/1").contains("bash lib/holen.sh && mvn -q package"),
+                "Auftrag nennt den Plugin-Bau");
+        assertTrue(SdkCloud.HOSTS.containsAll(List.of("hub.spigotmc.org", "cdn.modrinth.com", "maven.maxhenkel.de",
+                "repo.codemc.io")), "Container erreicht die Quellen von lib/holen.sh");
         assertEquals("Ausbau: erste Zeile", Ausbau.title("erste Zeile\nzweite Zeile"));
     }
 

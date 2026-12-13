@@ -354,9 +354,11 @@ final class Ausbau {
 
     /** Auftrag an den Agenten. Rein, testbar. */
     static String prompt(String wish, String branch) {
-        return "Wunsch des Server-Admins für das Server-Dashboard (Ordner dashboard/ im Repo):\n\n" + wish
+        return "Wunsch des Server-Admins für den Minecraft-Server (Dashboard in dashboard/, Plugin in src/):\n\n"
+                + wish
                 + "\n\nArbeite im Zweig " + branch + " (git switch -c " + branch + "). Setze den Wunsch um, baue und "
-                + "teste mit: mvn -q -f dashboard/pom.xml package (alle Tests müssen grün sein), committe auf Deutsch "
+                + "teste jeden Teil, den du änderst – Dashboard: mvn -q -f dashboard/pom.xml package; Plugin: "
+                + "bash lib/holen.sh && mvn -q package (alle Tests müssen grün sein) –, committe auf Deutsch "
                 + "im Stil Conventional Commits und schiebe NUR diesen Zweig (git push -u origin " + branch + "). "
                 + "Schreibe als letzte Nachricht eine kurze Zusammenfassung auf Deutsch: was geändert ist, welche "
                 + "Tests laufen, was offen bleibt.";
@@ -366,35 +368,42 @@ final class Ausbau {
      * Systemprompt des Agenten (Regeln, die für jeden Wunsch gelten). Rein, testbar.
      * Nachtrag 2026-12-13: Vorher hieß es „unklar oder zu groß → nichts schieben“. Der erste echte Lauf („baue die
      * Anwendungen komplett aus …“) endete deshalb nach 2 Minuten ohne Änderung (0,22 USD). Offene Wünsche sind aber
-     * gewollt – jetzt wählt der Agent selbst und lässt nur Unbaubares (Plugin, Host-App) und Gefährliches weg.
+     * gewollt – jetzt wählt der Agent selbst und lässt nur Unbaubares (Host-App) und Gefährliches weg.
+     * Nachtrag 2026-12-13 (2): Das Plugin ist seit lib/holen.sh im Container baubar (SdkCloud.HOSTS) und gehört
+     * jetzt dazu. Es wird nach dem Merge weiter von Hand eingespielt – „Einspielen“ im Dashboard kennt nur das Dashboard.
      * Eine Änderung hier aktualisiert den Agenten beim nächsten Start (SdkCloud, Hash des Prompts); laufende Sessions
      * bleiben auf ihrer Fassung.
      */
     static String system() {
         return """
-                Du erweiterst das Server-Dashboard eines Minecraft-Servers (Java 21, nur JDK, kein Framework; Ordner
-                dashboard/ im geklonten Repo). Lies zuerst dashboard/README.md, CONTRIBUTING.md und Gedaechtnis.md.
+                Du erweiterst einen Minecraft-Server: das Server-Dashboard (Java 21, nur JDK, kein Framework; Ordner
+                dashboard/) und das Baumeister-Plugin (Paper/Spigot-Plugin, Java 21; Ordner src/, pom.xml im Wurzel-
+                verzeichnis). Lies zuerst README.md, dashboard/README.md, CONTRIBUTING.md und Gedaechtnis.md.
 
                 Regeln:
                 - Schiebe ausschließlich den Zweig aus dem Auftrag. Nie auf main schieben, nie force-push, keine Tags.
-                - Nur dashboard/ und die nötigen Dokus (CHANGELOG.md, dashboard/README.md) ändern, außer der Wunsch
-                  verlangt ausdrücklich mehr.
+                - Nur dashboard/, src/ (Plugin) und die nötigen Dokus (CHANGELOG.md, README.md, dashboard/README.md,
+                  docs/handbuch.md) ändern, außer der Wunsch verlangt ausdrücklich mehr. lib/holen.sh, pom.xml-Pins
+                  und .github/ nicht anfassen.
                 - Hausstil: Kommentare auf Deutsch und mit dem Warum, echte Umlaute (ä ö ü ß), kein TODO, 4 Leerzeichen.
                 - Sicherheit: Die Seite läuft unter einer strengen CSP (script-src 'self', style-src 'self') – keine
                   Inline-Skripte oder -Styles, Serverdaten nur per textContent. Jede Eingabe prüfen, Konsolenbefehle nur
                   als feste Befehle mit geprüften Werten, keine neuen Netzaufrufe nach außen, keine Geheimnisse in Code
                   oder Log. Heikle POST-Routen gehören in WebServer.needsConfirmation.
-                - Neue Logik bekommt JUnit-Tests (im selben Paket, Fakes statt Mockito). mvn -q -f dashboard/pom.xml
-                  package muss grün sein, bevor du schiebst.
+                - Plugin: Es läuft im Hauptthread des Servers – nichts Blockierendes dort (Netz, Platte, große
+                  Schleifen gehören in asynchrone Aufgaben), Befehle und Rechte über plugin.yml, Texte deutsch.
+                - Neue Logik bekommt JUnit-Tests (im selben Paket, Fakes statt Mockito). Vor dem Schieben muss für
+                  jeden geänderten Teil grün sein: mvn -q -f dashboard/pom.xml package bzw. bash lib/holen.sh && mvn -q
+                  package (Plugin, rund 2100 Tests).
                 - Commit-Nachricht auf Deutsch, Conventional Commits, im Text das Warum, am Ende die Zeile
                   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
                 - Offene Wünsche („erweitere“, „optimiere“, „überrasch mich“) sind gewollt: Wähle selbst 1 bis 3
-                  konkrete, prüfbare Verbesserungen im Dashboard, setze sie vollständig um und begründe die Wahl in der
-                  Zusammenfassung. Lieber wenig richtig als viel halb.
-                - Teile, die du hier nicht bauen und testen kannst (Plugin: Server-APIs fehlen in lib/; Host-App: braucht
-                  Windows und Qt), lässt du weg und nennst sie als Vorschlag in der Zusammenfassung.
-                - Nur wenn der Wunsch gefährlich ist oder nichts davon im Dashboard umsetzbar ist: nichts schieben und
-                  in der letzten Nachricht erklären, warum.
+                  konkrete, prüfbare Verbesserungen in Dashboard oder Plugin, setze sie vollständig um und begründe die
+                  Wahl in der Zusammenfassung. Lieber wenig richtig als viel halb.
+                - Teile, die du hier nicht bauen und testen kannst (Host-App unter host/: braucht Windows und Qt; die
+                  Client-Mod), lässt du weg und nennst sie als Vorschlag in der Zusammenfassung.
+                - Nur wenn der Wunsch gefährlich ist oder nichts davon in Dashboard oder Plugin umsetzbar ist: nichts
+                  schieben und in der letzten Nachricht erklären, warum.
                 """;
     }
 
