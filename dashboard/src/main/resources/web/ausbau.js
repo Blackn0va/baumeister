@@ -175,6 +175,41 @@ $('ab-zurück').addEventListener('click', async (e) => {
   });
 });
 
+// ---------------------------------------------------------------- Plugin einspielen (2026-12-13)
+
+ab.pfassung = null;
+
+async function ladePluginFassung() {
+  let f;
+  try { f = await api('ausbau/plugin-fassung'); } catch (e) { $('ab-pfassung-stand').textContent = e.message; $('ab-peinspielen').disabled = true; return; }
+  ab.pfassung = f;
+  $('ab-plaufend').textContent = f.laufend_commit ? f.laufend_commit.slice(0, 7) + ' · ' + (f.laufend_datei || '') : (f.laufend ? (f.laufend_datei || 'Plugin') + ' (von Hand, ' + f.laufend.slice(0, 7) + '…)' : '–');
+  if (!f.vorhanden) {
+    $('ab-pneu').textContent = '–';
+    $('ab-pneu-text').textContent = 'noch kein grüner Plugin-Lauf auf main';
+    $('ab-peinspielen').disabled = true;
+    return;
+  }
+  const aktuell = f.laufend_commit && f.laufend_commit === f.commit;
+  $('ab-pneu').textContent = f.commit.slice(0, 7);
+  $('ab-pneu-text').textContent = f.nachricht + ' · ' + new Date(f.zeit).toLocaleString('de-DE');
+  $('ab-pfassung-stand').textContent = aktuell ? '✓ aktuell' : 'neue Fassung verfügbar';
+  $('ab-peinspielen').disabled = !!aktuell;
+}
+
+$('ab-peinspielen').addEventListener('click', async (e) => {
+  const f = ab.pfassung;
+  if (!f || !f.vorhanden) return;
+  const vorlauf = $('ab-pvorlauf').value;
+  const wann = vorlauf === '-1' ? 'Es wirkt beim nächsten Neustart von Minecraft.' : 'Minecraft startet in ' + vorlauf + ' s neu, die Spieler bekommen eine Ansage.';
+  if (!await frage('Plugin ' + f.commit.slice(0, 7) + ' einspielen?', '„' + f.nachricht + '“ – ' + wann + ' Die alte Fassung bleibt in der Plugin-Sicherung.', 'Einspielen')) return;
+  aktion(e.target, async () => {
+    const r = await api('ausbau/plugin-einspielen', { artefakt: String(f.artefakt), vorlauf });
+    setTimeout(ladePluginFassung, 3000);
+    return r.antwort;
+  });
+});
+
 function planeAusbau() {
   clearInterval(ab.timer);
   ab.timer = setInterval(() => {
@@ -186,5 +221,6 @@ function planeAusbau() {
 function starteAusbau() {
   ladeAusbau();
   ladeFassung();
+  ladePluginFassung();
   planeAusbau();
 }

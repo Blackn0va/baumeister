@@ -38,6 +38,7 @@ import java.util.logging.Logger;
  *   POST /v1/ausbau/stopp   → {"id"} → laufenden Lauf anhalten, nur Dashboard
  *   GET  /v1/ausbau/fassung → neuester grüner Prüfen-Lauf auf main mit Dashboard-Artefakt
  *   POST /v1/ausbau/holen   → {"artefakt"} → geprüftes JAR (base64) und SHA-256 fürs Einspielen
+ *   GET  /v1/ausbau/plugin/fassung, POST /v1/ausbau/plugin/holen → dasselbe fürs Plugin (Workflow plugin.yml)
  * </pre>
  * Zwei Zeichen: das des Dashboards (alles) und eines für das Baumeister-Plugin (zugang.plugin, nur stand und plan).
  * Getrennt, damit das Plugin – es läuft als Teil des Minecraft-Servers – nie das Zeichen des Dashboards hält, und damit
@@ -235,14 +236,16 @@ public final class Main {
                 send(ex, 200, Map.of("ok", true, "fehlt", ausbau.missing(), "läufe", ausbau.list()));
                 return;
             }
-            if (path.equals("/v1/ausbau/fassung") && method.equals("GET")) {
-                Map<String, Object> m = new LinkedHashMap<>(ausbau.build());
+            if ((path.equals("/v1/ausbau/fassung") || path.equals("/v1/ausbau/plugin/fassung"))
+                    && method.equals("GET")) {
+                Map<String, Object> m = new LinkedHashMap<>(ausbau.build(path.contains("/plugin/")
+                        ? Ausbau.Art.PLUGIN : Ausbau.Art.DASHBOARD));
                 m.put("ok", true);
                 send(ex, 200, m);
                 return;
             }
             if (!method.equals("POST") || !(path.equals("/v1/ausbau/start") || path.equals("/v1/ausbau/stopp")
-                    || path.equals("/v1/ausbau/holen"))) {
+                    || path.equals("/v1/ausbau/holen") || path.equals("/v1/ausbau/plugin/holen"))) {
                 send(ex, 404, Map.of("ok", false, "fehler", "Unbekannt."));
                 return;
             }
@@ -257,12 +260,13 @@ public final class Main {
             if (!(Json.parse(new String(body, StandardCharsets.UTF_8), 4) instanceof Json.Obj o)) {
                 throw new ClaudeService.Failure(400, "JSON-Objekt erwartet.");
             }
-            if (path.equals("/v1/ausbau/holen")) {
+            if (path.equals("/v1/ausbau/holen") || path.equals("/v1/ausbau/plugin/holen")) {
                 long id = o.get("artefakt") instanceof Json.Num n ? n.exactLong().orElse(-1) : -1;
                 if (id <= 0) {
                     throw new ClaudeService.Failure(400, "Artefakt-Kennung fehlt.");
                 }
-                Map<String, Object> m = new LinkedHashMap<>(ausbau.fetch(id));
+                Map<String, Object> m = new LinkedHashMap<>(ausbau.fetch(path.contains("/plugin/")
+                        ? Ausbau.Art.PLUGIN : Ausbau.Art.DASHBOARD, id));
                 m.put("ok", true);
                 send(ex, 200, m);
             } else if (path.equals("/v1/ausbau/start")) {

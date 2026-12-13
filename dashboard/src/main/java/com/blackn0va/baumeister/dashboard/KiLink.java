@@ -126,6 +126,18 @@ final class KiLink {
         return ausbauCall("/v1/ausbau/holen", Json.write(Map.of("artefakt", artifactId)));
     }
 
+    /** Dasselbe fürs Plugin (Workflow plugin.yml, seit 2026-12-13). */
+    Map<String, Object> ausbauPluginFassung() throws Dashboard.UserError {
+        return ausbauCall("/v1/ausbau/plugin/fassung", null);
+    }
+
+    Map<String, Object> ausbauPluginHolen(long artifactId) throws Dashboard.UserError {
+        if (artifactId <= 0) {
+            throw new Dashboard.UserError(400, "Ungültige Artefakt-Kennung.");
+        }
+        return ausbauCall("/v1/ausbau/plugin/holen", Json.write(Map.of("artefakt", artifactId)));
+    }
+
     private Map<String, Object> ausbauCall(String path, String json) throws Dashboard.UserError {
         if (!claudeConfigured()) {
             throw new Dashboard.UserError(409, "Die Claude-Anbindung ist nicht eingerichtet.");

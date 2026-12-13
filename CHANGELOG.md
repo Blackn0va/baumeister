@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Plugin einspielen per Knopf:** GitHub legt nach jedem Merge auch das geprüfte Plugin-JAR ab. Auf der Ausbau-Seite
+  zeigt die Karte „Plugin auf dev01“, was auf dem Server liegt und was auf main neu ist; „Plugin einspielen“ holt das
+  JAR (Prüfsumme von GitHub, im Artefakt und plugin.yml „Baumeister“ geprüft), legt es über den Plugin-Weg des
+  Helfers nach plugins/ und startet Minecraft wahlweise in 60 s oder 5 min mit Ansage neu – oder erst beim nächsten
+  Neustart. Die alte Fassung bleibt in der Plugin-Sicherung.
 - **Ausbau auch fürs Plugin:** Der Cloud-Agent darf jetzt neben dem Dashboard auch das Baumeister-Plugin erweitern und
   baut und testet es im Container (`bash lib/holen.sh && mvn -q package`). Dafür erreicht der Container zusätzlich die
   gepinnten Quellen der Server-APIs; die bestehende Umgebung wird beim nächsten Lauf selbst nachgezogen. Plugin-

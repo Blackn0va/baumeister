@@ -91,9 +91,9 @@ final class GitHubRest implements Ausbau.Git {
     static final int MAX_ZIP = 40 * 1024 * 1024;
 
     @Override
-    public java.util.Optional<Ausbau.Build> latestBuild() throws Exception {
-        HttpResponse<String> r = send("GET", "/repos/" + repo
-                + "/actions/workflows/pruefen.yml/runs?branch=main&status=success&event=push&per_page=1", null);
+    public java.util.Optional<Ausbau.Build> latestBuild(Ausbau.Art art) throws Exception {
+        HttpResponse<String> r = send("GET", "/repos/" + repo + "/actions/workflows/" + art.workflow
+                + "/runs?branch=main&status=success&event=push&per_page=1", null);
         check(r, 200);
         if (!(Json.parse(r.body(), 10) instanceof Json.Obj o) || !(o.get("workflow_runs") instanceof Json.Arr runs)
                 || runs.items().isEmpty() || !(runs.items().get(0) instanceof Json.Obj run)) {
@@ -106,11 +106,11 @@ final class GitHubRest implements Ausbau.Git {
         check(a, 200);
         if (Json.parse(a.body(), 10) instanceof Json.Obj ao && ao.get("artifacts") instanceof Json.Arr list) {
             for (Json.Value v : list.items()) {
-                if (v instanceof Json.Obj art && ("baumeister-dashboard-" + sha).equals(str(art.get("name")))
-                        && !(art.get("expired") instanceof Json.Bool ex && ex.value())) {
+                if (v instanceof Json.Obj a2 && (art.prefix + sha).equals(str(a2.get("name")))
+                        && !(a2.get("expired") instanceof Json.Bool ex && ex.value())) {
                     return java.util.Optional.of(new Ausbau.Build(id, sha, message.lines().findFirst().orElse(""),
-                            str(run.get("updated_at")), num(art.get("id")), num(art.get("size_in_bytes")),
-                            str(art.get("digest"))));
+                            str(run.get("updated_at")), num(a2.get("id")), num(a2.get("size_in_bytes")),
+                            str(a2.get("digest"))));
                 }
             }
         }
@@ -118,7 +118,7 @@ final class GitHubRest implements Ausbau.Git {
     }
 
     @Override
-    public byte[] artifactZip(long artifactId) throws Exception {
+    public byte[] artifactZip(Ausbau.Art art, long artifactId) throws Exception {
         HttpResponse<String> meta = send("GET", "/repos/" + repo + "/actions/artifacts/" + artifactId, null);
         check(meta, 200);
         if (!(Json.parse(meta.body(), 10) instanceof Json.Obj o)) {
@@ -126,10 +126,10 @@ final class GitHubRest implements Ausbau.Git {
         }
         String name = str(o.get("name"));
         String digest = str(o.get("digest"));
-        if (!name.startsWith("baumeister-dashboard-") || o.get("expired") instanceof Json.Bool ex && ex.value()
+        if (!name.startsWith(art.prefix) || o.get("expired") instanceof Json.Bool ex && ex.value()
                 || !(o.get("workflow_run") instanceof Json.Obj wr) || !"main".equals(str(wr.get("head_branch")))
                 || !digest.matches("sha256:[0-9a-f]{64}")) {
-            // Nur Dashboard-Artefakte aus Läufen auf main – ein Lauf aus einem Pull-Request-Zweig käme hier nicht durch.
+            // Nur Artefakte der verlangten Art aus Läufen auf main – ein Lauf aus einem Pull-Request-Zweig käme hier nicht durch.
             throw new IOException("Artefakt nicht von main oder ohne Prüfsumme: " + name);
         }
         HttpRequest req = HttpRequest.newBuilder(base.resolve("/repos/" + repo + "/actions/artifacts/" + artifactId

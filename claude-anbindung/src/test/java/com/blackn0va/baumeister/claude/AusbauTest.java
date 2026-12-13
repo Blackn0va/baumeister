@@ -100,23 +100,28 @@ class AusbauTest {
         byte[] zip;
 
         @Override
-        public Optional<Ausbau.Build> latestBuild() {
-            return Optional.of(new Ausbau.Build(7, "c0ffee", "feat: etwas", "2026-12-13T13:07:52Z", 99, 1234, "x"));
+        public Optional<Ausbau.Build> latestBuild(Ausbau.Art art) {
+            return Optional.of(new Ausbau.Build(7, art == Ausbau.Art.PLUGIN ? "be11a" : "c0ffee", "feat: etwas",
+                    "2026-12-13T13:07:52Z", 99, 1234, "x"));
         }
 
         @Override
-        public byte[] artifactZip(long id) {
+        public byte[] artifactZip(Ausbau.Art art, long id) {
             return zip;
         }
     }
 
     /** ZIP wie das Artefakt von pruefen.yml: JAR und „<hex>  baumeister-dashboard.jar“. */
     static byte[] artifact(byte[] jar, String sumLine, String extra) throws Exception {
+        return artifact("baumeister-dashboard.jar", jar, sumLine, extra);
+    }
+
+    static byte[] artifact(String jarName, byte[] jar, String sumLine, String extra) throws Exception {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(out)) {
-            z.putNextEntry(new java.util.zip.ZipEntry("baumeister-dashboard.jar"));
+            z.putNextEntry(new java.util.zip.ZipEntry(jarName));
             z.write(jar);
-            z.putNextEntry(new java.util.zip.ZipEntry("baumeister-dashboard.jar.sha256"));
+            z.putNextEntry(new java.util.zip.ZipEntry(jarName + ".sha256"));
             z.write(sumLine.getBytes(StandardCharsets.US_ASCII));
             if (extra != null) {
                 z.putNextEntry(new java.util.zip.ZipEntry(extra));
@@ -249,6 +254,29 @@ class AusbauTest {
     }
 
     @Test
+    void pluginArtifactsAreFetchedByTheirOwnNameOnly() throws Exception {
+        Ausbau a = ausbau(budget(90));
+        byte[] jar = "PK-plugin".getBytes(StandardCharsets.US_ASCII);
+        String hex = Ausbau.sha256(jar);
+        git.zip = artifact("Baumeister-0.2.0.jar", jar, hex + "  Baumeister-0.2.0.jar\n", null);
+        Map<String, Object> m = a.fetch(Ausbau.Art.PLUGIN, 99);
+        assertEquals("Baumeister-0.2.0.jar", m.get("datei"));
+        assertEquals(hex, m.get("sha256"));
+        assertEquals("be11a", a.build(Ausbau.Art.PLUGIN).get("commit"));
+        // Ein Dashboard-JAR geht nicht als Plugin durch und umgekehrt.
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.fetch(Ausbau.Art.DASHBOARD, 99)).getMessage()
+                .contains("Unerwartete Datei"));
+        git.zip = artifact(jar, hex + "  baumeister-dashboard.jar\n", null);
+        assertThrows(ClaudeService.Failure.class, () -> a.fetch(Ausbau.Art.PLUGIN, 99));
+        // Pfade und fremde Namen werden abgewiesen, ebenso eine Prüfsumme mit anderem Dateinamen.
+        git.zip = artifact("../Baumeister-0.2.0.jar", jar, hex + "  ../Baumeister-0.2.0.jar\n", null);
+        assertThrows(ClaudeService.Failure.class, () -> a.fetch(Ausbau.Art.PLUGIN, 99));
+        git.zip = artifact("Baumeister-0.2.0.jar", jar, hex + "  Baumeister-9.9.9.jar\n", null);
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.fetch(Ausbau.Art.PLUGIN, 99)).getMessage()
+                .contains("Prüfsumme"));
+    }
+
+    @Test
     void gitHubRestOnlyTakesMainArtifactsWithMatchingDigest() throws Exception {
         byte[] zip = "das-zip".getBytes(StandardCharsets.US_ASCII);
         String digest = "sha256:" + Ausbau.sha256(zip);
@@ -279,9 +307,14 @@ class AusbauTest {
         s.start();
         try {
             GitHubRest g = new GitHubRest(URI.create("http://127.0.0.1:" + s.getAddress().getPort()), "o/r", "tok");
-            assertEquals("das-zip", new String(g.artifactZip(5), StandardCharsets.US_ASCII));
-            assertTrue(assertThrows(Exception.class, () -> g.artifactZip(6)).getMessage().contains("nicht von main"));
-            assertTrue(assertThrows(Exception.class, () -> g.artifactZip(7)).getMessage().contains("Prüfsumme"));
+            assertEquals("das-zip", new String(g.artifactZip(Ausbau.Art.DASHBOARD, 5), StandardCharsets.US_ASCII));
+            assertTrue(assertThrows(Exception.class, () -> g.artifactZip(Ausbau.Art.DASHBOARD, 6)).getMessage()
+                    .contains("nicht von main"));
+            assertTrue(assertThrows(Exception.class, () -> g.artifactZip(Ausbau.Art.DASHBOARD, 7)).getMessage()
+                    .contains("Prüfsumme"));
+            // Ein Dashboard-Artefakt ist kein Plugin-Artefakt (Präfix).
+            assertTrue(assertThrows(Exception.class, () -> g.artifactZip(Ausbau.Art.PLUGIN, 5)).getMessage()
+                    .contains("nicht von main"));
             assertTrue(GitHubRest.BLOB.matcher("productionresultssa15.blob.core.windows.net").matches());
             assertFalse(GitHubRest.BLOB.matcher("evil.example.net").matches());
             assertFalse(GitHubRest.BLOB.matcher("x.blob.core.windows.net.evil.example").matches());

@@ -68,20 +68,41 @@ final class Ausbau {
         void interrupt(String sessionId) throws Exception;
     }
 
-    /** Neuester grüner „Prüfen“-Lauf auf main mit seinem Dashboard-Artefakt. digest: „sha256:…“ des ZIPs laut GitHub. */
+    /**
+     * Was eingespielt wird (2026-12-13). Vorher gab es nur das Dashboard aus pruefen.yml; seit plugin.yml baut GitHub
+     * auch das Plugin und legt es auf main ab. Je Art: Workflow, Präfix des Artefakt-Namens und der erlaubte Name des
+     * JARs darin – ein Artefakt der einen Art wird nie als die andere angenommen (Präfix und Dateiname).
+     */
+    enum Art {
+        DASHBOARD("pruefen.yml", "baumeister-dashboard-", java.util.regex.Pattern.compile("baumeister-dashboard\\.jar")),
+        PLUGIN("plugin.yml", "baumeister-plugin-",
+                java.util.regex.Pattern.compile("Baumeister-[0-9][0-9A-Za-z.+_-]{0,40}\\.jar"));
+
+        final String workflow;
+        final String prefix;
+        final java.util.regex.Pattern jar;
+
+        Art(String workflow, String prefix, java.util.regex.Pattern jar) {
+            this.workflow = workflow;
+            this.prefix = prefix;
+            this.jar = jar;
+        }
+    }
+
+    /** Neuester grüner Lauf auf main mit seinem Artefakt. digest: „sha256:…“ des ZIPs laut GitHub. */
     record Build(long runId, String commit, String message, String time, long artifactId, long size, String digest) {
     }
 
     /** GitHub-REST – im Betrieb GitHubRest, im Test ein Fake. */
     interface Git {
-        /** Neuester erfolgreicher Lauf von pruefen.yml auf main mit Artefakt; leer, wenn keiner da ist. */
-        Optional<Build> latestBuild() throws Exception;
+        /** Neuester erfolgreicher Lauf des Workflows der Art auf main mit Artefakt; leer, wenn keiner da ist. */
+        Optional<Build> latestBuild(Art art) throws Exception;
 
         /**
          * ZIP des Artefakts – nur, wenn es zu einem Lauf auf main dieses Repos gehört, nicht abgelaufen ist und die
          * SHA-256 des Downloads zum digest von GitHub passt (sonst Ausnahme).
          */
-        byte[] artifactZip(long artifactId) throws Exception;
+        byte[] artifactZip(Art art, long artifactId) throws Exception;
 
         String headSha(String branch) throws Exception;
 
@@ -271,12 +292,16 @@ final class Ausbau {
 
     /** Neueste gebaute Fassung (Einspielen nach dem Merge, 2026-12-13). */
     synchronized Map<String, Object> build() throws ClaudeService.Failure {
+        return build(Art.DASHBOARD);
+    }
+
+    synchronized Map<String, Object> build(Art art) throws ClaudeService.Failure {
         if (git.isEmpty()) {
             throw new ClaudeService.Failure(503, "Kein GitHub-Zeichen hinterlegt.");
         }
         Map<String, Object> m = new LinkedHashMap<>();
         try {
-            Optional<Build> b = git.get().latestBuild();
+            Optional<Build> b = git.get().latestBuild(art);
             m.put("vorhanden", b.isPresent());
             b.ifPresent(x -> {
                 m.put("lauf", x.runId());
@@ -299,12 +324,16 @@ final class Ausbau {
      * beides noch einmal, bevor der Helfer einspielt (doppelt, weil die Anbindung ein eigener Dienst ist).
      */
     synchronized Map<String, Object> fetch(long artifactId) throws ClaudeService.Failure {
+        return fetch(Art.DASHBOARD, artifactId);
+    }
+
+    synchronized Map<String, Object> fetch(Art art, long artifactId) throws ClaudeService.Failure {
         if (git.isEmpty()) {
             throw new ClaudeService.Failure(503, "Kein GitHub-Zeichen hinterlegt.");
         }
         byte[] zip;
         try {
-            zip = git.get().artifactZip(artifactId);
+            zip = git.get().artifactZip(art, artifactId);
         } catch (Exception e) {
             String m = kurz(e);
             throw new ClaudeService.Failure(502, m.contains("403") ? "GitHub verweigert den Download – das Zeichen "
@@ -312,6 +341,7 @@ final class Ausbau {
         }
         byte[] jar = null;
         String sum = null;
+        String name = null;
         try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
             java.util.zip.ZipEntry e;
             while ((e = in.getNextEntry()) != null) {
@@ -319,10 +349,19 @@ final class Ausbau {
                 if (b.length > MAX_JAR) {
                     throw new ClaudeService.Failure(502, "JAR im Artefakt zu groß.");
                 }
-                switch (e.getName()) {
-                    case "baumeister-dashboard.jar" -> jar = b;
-                    case "baumeister-dashboard.jar.sha256" -> sum = new String(b, StandardCharsets.US_ASCII).strip();
-                    default -> throw new ClaudeService.Failure(502, "Unerwartete Datei im Artefakt: " + e.getName());
+                String n = e.getName();
+                // Genau ein JAR mit dem Namen der Art und seine .sha256 – sonst nichts (kein Pfad, kein Zweit-JAR).
+                if (jar == null && art.jar.matcher(n).matches()) {
+                    jar = b;
+                    name = n;
+                } else if (sum == null && n.endsWith(".sha256") && art.jar.matcher(n.substring(0, n.length() - 7))
+                        .matches()) {
+                    sum = new String(b, StandardCharsets.US_ASCII).strip();
+                    if (name != null && !n.equals(name + ".sha256")) {
+                        throw new ClaudeService.Failure(502, "Prüfsummendatei gehört zu einem anderen JAR: " + n);
+                    }
+                } else {
+                    throw new ClaudeService.Failure(502, "Unerwartete Datei im Artefakt: " + n);
                 }
             }
         } catch (IOException e) {
@@ -332,14 +371,16 @@ final class Ausbau {
             throw new ClaudeService.Failure(502, "Artefakt unvollständig (JAR oder Prüfsumme fehlt).");
         }
         String hex = sha256(jar);
-        // sha256sum schreibt „<hex>  baumeister-dashboard.jar“.
-        if (!sum.startsWith(hex + " ")) {
+        // sha256sum schreibt „<hex>  <datei>“ – Hash UND Dateiname müssen passen.
+        if (!sum.equals(hex + "  " + name) && !sum.equals(hex + " *" + name)) {
             throw new ClaudeService.Failure(502, "Prüfsumme des JARs passt nicht zur Datei im Artefakt.");
         }
-        LOG.info("claude | fassung_geholt | artefakt=" + artifactId + " sha256=" + hex.substring(0, 12) + " bytes="
+        LOG.info("claude | fassung_geholt | art=" + art.name().toLowerCase(java.util.Locale.ROOT) + " artefakt="
+                + artifactId + " sha256=" + hex.substring(0, 12) + " bytes="
                 + jar.length);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("sha256", hex);
+        m.put("datei", name);
         m.put("jar_base64", java.util.Base64.getEncoder().encodeToString(jar));
         return m;
     }

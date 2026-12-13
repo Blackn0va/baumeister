@@ -808,6 +808,19 @@
         </div>
       </article>
       <article class="karte breit">
+        <h2>Plugin auf dev01 <small id="ab-pfassung-stand" class="neben"></small></h2>
+        <p class="neben lg-hilfe">Nach einem Merge baut GitHub auch das Baumeister-Plugin und lässt alle Tests laufen (Workflow „Plugin“). „Einspielen“ holt dieses JAR – geprüft über die Prüfsumme von GitHub, die im Artefakt und die plugin.yml – und legt es nach plugins/. Die alte Fassung wandert in die Plugin-Sicherung und kommt unter Minecraft → Plugins mit „Zurück“ wieder. Wirksam wird es erst mit dem Neustart von Minecraft.</p>
+        <div class="ab-fassung">
+          <div><small class="neben">auf dem Server</small><strong id="ab-plaufend">–</strong></div>
+          <div><small class="neben">neueste auf main</small><strong id="ab-pneu">–</strong><small id="ab-pneu-text" class="neben"></small></div>
+        </div>
+        <div class="zeile">
+          <label for="ab-pvorlauf">Neustart</label>
+          <select id="ab-pvorlauf"><option value="-1">beim nächsten Neustart</option><option value="60" selected>in 60 s mit Ansage</option><option value="300">in 5 min mit Ansage</option></select>
+          <button id="ab-peinspielen" class="primär" disabled>Plugin einspielen</button>
+        </div>
+      </article>
+      <article class="karte breit">
         <h2>GitHub-Zeichen <small class="neben">einmalig, für den Agenten und den Pull Request</small></h2>
         <p class="neben lg-hilfe">Auf GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate. Repository access: <strong>Only select repositories</strong> → Blackn0va/baumeister. Permissions: <strong>Contents</strong> und <strong>Pull requests</strong> auf „Read and write“. Das Zeichen landet nur auf dev01 (0600 root), der Agent selbst sieht es nie.</p>
         <form id="ab-zeichen-form" class="zeile">

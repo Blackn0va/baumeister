@@ -328,6 +328,107 @@ final class Dashboard {
         }
     }
 
+    /**
+     * Plugin aus GitHub einspielen (2026-12-13). Vorher kam ein Plugin nur über die Ablage oder von Hand auf den
+     * Server – nach einem gemergten Ausbau-PR hieß das: JAR selbst bauen und hochladen. Jetzt dieselbe Kette wie beim
+     * Dashboard: Anbindung prüft Herkunft (Lauf von plugin.yml auf main), Digest und Prüfsumme; hier Prüfsumme und
+     * plugin.yml (name Baumeister); der Helfer prüft beim „plugin einspielen“ selbst noch einmal und hebt die Vorfassung
+     * auf (plugins-backup-…, zurück über „plugins/zurück“). Neustart nur, wenn {@code vorlauf} &gt;= 0 – mit Ansage im
+     * Spiel; sonst wirkt das Plugin beim nächsten Neustart.
+     */
+    String deployPluginFromGitHub(long artifactId, int vorlauf, String by) throws UserError, IOException {
+        if (vorlauf != -1 && (vorlauf < 10 || vorlauf > 600)) {
+            throw new UserError(400, "Vorlauf: -1 (beim nächsten Neustart) oder 10 bis 600 Sekunden.");
+        }
+        Map<String, Object> latest = ki.ausbauPluginFassung();
+        if (!(latest.get("artefakt") instanceof Number a) || a.longValue() != artifactId
+                || !(latest.get("commit") instanceof String commit)) {
+            throw new UserError(409, "Das ist nicht die neueste Plugin-Fassung von main – Seite neu laden.");
+        }
+        Map<String, Object> got = ki.ausbauPluginHolen(artifactId);
+        if (!(got.get("jar_base64") instanceof String b64) || !(got.get("sha256") instanceof String sha)
+                || !(got.get("datei") instanceof String datei) || !PLUGIN_JAR.matcher(datei).matches()) {
+            throw new UserError(502, "Antwort ohne gültiges Plugin-JAR.");
+        }
+        byte[] jar;
+        try {
+            jar = java.util.Base64.getDecoder().decode(b64);
+        } catch (IllegalArgumentException e) {
+            throw new UserError(502, "JAR nicht lesbar.");
+        }
+        if (jar.length < 10_240 || jar.length > 30 * 1024 * 1024) {
+            throw new UserError(502, "JAR-Größe unplausibel.");
+        }
+        if (!sha256(jar).equals(sha)) {
+            throw new UserError(502, "Prüfsumme passt nicht – nicht eingespielt.");
+        }
+        Path dir = cfg.accessFile().toAbsolutePath().getParent();
+        Path tmp = Files.createTempFile(dir, "plugin-", ".jar");
+        try {
+            Files.write(tmp, jar);
+            Map<String, String> d;
+            try {
+                d = PluginVerwaltung.describe(tmp);
+            } catch (IOException e) {
+                throw new UserError(502, "Kein Plugin: " + e.getMessage());
+            }
+            if (!"Baumeister".equals(d.get("name"))) {
+                throw new UserError(502, "Kein Baumeister-Plugin (plugin.yml nennt „" + d.get("name") + "“).");
+            }
+            for (Map<String, Object> p : pluginVerwaltung.list()) {
+                if (datei.equals(p.get("datei")) && sha.equals(p.get("sha256"))) {
+                    throw new UserError(409, "Diese Plugin-Fassung liegt schon auf dem Server.");
+                }
+            }
+            LOG.warning("dashboard | plugin_einspielen | von=" + by + " artefakt=" + artifactId + " sha256="
+                    + sha.substring(0, 12) + " vorlauf=" + vorlauf);
+            String text = pluginVerwaltung.deploy(tmp, datei, vorlauf, by);
+            java.util.Properties p = new java.util.Properties();
+            p.setProperty("sha256", sha);
+            p.setProperty("commit", commit);
+            p.setProperty("zeit_ms", Long.toString(clock.millis()));
+            p.setProperty("von", by);
+            try (java.io.Writer w = Files.newBufferedWriter(dir.resolve("eingespielt-plugin.properties"),
+                    java.nio.charset.StandardCharsets.UTF_8)) {
+                p.store(w, "Zuletzt aus GitHub eingespielt (Plugin)");
+            }
+            return text;
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
+    /** Name eines Plugin-JARs aus plugin.yml (Artefakt „baumeister-plugin-…“), gleiche Regel wie in der Anbindung. */
+    static final java.util.regex.Pattern PLUGIN_JAR = java.util.regex.Pattern.compile(
+            "Baumeister-[0-9][0-9A-Za-z.+_-]{0,40}\\.jar");
+
+    /** Plugin-Fassung auf main und auf dem Server (Prüfsumme der Datei in plugins/, ggf. Commit). */
+    Map<String, Object> pluginFassung() throws UserError, IOException {
+        Map<String, Object> m = new java.util.LinkedHashMap<>(ki.ausbauPluginFassung());
+        String running = "";
+        for (Map<String, Object> p : pluginVerwaltung.list()) {
+            if ("Baumeister".equals(p.get("name")) && p.get("sha256") instanceof String s) {
+                running = s;
+                m.put("laufend_datei", p.get("datei"));
+            }
+        }
+        m.put("laufend", running);
+        Path state = cfg.accessFile().toAbsolutePath().getParent().resolve("eingespielt-plugin.properties");
+        if (Files.isRegularFile(state)) {
+            java.util.Properties p = new java.util.Properties();
+            try (java.io.Reader r = Files.newBufferedReader(state, java.nio.charset.StandardCharsets.UTF_8)) {
+                p.load(r);
+                if (!running.isEmpty() && running.equals(p.getProperty("sha256"))) {
+                    m.put("laufend_commit", p.getProperty("commit", ""));
+                    m.put("eingespielt_ms", Long.parseLong(p.getProperty("zeit_ms", "0")));
+                }
+            } catch (IOException | NumberFormatException e) {
+                m.put("laufend_commit", ""); // nur Anzeige
+            }
+        }
+        return m;
+    }
+
     String rollbackDashboard(String by) throws UserError, IOException {
         LOG.warning("dashboard | einspielen_zurück | von=" + by);
         Commands.Result r = helper.call("dashboard zurueck"); // umlaut-ok: Helfer-Protokoll ASCII

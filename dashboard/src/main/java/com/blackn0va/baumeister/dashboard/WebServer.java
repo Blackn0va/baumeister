@@ -407,6 +407,7 @@ final class WebServer {
                 case "schutz" -> json(ex, 200, ok(schutz()));
                 case "ausbau" -> json(ex, 200, ok(dash.ki().ausbau()));
                 case "ausbau/fassung" -> json(ex, 200, ok(dash.fassung()));
+                case "ausbau/plugin-fassung" -> json(ex, 200, ok(dash.pluginFassung()));
                 case "welt/regeln" -> json(ex, 200, ok(Map.of("regeln", dash.welt().rules())));
                 case "aussen" -> json(ex, 200, ok(dash.aussen().status("ja".equals(q.get("neu")))));
                 case "heute" -> json(ex, 200, ok(today()));
@@ -607,6 +608,8 @@ final class WebServer {
             case "ausbau/einspielen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.deployFromGitHub(
                     longOf(f.get("artefakt"), -1), by)));
             case "ausbau/zurück" -> json(ex, 200, Map.of("ok", true, "antwort", dash.rollbackDashboard(by)));
+            case "ausbau/plugin-einspielen" -> json(ex, 200, Map.of("ok", true, "antwort",
+                    dash.deployPluginFromGitHub(longOf(f.get("artefakt"), -1), (int) longOf(f.get("vorlauf"), -1), by)));
             case "ausbau/stopp" -> json(ex, 200, ok(dash.ki().ausbauStop(f.get("id"), by)));
             case "schutz/auswerten" -> json(ex, 200, Map.of("ok", true, "antwort", dash.schutz().evaluate(
                     f.get("stunden"), by)));
@@ -771,7 +774,7 @@ final class WebServer {
                     "fido/nur-schlüssel", "plugins/einspielen", "plugins/zurück", "eigenschaften",
                     "speicher/aufräumen", "ki/schlüssel", "automatik", "plugin/einstellungen",
                     "schutz/zurücksetzen", "ausbau/start", "ausbau/zeichen", "ausbau/einspielen",
-                    "ausbau/zurück" -> true;
+                    "ausbau/zurück", "ausbau/plugin-einspielen" -> true;
             case "pakete" -> "einspielen".equals(f.get("aktion"));
             case "plan" -> "rechner".equals(f.get("ziel"));
             // Nachgezogen 2026-12-13 (Ausbau Robustheit), je mit Grund:
