@@ -167,7 +167,7 @@ const BEREICHE = {
     ['eigenschaften', 'server.properties'], ['plugin', 'Plugin'], ['plugins', 'Plugins'], ['mods', 'Mods'], ['knoten', 'Knoten']],
   werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
     ['erreichbarkeit', 'Erreichbarkeit']],
-  mcp: [['mcp', 'MCP-Zugänge'], ['ki', 'KI'], ['api', 'API-Tester']],
+  mcp: [['mcp', 'MCP-Zugänge'], ['ki', 'KI'], ['ausbau', 'Ausbau'], ['api', 'API-Tester']],
   konto: [['konto', 'Konto']],
 };
 const zuletzt = { system: 'übersicht', minecraft: 'leitstand', werkstatt: 'notizen', mcp: 'mcp', konto: 'konto' };
@@ -208,6 +208,7 @@ function wechsle(name) {
   if (name === 'leitstand') starteLeitstand();
   if (name === 'leistung') starteLeistung();
   if (name === 'schutz') ladeSchutz();
+  if (name === 'ausbau') starteAusbau();
   if (name === 'spielerbuch') ladeSpielerbuch();
   if (name === 'automatik') ladeAutomatik();
   if (name === 'plugins') ladePlugins();

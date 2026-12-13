@@ -18,6 +18,7 @@ kein lokales Modell läuft, oder für sehr große Bauten (`claude.*` in der conf
 | Ablehnungen | serverseitige Ausweichmodelle an (`fallbacks: default`) |
 | Baupläne | `/v1/plan`: gestreamt, bis 64 000 Token Ausgabe, Antwort als JSON nach dem Schema des Plugins (Structured Outputs; Zahlen- und Längengrenzen fallen aus dem Schema, das Plugin prüft sie selbst; lehnt die API das Schema ab, einmal mit dem Schema im System-Prompt) |
 | Zeichen | Dashboard: alles · Plugin (`/etc/baumeister-claude/plugin.token`): nur `/v1/stand` und `/v1/plan` |
+| Ausbau | `/v1/ausbau…` (nur Dashboard, seit 2026-12-13): Wunsch → Managed-Agents-Session in Anthropics Cloud (Repo von GitHub geklont, JDK 21 und Maven per apt, Netz nur Paketquellen und Maven Central, ohne Websuche) → Zweig `ausbau/<id>` → Pull Request. Je Lauf harte Obergrenze 1–50 USD (`budget` der Session), vorher im Monatsbudget reserviert, danach durch `usage.list_cost` ersetzt. Ein Lauf zur Zeit. Wächter: Ändert sich `main` während des Laufs, steht eine Warnung im Lauf. Gemergt und eingespielt wird von Hand |
 
 ## Einrichten
 
@@ -32,9 +33,19 @@ bash einrichten.sh
 Den API-Schlüssel hinterlegst du selbst: im Dashboard unter **KI → API-Schlüssel** (er geht über den root-Helfer nach
 `/etc/baumeister-claude/api.key`, 0600, und kommt nie zurück). Ohne Schlüssel lehnt der Dienst jede Frage ab.
 
+Für den **Ausbau** braucht es zusätzlich ein GitHub-Zeichen: fein granuliert, nur für `Blackn0va/baumeister`, *Contents*
+und *Pull requests* auf „Read and write“. Hinterlegen im Dashboard unter **MCP & KI → Ausbau** (Helfer →
+`/etc/baumeister-claude/github.token`, 0600). Die Datei muss existieren (`LoadCredential`), leer heißt Ausbau aus –
+`einrichten.sh` legt sie leer an. Agent und Umgebung legt die Anbindung beim ersten Lauf selbst an und merkt sich die
+Kennungen in `/var/lib/baumeister-claude/ausbau-ids.properties`.
+
 ## Stand
 
 - ✅ Budget, Ablehnung vor dem Aufruf, Monatswechsel, Zugangszeichen getestet (5 Tests)
 - ✅ Auf dem Server eingerichtet, Stand über das Dashboard abgefragt
 - ✅ Bauplan-Weg: Schema-Bereinigung, Plugin-Zeichen nur für Pläne, Streaming-Pfad (8 Tests, Gegenproben je Schutz)
 - ⏳ Rückfall „Schema im Prompt“ bei einer echten 400 der API nicht ausgelöst (nur im Code)
+- ✅ Ausbau: Budget-Reservierung und Abrechnung, ein Lauf zur Zeit, PR nach dem Ende, main-Wächter, GitHub-REST ohne
+  Weiterleitungen (7 Tests, Gegenproben je Schutz); live: Endpunkt meldet ohne GitHub-Zeichen „aus“, Plugin-Zeichen 404
+- ⏳ Ausbau mit echter Cloud-Session noch nicht gelaufen (GitHub-Zeichen fehlt; ob das Konto Managed Agents (Beta)
+  nutzen darf, zeigt erst der erste Lauf). Einspielen nach dem Merge noch von Hand

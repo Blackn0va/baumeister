@@ -24,6 +24,9 @@ LoadCredential=zugang.token:/etc/baumeister-dashboard/claude.token
 # Zeichen des Baumeister-Plugins (2026-12-08): nur /v1/stand und /v1/plan. Das Plugin liest dieselbe Datei
 # (claude.zugang-datei in config.yml); Minecraft läuft als root. einrichten.sh legt sie an.
 LoadCredential=plugin.token:/etc/baumeister-claude/plugin.token
+# Ausbau per Cloud-Agent (2026-12-13): GitHub-Zeichen. Die Datei muss existieren (sonst startet der Dienst nicht);
+# leer = Ausbau aus. einrichten.sh legt sie leer an, das Dashboard füllt sie über den Helfer.
+LoadCredential=github.token:/etc/baumeister-claude/github.token
 StateDirectory=baumeister-claude
 StateDirectoryMode=0700
 UMask=0077

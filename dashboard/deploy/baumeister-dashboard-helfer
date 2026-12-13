@@ -31,6 +31,8 @@ MAX_KONFIG=524288
 PLUGINS=${BAUMEISTER_PLUGINS:-/srv/minecraft/plugins}
 MAX_PLUGIN=104857600
 CLAUDE_SCHLUESSEL=${BAUMEISTER_CLAUDE_SCHLUESSEL:-/etc/baumeister-claude/api.key}
+# GitHub-Zeichen für den Ausbau per Cloud-Agent (2026-12-13), gleiche Behandlung wie der API-Schlüssel.
+GITHUB_ZEICHEN=${BAUMEISTER_GITHUB_ZEICHEN:-/etc/baumeister-claude/github.token}
 # server.properties (2026-12-08) und ihre Sicherungen; Minecraft-Ordner fürs Aufräumen.
 MINECRAFT=${BAUMEISTER_MINECRAFT:-/srv/minecraft}
 # Neue Datei bekommt den Besitzer ihres Ordners (seit 2026-12-09 läuft Minecraft als Benutzer minecraft statt root,
@@ -126,6 +128,31 @@ case "$zeile" in
         [ -f "$CLAUDE_SCHLUESSEL" ] && : > "$CLAUDE_SCHLUESSEL"
         ausfuehren systemctl restart baumeister-claude.service >/dev/null 2>&1 || true
         echo "Schlüssel entfernt"
+        ende 0 ;;
+    "github zeichen "[0-9]*)
+        # GitHub-Zeichen (fein granuliert github_pat_… oder klassisch ghp_…) als Nutzlast, gespeichert 0600 root; der
+        # Dienst baumeister-claude bekommt es per LoadCredential. Nie ausgegeben, nie geloggt.
+        n=${zeile#github zeichen }
+        case "$n" in ''|*[!0-9]*) echo "ungültige Länge"; ende 2 ;; esac
+        [ "${#n}" -le 3 ] && [ "$n" -ge 40 ] && [ "$n" -le 300 ] || { echo "Länge außerhalb 40..300"; ende 2; }
+        tmp=$(mktemp) || ende 1
+        head -c "$n" > "$tmp"
+        if [ "$(stat -c %s "$tmp")" != "$n" ] || ! LC_ALL=C grep -Eqx 'github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+' "$tmp" \
+                || [ "$(wc -l < "$tmp")" != 0 ]; then
+            rm -f "$tmp"; echo "kein gültiges Zeichen"; ende 2
+        fi
+        install -d -m 0755 "$(dirname "$GITHUB_ZEICHEN")" && install -m 0600 "$tmp" "$GITHUB_ZEICHEN"
+        rc=$?
+        rm -f "$tmp"
+        [ "$rc" = 0 ] || ende 1
+        ausfuehren systemctl restart baumeister-claude.service >/dev/null 2>&1 || true
+        echo "Zeichen gespeichert"
+        ende 0 ;;
+    "github zeichen-entfernen")
+        # Leeren statt löschen: LoadCredential verlangt die Datei, sonst startet der Dienst gar nicht.
+        [ -f "$GITHUB_ZEICHEN" ] && : > "$GITHUB_ZEICHEN"
+        ausfuehren systemctl restart baumeister-claude.service >/dev/null 2>&1 || true
+        echo "Zeichen entfernt"
         ende 0 ;;
     "firewall zeigen")
         # Nur lesen: die geladene Eingangsregel für das Test-Center (nft braucht root).

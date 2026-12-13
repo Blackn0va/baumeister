@@ -1,0 +1,355 @@
+package com.blackn0va.baumeister.claude;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Clock;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.logging.Logger;
+import java.util.regex.Pattern;
+
+/**
+ * Ausbau per Cloud-Agent (2026-12-13, Wunsch: „mit dem Claude-Guthaben vom Dashboard aus das Dashboard erweitern“).
+ *
+ * Ablauf: Wunsch aus dem Dashboard → Managed-Agents-Session in Anthropics Cloud (eigener Container, Repo von GitHub
+ * geklont, JDK und Maven darin) → der Agent setzt um, baut, testet und schiebt einen Zweig ausbau/&lt;id&gt; → wir legen
+ * den Pull Request an. Gemergt wird nur von Hand (Nutzer); eingespielt wie bisher.
+ *
+ * Warum der Agent nicht selbst einspielt: Code, der sich selbst auf dev01 bringt, wäre ein Einfallstor – wer einen
+ * Wunsch eintippen kann, hätte sonst Code auf dem Server. Die Freigabe ist der Merge (OWASP A08, Software- und
+ * Datenintegrität).
+ *
+ * Geld: Jede Session bekommt eine harte Obergrenze (budget, USD, von Anthropic durchgesetzt). Genau diese Obergrenze
+ * wird vorher im Monatsbudget reserviert (fail-closed: reicht es nicht, startet nichts) und nach dem Ende durch die
+ * echten Kosten (usage.list_cost) ersetzt.
+ *
+ * Schutz von main: Vor dem Start merken wir uns den Stand von main; ändert er sich während des Laufs, steht im Lauf
+ * eine Warnung. Der Agent darf laut Auftrag nur seinen Zweig schieben – das GitHub-Zeichen ist aber das des
+ * Nutzers, eine Regel auf GitHub ist die eigentliche Schranke (Gedächtnis: Branch-Schutz auf main).
+ *
+ * Das GitHub-Zeichen liegt nie im Container: Die API reicht es über ihren Git-Proxy weiter (Doku Managed Agents,
+ * GitHub-Repositories). Hier wird es nur für die eigenen Aufrufe an api.github.com gebraucht.
+ *
+ * Threads: alles synchronized. Fehler: Failure mit deutschem Text; Cloud-/GitHub-Fehler beim Abfragen landen im
+ * Lauf („fehler“), nicht als Ausnahme beim Aufrufer.
+ */
+final class Ausbau {
+
+    static final int MIN_WISH = 10;
+    static final int MAX_WISH = 4000;
+    static final int MIN_USD = 1;
+    static final int MAX_USD = 50;
+    /** Seltener abfragen kostet nichts – die Seite fragt alle paar Sekunden. */
+    static final long REFRESH_MS = 15_000;
+    static final int KEEP_RUNS = 50;
+    static final Pattern REPO = Pattern.compile("[A-Za-z0-9_.-]{1,64}/[A-Za-z0-9_.-]{1,100}");
+    private static final Logger LOG = Logger.getLogger("claude");
+    private static final DateTimeFormatter ID = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+
+    /** Was ein Abruf der Session liefert. stop: Grund des letzten Stillstands (end_turn, budget_reached …) oder "". */
+    record Info(String status, String stop, long costCents, List<String> messages) {
+    }
+
+    /** Anthropics Managed Agents – im Betrieb das SDK (SdkCloud), im Test ein Fake. */
+    interface Cloud {
+        /** Session starten; gibt die Session-ID zurück. */
+        String start(String title, String prompt, String branch, long budgetCents) throws Exception;
+
+        Info info(String sessionId) throws Exception;
+
+        void interrupt(String sessionId) throws Exception;
+    }
+
+    /** GitHub-REST – im Betrieb GitHubRest, im Test ein Fake. */
+    interface Git {
+        String headSha(String branch) throws Exception;
+
+        boolean branchExists(String branch) throws Exception;
+
+        /** Pull Request anlegen (oder den vorhandenen finden); gibt die Adresse zurück. */
+        String pullRequest(String branch, String title, String body) throws Exception;
+    }
+
+    private final Path file;
+    private final Clock clock;
+    private final Budget budget;
+    private final Optional<Cloud> cloud;
+    private final Optional<Git> git;
+    /**
+     * API-Schlüssel da? Getrennt von cloud, denn die Cloud-Anbindung entsteht nur mit Schlüssel UND GitHub-Zeichen.
+     * Vorher (2026-12-13, live auf dev01) meldete missing() ohne Zeichen „Kein Claude-API-Schlüssel“ – falsche Ursache.
+     */
+    private final boolean keyPresent;
+    private final List<Map<String, Object>> runs = new ArrayList<>();
+    private long lastRefresh;
+
+    Ausbau(Path file, Clock clock, Budget budget, Optional<Cloud> cloud, Optional<Git> git) throws IOException {
+        this(file, clock, budget, cloud, git, cloud.isPresent());
+    }
+
+    Ausbau(Path file, Clock clock, Budget budget, Optional<Cloud> cloud, Optional<Git> git, boolean keyPresent)
+            throws IOException {
+        this.keyPresent = keyPresent;
+        this.file = file;
+        this.clock = clock;
+        this.budget = budget;
+        this.cloud = cloud;
+        this.git = git;
+        load();
+    }
+
+    /** Bereit? Ohne API-Schlüssel oder ohne GitHub-Zeichen bleibt der Ausbau aus (fail-closed). */
+    synchronized String missing() {
+        if (!keyPresent) {
+            return "Kein Claude-API-Schlüssel hinterlegt.";
+        }
+        if (git.isEmpty() || cloud.isEmpty()) {
+            return "Kein GitHub-Zeichen hinterlegt (/etc/baumeister-claude/github.token, nur dieses Repo, Contents "
+                    + "und Pull requests: Lesen und Schreiben).";
+        }
+        return "";
+    }
+
+    synchronized Map<String, Object> start(String wish, long usd) throws ClaudeService.Failure, IOException {
+        String why = missing();
+        if (!why.isEmpty()) {
+            throw new ClaudeService.Failure(503, "Ausbau aus: " + why);
+        }
+        String w = wish == null ? "" : wish.strip();
+        if (w.length() < MIN_WISH || w.length() > MAX_WISH) {
+            throw new ClaudeService.Failure(400, "Wunsch " + MIN_WISH + " bis " + MAX_WISH + " Zeichen.");
+        }
+        if (w.chars().anyMatch(c -> c < 0x20 && c != '\n' && c != '\t')) {
+            throw new ClaudeService.Failure(400, "Steuerzeichen im Wunsch.");
+        }
+        if (usd < MIN_USD || usd > MAX_USD) {
+            throw new ClaudeService.Failure(400, "Obergrenze " + MIN_USD + " bis " + MAX_USD + " US-Dollar.");
+        }
+        if (runs.stream().anyMatch(r -> !Boolean.TRUE.equals(r.get("fertig")))) {
+            throw new ClaudeService.Failure(409, "Es läuft schon ein Ausbau – erst abwarten oder anhalten.");
+        }
+        long cents = usd * 100;
+        long reserved = budget.usdCentsToMicro(cents);
+        Optional<String> refused = budget.reserve(reserved);
+        if (refused.isPresent()) {
+            throw new ClaudeService.Failure(402, refused.get());
+        }
+        String id = ID.format(clock.instant().atZone(ZoneId.of("UTC")));
+        String branch = "ausbau/" + id;
+        Map<String, Object> run = new LinkedHashMap<>();
+        run.put("id", id);
+        run.put("wunsch", w);
+        run.put("zweig", branch);
+        run.put("start_ms", clock.millis());
+        run.put("obergrenze_usd", usd);
+        run.put("reserviert_mikro", reserved);
+        run.put("status", "startet");
+        run.put("fertig", false);
+        try {
+            run.put("main_vorher", git.get().headSha("main"));
+            String sid = cloud.get().start("Ausbau " + id, prompt(w, branch), branch, cents);
+            run.put("session", sid);
+            run.put("status", "running");
+        } catch (Exception e) {
+            // Start gescheitert: Reservierung zurück, Lauf als Fehler stehen lassen (sichtbar im Dashboard).
+            budget.settle(reserved, 0);
+            run.put("status", "fehler");
+            run.put("fehler", kurz(e));
+            run.put("fertig", true);
+            run.put("abgerechnet", true);
+            LOG.warning("claude | ausbau_start_fehler | id=" + id + " grund=" + e);
+        }
+        runs.add(0, run);
+        trim();
+        save();
+        LOG.info("claude | ausbau_start | id=" + id + " obergrenze_usd=" + usd + " zeichen=" + w.length());
+        return run;
+    }
+
+    /** Alle Läufe; laufende werden höchstens alle REFRESH_MS bei der Cloud nachgefragt. */
+    synchronized List<Map<String, Object>> list() throws IOException {
+        long now = clock.millis();
+        if (now - lastRefresh >= REFRESH_MS) {
+            lastRefresh = now;
+            boolean changed = false;
+            for (Map<String, Object> r : runs) {
+                if (!Boolean.TRUE.equals(r.get("fertig")) && r.get("session") instanceof String sid) {
+                    changed |= refresh(r, sid);
+                }
+            }
+            if (changed) {
+                save();
+            }
+        }
+        return runs.stream().map(LinkedHashMap::new).map(m -> (Map<String, Object>) m).toList();
+    }
+
+    private boolean refresh(Map<String, Object> r, String sid) throws IOException {
+        Info info;
+        try {
+            info = cloud.get().info(sid);
+        } catch (Exception e) {
+            r.put("fehler", kurz(e));
+            return true;
+        }
+        r.remove("fehler");
+        r.put("status", info.status());
+        r.put("stopp", info.stop());
+        r.put("kosten_cent", info.costCents());
+        r.put("nachrichten", info.messages());
+        boolean done = info.status().equals("terminated")
+                || info.status().equals("idle") && List.of("end_turn", "budget_reached", "retries_exhausted")
+                        .contains(info.stop());
+        if (!done) {
+            return true;
+        }
+        r.put("fertig", true);
+        r.put("ende_ms", clock.millis());
+        if (!Boolean.TRUE.equals(r.get("abgerechnet"))) {
+            budget.settle(((Number) r.get("reserviert_mikro")).longValue(), budget.usdCentsToMicro(info.costCents()));
+            r.put("abgerechnet", true);
+        }
+        String branch = (String) r.get("zweig");
+        try {
+            String main = git.get().headSha("main");
+            if (r.get("main_vorher") instanceof String before && !before.equals(main)) {
+                r.put("warnung", "main hat sich während des Laufs geändert (" + before.substring(0, 7) + " → "
+                        + main.substring(0, 7) + ") – prüfen, ob das der Agent war.");
+            }
+            if (git.get().branchExists(branch)) {
+                String last = info.messages().isEmpty() ? "" : info.messages().get(info.messages().size() - 1);
+                r.put("pr", git.get().pullRequest(branch, title((String) r.get("wunsch")), body(r, last)));
+            } else {
+                r.put("ergebnis", "Kein Zweig geschoben – keine Änderung (siehe letzte Nachricht).");
+            }
+        } catch (Exception e) {
+            r.put("fehler", "GitHub: " + kurz(e));
+        }
+        LOG.info("claude | ausbau_ende | id=" + r.get("id") + " status=" + info.status() + " stopp=" + info.stop()
+                + " kosten_cent=" + info.costCents() + " pr=" + (r.get("pr") != null));
+        return true;
+    }
+
+    synchronized String stop(String id) throws ClaudeService.Failure {
+        for (Map<String, Object> r : runs) {
+            if (r.get("id").equals(id) && !Boolean.TRUE.equals(r.get("fertig")) && r.get("session") instanceof String s) {
+                try {
+                    cloud.orElseThrow().interrupt(s);
+                } catch (Exception e) {
+                    throw new ClaudeService.Failure(502, "Anhalten fehlgeschlagen: " + kurz(e));
+                }
+                LOG.info("claude | ausbau_stopp | id=" + id);
+                return "Angehalten – der Agent beendet den laufenden Schritt.";
+            }
+        }
+        throw new ClaudeService.Failure(404, "Kein laufender Ausbau mit dieser Kennung.");
+    }
+
+    /** Auftrag an den Agenten. Rein, testbar. */
+    static String prompt(String wish, String branch) {
+        return "Wunsch des Server-Admins für das Server-Dashboard (Ordner dashboard/ im Repo):\n\n" + wish
+                + "\n\nArbeite im Zweig " + branch + " (git switch -c " + branch + "). Setze den Wunsch um, baue und "
+                + "teste mit: mvn -q -f dashboard/pom.xml package (alle Tests müssen grün sein), committe auf Deutsch "
+                + "im Stil Conventional Commits und schiebe NUR diesen Zweig (git push -u origin " + branch + "). "
+                + "Schreibe als letzte Nachricht eine kurze Zusammenfassung auf Deutsch: was geändert ist, welche "
+                + "Tests laufen, was offen bleibt.";
+    }
+
+    /** Systemprompt des Agenten (Regeln, die für jeden Wunsch gelten). Rein, testbar. */
+    static String system() {
+        return """
+                Du erweiterst das Server-Dashboard eines Minecraft-Servers (Java 21, nur JDK, kein Framework; Ordner
+                dashboard/ im geklonten Repo). Lies zuerst dashboard/README.md, CONTRIBUTING.md und Gedaechtnis.md.
+
+                Regeln:
+                - Schiebe ausschließlich den Zweig aus dem Auftrag. Nie auf main schieben, nie force-push, keine Tags.
+                - Nur dashboard/ und die nötigen Dokus (CHANGELOG.md, dashboard/README.md) ändern, außer der Wunsch
+                  verlangt ausdrücklich mehr.
+                - Hausstil: Kommentare auf Deutsch und mit dem Warum, echte Umlaute (ä ö ü ß), kein TODO, 4 Leerzeichen.
+                - Sicherheit: Die Seite läuft unter einer strengen CSP (script-src 'self', style-src 'self') – keine
+                  Inline-Skripte oder -Styles, Serverdaten nur per textContent. Jede Eingabe prüfen, Konsolenbefehle nur
+                  als feste Befehle mit geprüften Werten, keine neuen Netzaufrufe nach außen, keine Geheimnisse in Code
+                  oder Log. Heikle POST-Routen gehören in WebServer.needsConfirmation.
+                - Neue Logik bekommt JUnit-Tests (im selben Paket, Fakes statt Mockito). mvn -q -f dashboard/pom.xml
+                  package muss grün sein, bevor du schiebst.
+                - Commit-Nachricht auf Deutsch, Conventional Commits, im Text das Warum, am Ende die Zeile
+                  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+                - Wenn der Wunsch unklar, gefährlich oder zu groß ist: nichts schieben und in der letzten Nachricht
+                  erklären, warum.
+                """;
+    }
+
+    static String title(String wish) {
+        String first = wish.lines().findFirst().orElse("").strip();
+        return "Ausbau: " + (first.length() > 70 ? first.substring(0, 70) + "…" : first);
+    }
+
+    private static String body(Map<String, Object> r, String last) {
+        return "Wunsch aus dem Server-Dashboard (" + r.get("id") + "):\n\n> " + String.valueOf(r.get("wunsch"))
+                .replace("\n", "\n> ") + "\n\n**Zusammenfassung des Agenten:**\n\n" + last + "\n\nKosten: "
+                + String.format(java.util.Locale.GERMANY, "%.2f", ((Number) r.getOrDefault("kosten_cent", 0L))
+                        .longValue() / 100.0) + " USD (Obergrenze " + r.get("obergrenze_usd") + " USD).\n\n"
+                + "🤖 Generated with [Claude Code](https://claude.com/claude-code)\n";
+    }
+
+    private static String kurz(Exception e) {
+        String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        return m.length() > 300 ? m.substring(0, 300) + "…" : m;
+    }
+
+    private void trim() {
+        while (runs.size() > KEEP_RUNS) {
+            runs.remove(runs.size() - 1);
+        }
+    }
+
+    private void load() throws IOException {
+        if (!Files.exists(file)) {
+            return;
+        }
+        try {
+            if (Json.parse(Files.readString(file, StandardCharsets.UTF_8), 8) instanceof Json.Arr arr) {
+                for (Json.Value v : arr.items()) {
+                    if (v instanceof Json.Obj o) {
+                        runs.add(plain(o));
+                    }
+                }
+            }
+        } catch (Json.JsonException e) {
+            // Kaputte Datei: nicht still neu anfangen – sonst wären Reservierungen und laufende Sessions vergessen.
+            throw new IOException("Ausbau-Datei kaputt – prüfen statt überschreiben: " + file, e);
+        }
+    }
+
+    private void save() throws IOException {
+        Path tmp = file.resolveSibling(file.getFileName() + ".neu");
+        Files.writeString(tmp, Json.write(runs), StandardCharsets.UTF_8);
+        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    private static Map<String, Object> plain(Json.Obj o) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        o.fields().forEach((k, v) -> m.put(k, plainValue(v)));
+        return m;
+    }
+
+    private static Object plainValue(Json.Value v) {
+        return switch (v) {
+            case Json.Str s -> s.value();
+            case Json.Num n -> n.text().contains(".") ? (Object) Double.parseDouble(n.text())
+                    : (Object) Long.parseLong(n.text());
+            case Json.Bool b -> b.value();
+            case Json.Null x -> null;
+            case Json.Arr a -> a.items().stream().map(Ausbau::plainValue).toList();
+            case Json.Obj o -> plain(o);
+        };
+    }
+}

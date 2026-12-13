@@ -1,0 +1,267 @@
+package com.blackn0va.baumeister.claude;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Ausbau per Cloud-Agent (2026-12-13): Budget, ein Lauf zur Zeit, PR nach dem Ende, main-Wächter, GitHub-REST. */
+class AusbauTest {
+
+    @TempDir
+    Path dir;
+
+    /** Verstellbare Uhr. */
+    static final class MutableClock extends Clock {
+        Instant now = Instant.parse("2026-12-13T14:00:00Z");
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId z) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    static final class FakeCloud implements Ausbau.Cloud {
+        final List<String> started = new ArrayList<>();
+        final List<Long> budgets = new ArrayList<>();
+        final List<String> interrupted = new ArrayList<>();
+        Ausbau.Info info = new Ausbau.Info("running", "", 0, List.of());
+        boolean failStart;
+
+        @Override
+        public String start(String title, String prompt, String branch, long budgetCents) throws Exception {
+            if (failStart) {
+                throw new IllegalStateException("beta nicht freigeschaltet");
+            }
+            started.add(prompt);
+            budgets.add(budgetCents);
+            return "sesn_test" + started.size();
+        }
+
+        @Override
+        public Ausbau.Info info(String sessionId) {
+            return info;
+        }
+
+        @Override
+        public void interrupt(String sessionId) {
+            interrupted.add(sessionId);
+        }
+    }
+
+    static final class FakeGit implements Ausbau.Git {
+        String main = "aaaaaaaaaaaa";
+        boolean branch = true;
+        final List<String> prs = new ArrayList<>();
+
+        @Override
+        public String headSha(String b) {
+            return main;
+        }
+
+        @Override
+        public boolean branchExists(String b) {
+            return branch;
+        }
+
+        @Override
+        public String pullRequest(String b, String title, String body) {
+            prs.add(b + "|" + title + "|" + body);
+            return "https://github.com/Blackn0va/baumeister/pull/" + prs.size();
+        }
+    }
+
+    private final MutableClock clock = new MutableClock();
+    private final FakeCloud cloud = new FakeCloud();
+    private final FakeGit git = new FakeGit();
+
+    private Budget budget(double limitEur) throws Exception {
+        return new Budget(dir.resolve("verbrauch.properties"), clock, limitEur, 1.0);
+    }
+
+    private Ausbau ausbau(Budget b) throws Exception {
+        return new Ausbau(dir.resolve("ausbau.json"), clock, b, Optional.of(cloud), Optional.of(git));
+    }
+
+    @Test
+    void fullRunReservesBudgetOpensPullRequestAndSettlesRealCost() throws Exception {
+        Budget b = budget(90);
+        Ausbau a = ausbau(b);
+        Map<String, Object> run = a.start("Zeig auf der Übersicht die Uhrzeit des letzten Neustarts an.", 10);
+        assertEquals("running", run.get("status"));
+        assertEquals("ausbau/20261213-140000", run.get("zweig"));
+        assertEquals(List.of(1000L), cloud.budgets, "Obergrenze geht als harte Session-Grenze mit (Cent)");
+        assertTrue(cloud.started.get(0).contains("git push -u origin ausbau/20261213-140000"));
+        assertEquals(10.0, (double) b.status().get("ausgegeben_eur"), 1e-9, "Obergrenze ist reserviert");
+        assertThrows(ClaudeService.Failure.class, () -> a.start("noch ein zweiter Wunsch bitte", 5),
+                "ein Lauf zur Zeit");
+        cloud.info = new Ausbau.Info("idle", "end_turn", 237, List.of("Erledigt: Uhrzeit ergänzt, Tests grün."));
+        clock.now = clock.now.plusSeconds(60);
+        Map<String, Object> done = a.list().get(0);
+        assertEquals(true, done.get("fertig"));
+        assertEquals("https://github.com/Blackn0va/baumeister/pull/1", done.get("pr"));
+        assertTrue(git.prs.get(0).startsWith("ausbau/20261213-140000|Ausbau: Zeig auf der Übersicht"));
+        assertTrue(git.prs.get(0).contains("Erledigt: Uhrzeit ergänzt") && git.prs.get(0).contains("2,37 USD"));
+        assertEquals(2.37, (double) b.status().get("ausgegeben_eur"), 1e-9, "Reservierung durch echte Kosten ersetzt");
+        assertNull(done.get("warnung"));
+        // Nach dem Neuladen (Neustart der Anbindung) ist alles noch da und wird nicht doppelt abgerechnet.
+        Ausbau again = ausbau(budget(90));
+        assertEquals("https://github.com/Blackn0va/baumeister/pull/1", again.list().get(0).get("pr"));
+        assertEquals(2.37, (double) budget(90).status().get("ausgegeben_eur"), 1e-9);
+    }
+
+    @Test
+    void refusesWithoutTokenWithoutBudgetAndBadInput() throws Exception {
+        Ausbau noGit = new Ausbau(dir.resolve("a1.json"), clock, budget(90), Optional.of(cloud), Optional.empty());
+        assertTrue(noGit.missing().contains("GitHub-Zeichen"));
+        // Wie in Main: ohne Zeichen gibt es auch keine Cloud – trotzdem muss das Zeichen als Ursache genannt werden.
+        Ausbau wieMain = new Ausbau(dir.resolve("a2.json"), clock, budget(90), Optional.empty(), Optional.empty(), true);
+        assertTrue(wieMain.missing().contains("GitHub-Zeichen"), wieMain.missing());
+        Ausbau ohneSchlüssel = new Ausbau(dir.resolve("a3.json"), clock, budget(90), Optional.empty(), Optional.empty(),
+                false);
+        assertTrue(ohneSchlüssel.missing().contains("API-Schlüssel"));
+        assertEquals(503, assertThrows(ClaudeService.Failure.class, () -> noGit.start("ein gültiger Wunsch hier", 5))
+                .status);
+        Ausbau a = ausbau(budget(3));
+        assertEquals(402, assertThrows(ClaudeService.Failure.class, () -> a.start("ein gültiger Wunsch hier", 5))
+                .status, "5 USD Obergrenze passen nicht in 3 € Monatsbudget");
+        assertEquals(400, assertThrows(ClaudeService.Failure.class, () -> a.start("kurz", 1)).status);
+        assertEquals(400, assertThrows(ClaudeService.Failure.class, () -> a.start("ein gültiger Wunsch hier", 51))
+                .status);
+        assertEquals(400, assertThrows(ClaudeService.Failure.class, () -> a.start("ein Wunsch mit \u0007 Glocke", 1))
+                .status);
+        assertTrue(cloud.started.isEmpty());
+    }
+
+    @Test
+    void failedStartGivesTheReservationBack() throws Exception {
+        Budget b = budget(90);
+        Ausbau a = ausbau(b);
+        cloud.failStart = true;
+        Map<String, Object> run = a.start("ein gültiger Wunsch für den Test", 20);
+        assertEquals("fehler", run.get("status"));
+        assertTrue(String.valueOf(run.get("fehler")).contains("beta nicht freigeschaltet"));
+        assertEquals(0.0, (double) b.status().get("ausgegeben_eur"), 1e-9);
+        cloud.failStart = false;
+        assertEquals("running", a.start("danach geht ein neuer Lauf", 1).get("status"));
+    }
+
+    @Test
+    void noBranchMeansNoPullRequestAndChangedMainIsFlagged() throws Exception {
+        Ausbau a = ausbau(budget(90));
+        a.start("ein Wunsch, der nichts ändern wird", 2);
+        git.branch = false;
+        git.main = "bbbbbbbbbbbb";
+        cloud.info = new Ausbau.Info("idle", "end_turn", 40, List.of("Der Wunsch ist zu groß, nichts geschoben."));
+        Map<String, Object> done = a.list().get(0);
+        assertNull(done.get("pr"));
+        assertTrue(String.valueOf(done.get("ergebnis")).startsWith("Kein Zweig"));
+        assertTrue(String.valueOf(done.get("warnung")).contains("aaaaaaa → bbbbbbb"));
+        assertTrue(git.prs.isEmpty());
+    }
+
+    @Test
+    void stopInterruptsTheRunningSessionAndBudgetReachedEndsTheRun() throws Exception {
+        Ausbau a = ausbau(budget(90));
+        String id = (String) a.start("ein Wunsch zum Anhalten im Test", 3).get("id");
+        a.stop(id);
+        assertEquals(List.of("sesn_test1"), cloud.interrupted);
+        assertThrows(ClaudeService.Failure.class, () -> a.stop("gibtsnicht"));
+        cloud.info = new Ausbau.Info("idle", "budget_reached", 300, List.of("…"));
+        assertEquals(true, a.list().get(0).get("fertig"));
+        // Nur alle 15 s neu fragen – derselbe Abruf direkt danach geht nicht an die Cloud.
+        cloud.info = new Ausbau.Info("running", "", 0, List.of());
+        assertEquals("budget_reached", a.list().get(0).get("stopp"));
+    }
+
+    @Test
+    void systemPromptKeepsTheRules() {
+        String s = Ausbau.system();
+        assertTrue(s.contains("Nie auf main schieben"));
+        assertTrue(s.contains("script-src 'self'"));
+        assertTrue(s.contains("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"));
+        assertEquals("Ausbau: erste Zeile", Ausbau.title("erste Zeile\nzweite Zeile"));
+    }
+
+    @Test
+    void gitHubRestUsesFixedPathsTokenAndNoRedirects() throws Exception {
+        List<String> seen = new CopyOnWriteArrayList<>();
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 4);
+        s.createContext("/", ex -> {
+            String path = ex.getRequestURI().getRawPath() + (ex.getRequestURI().getRawQuery() == null ? ""
+                    : "?" + ex.getRequestURI().getRawQuery());
+            seen.add(ex.getRequestMethod() + " " + path + " " + ex.getRequestHeaders().getFirst("Authorization"));
+            String body;
+            int code;
+            if (path.equals("/repos/o/r/git/ref/heads/main")) {
+                code = 200;
+                body = "{\"object\":{\"sha\":\"abc123\"}}";
+            } else if (path.equals("/repos/o/r/branches/ausbau%2F1")) {
+                code = 200;
+                body = "{}";
+            } else if (path.equals("/repos/o/r/branches/ausbau%2F2")) {
+                code = 302;
+                body = "";
+                // Ziel am selben Fake-Server: Folgte der Client, stünde „/falle“ in seen (vorher evil.example – das
+                // scheiterte auch beim Folgen, der Test unterschied NEVER und NORMAL nicht; Gegenprobe 2026-12-13).
+                ex.getResponseHeaders().set("Location", "http://127.0.0.1:" + ex.getLocalAddress().getPort() + "/falle");
+            } else if (path.equals("/repos/o/r/pulls") && ex.getRequestMethod().equals("POST")) {
+                code = 422;
+                body = "{\"message\":\"exists\"}";
+            } else if (path.startsWith("/repos/o/r/pulls?state=all&head=o%3Aausbau%2F1")) {
+                code = 200;
+                body = "[{\"html_url\":\"https://github.com/o/r/pull/7\"}]";
+            } else {
+                code = 404;
+                body = "{}";
+            }
+            byte[] b = body.getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(code, b.length == 0 ? -1 : b.length);
+            if (b.length > 0) {
+                ex.getResponseBody().write(b);
+            }
+            ex.close();
+        });
+        s.start();
+        try {
+            GitHubRest g = new GitHubRest(URI.create("http://127.0.0.1:" + s.getAddress().getPort()), "o/r", "tok");
+            assertEquals("abc123", g.headSha("main"));
+            assertTrue(g.branchExists("ausbau/1"));
+            assertFalse(g.branchExists("ausbau/9"));
+            assertThrows(Exception.class, () -> g.branchExists("ausbau/2"), "Weiterleitung wird nicht verfolgt");
+            assertEquals("https://github.com/o/r/pull/7", g.pullRequest("ausbau/1", "t", "b"));
+            assertTrue(seen.stream().allMatch(x -> x.endsWith(" Bearer tok")), seen.toString());
+            assertTrue(seen.stream().noneMatch(x -> x.contains("/falle")), seen.toString());
+            assertThrows(IllegalArgumentException.class, () -> new GitHubRest("o/r/../x", "t"));
+        } finally {
+            s.stop(0);
+        }
+    }
+}

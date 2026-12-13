@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Dashboard ausbauen mit Claude:** Unter *MCP & KI → Ausbau* einen Wunsch eintippen – ein Claude-Agent arbeitet
+  in Anthropics Cloud (Managed Agents) am Repo, baut, testet und öffnet einen Pull Request. Kosten aus dem
+  Claude-Guthaben mit harter Obergrenze je Lauf (1–50 USD, vorher im Monatsbudget reserviert), ein Lauf zur Zeit,
+  Anhalten jederzeit, Nachrichten des Agenten und Kosten live im Dashboard. Auf den Server kommt nichts ohne Merge.
+  Das GitHub-Zeichen wird im Dashboard hinterlegt (Helfer, 0600 root) und ist im Container nie sichtbar.
 - **Sicherungs-Alarm:** Ist die neueste Sicherung älter als 36 Stunden (einstellbar) oder gibt es keine, meldet die
   Automatik das – geprüft alle 10 Minuten. Ist der Helfer nicht erreichbar, gibt es kein Urteil statt eines Fehlalarms.
 - Leistungsseite: **Verbindungen** – Ping je Spieler mit Ampel (gut ≤ 80 ms, mittel ≤ 200 ms), schlechteste zuerst.

@@ -68,6 +68,11 @@ final class Budget {
         return Math.round((inputTokens * p[0] + outputTokens * p[1]) * rate);
     }
 
+    /** US-Cent (Managed Agents: list_cost, budget) in Mikro-Euro, mit demselben Kurs wie die Tokenpreise. */
+    long usdCentsToMicro(long cents) {
+        return Math.round(cents * 10_000.0 * rate);
+    }
+
     /** Schätzung der Eingabe: Zeichen ÷ 3 (Deutsch hat eher 3,5–4 Zeichen je Token – so wird zu viel gerechnet). */
     static long estimateTokens(long chars) {
         return chars / 3 + 1;

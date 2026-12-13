@@ -33,6 +33,9 @@ import java.util.logging.Logger;
  *   GET  /v1/stand   → Schlüssel da?, Monat, Verbrauch, Limit, Modelle
  *   POST /v1/frage   → {"modell","system","aufwand","verlauf":[{"rolle":"user|assistant","text"}]} → Antwort + Kosten
  *   POST /v1/plan    → wie frage, dazu "max_token" und "schema" (JSON-Schema) → JSON-Antwort fürs Plugin (2026-12-08)
+ *   GET  /v1/ausbau         → Läufe des Cloud-Agenten (Ausbau, 2026-12-13), nur Dashboard
+ *   POST /v1/ausbau/start   → {"wunsch","obergrenze_usd"} → neuer Lauf, nur Dashboard
+ *   POST /v1/ausbau/stopp   → {"id"} → laufenden Lauf anhalten, nur Dashboard
  * </pre>
  * Zwei Zeichen: das des Dashboards (alles) und eines für das Baumeister-Plugin (zugang.plugin, nur stand und plan).
  * Getrennt, damit das Plugin – es läuft als Teil des Minecraft-Servers – nie das Zeichen des Dashboards hält, und damit
@@ -84,7 +87,15 @@ public final class Main {
             Optional<AnthropicClient> client = key.map(k -> AnthropicOkHttpClient.builder().apiKey(k)
                     .timeout(Duration.ofMinutes(10)).maxRetries(2).build());
             ClaudeService service = new ClaudeService(client, budget);
-            start(address, port, token, pluginToken.orElse(null), service);
+            // Ausbau (2026-12-13): GitHub-Zeichen per LoadCredential; ohne es bleibt der Ausbau aus (fail-closed).
+            String repo = p.getProperty("ausbau.repo", "Blackn0va/baumeister").strip();
+            Optional<String> github = secret(p.getProperty("github", "credential:github.token"), creds);
+            Path state = Path.of(p.getProperty("ausbau.zustand", "/var/lib/baumeister-claude").strip());
+            Ausbau ausbau = new Ausbau(state.resolve("ausbau.json"), Clock.systemUTC(), budget,
+                    client.flatMap(c -> github.map(g -> (Ausbau.Cloud) new SdkCloud(c, state.resolve(
+                            "ausbau-ids.properties"), repo, g))),
+                    github.map(g -> (Ausbau.Git) new GitHubRest(repo, g)), key.isPresent());
+            start(address, port, token, pluginToken.orElse(null), service, ausbau);
             LOG.info("claude | lauscht | adresse=" + address + " port=" + port + " schlüssel=" + key.isPresent()
                     + " plugin=" + pluginToken.isPresent());
         } catch (IOException | RuntimeException e) {
@@ -94,12 +105,17 @@ public final class Main {
     }
 
     static HttpServer start(String address, int port, String token, ClaudeService service) throws IOException {
-        return start(address, port, token, null, service);
+        return start(address, port, token, null, service, null);
     }
 
-    /** pluginToken: null = kein Plugin-Zugang. */
     static HttpServer start(String address, int port, String token, String pluginToken, ClaudeService service)
             throws IOException {
+        return start(address, port, token, pluginToken, service, null);
+    }
+
+    /** pluginToken: null = kein Plugin-Zugang; ausbau: null = Ausbau-Endpunkte antworten 404. */
+    static HttpServer start(String address, int port, String token, String pluginToken, ClaudeService service,
+            Ausbau ausbau) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(address, port), 16);
         server.setExecutor(Executors.newFixedThreadPool(4));
         byte[] expected = ("Bearer " + token).getBytes(StandardCharsets.UTF_8);
@@ -123,6 +139,9 @@ public final class Main {
                     plan(ex, service, plugin ? "plugin" : "dashboard");
                 } else if (path.equals("/v1/frage") && ex.getRequestMethod().equals("POST") && dashboard) {
                     ask(ex, service);
+                } else if (path.startsWith("/v1/ausbau") && dashboard && ausbau != null) {
+                    // Nur das Dashboard: Das Plugin (Teil des Minecraft-Servers) soll nie Code-Läufe starten können.
+                    ausbau(ex, path, ausbau);
                 } else {
                     send(ex, 404, Map.of("ok", false, "fehler", "Unbekannt."));
                 }
@@ -200,6 +219,41 @@ public final class Main {
                     str(o, "aufwand"), max, o.get("schema")));
             r.put("ok", true);
             send(ex, 200, r);
+        } catch (Json.JsonException e) {
+            send(ex, 400, Map.of("ok", false, "fehler", "Ungültiges JSON: " + e.getMessage()));
+        } catch (ClaudeService.Failure f) {
+            send(ex, f.status, Map.of("ok", false, "fehler", f.getMessage()));
+        }
+    }
+
+    private static void ausbau(HttpExchange ex, String path, Ausbau ausbau) throws IOException {
+        String method = ex.getRequestMethod();
+        try {
+            if (path.equals("/v1/ausbau") && method.equals("GET")) {
+                send(ex, 200, Map.of("ok", true, "fehlt", ausbau.missing(), "läufe", ausbau.list()));
+                return;
+            }
+            if (!method.equals("POST") || !(path.equals("/v1/ausbau/start") || path.equals("/v1/ausbau/stopp"))) {
+                send(ex, 404, Map.of("ok", false, "fehler", "Unbekannt."));
+                return;
+            }
+            byte[] body;
+            try (InputStream in = ex.getRequestBody()) {
+                body = in.readNBytes(64 * 1024 + 1);
+            }
+            if (body.length > 64 * 1024) {
+                send(ex, 413, Map.of("ok", false, "fehler", "Anfrage zu groß."));
+                return;
+            }
+            if (!(Json.parse(new String(body, StandardCharsets.UTF_8), 4) instanceof Json.Obj o)) {
+                throw new ClaudeService.Failure(400, "JSON-Objekt erwartet.");
+            }
+            if (path.equals("/v1/ausbau/start")) {
+                long usd = o.get("obergrenze_usd") instanceof Json.Num n ? n.exactLong().orElse(-1) : -1;
+                send(ex, 200, Map.of("ok", true, "lauf", ausbau.start(str(o, "wunsch"), usd)));
+            } else {
+                send(ex, 200, Map.of("ok", true, "antwort", ausbau.stop(String.valueOf(str(o, "id")))));
+            }
         } catch (Json.JsonException e) {
             send(ex, 400, Map.of("ok", false, "fehler", "Ungültiges JSON: " + e.getMessage()));
         } catch (ClaudeService.Failure f) {

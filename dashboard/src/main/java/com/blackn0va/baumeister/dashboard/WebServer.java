@@ -67,6 +67,7 @@ final class WebServer {
             Map.entry("/leitstand.js", new String[] {"/web/leitstand.js", "text/javascript; charset=utf-8"}),
             Map.entry("/leistung.js", new String[] {"/web/leistung.js", "text/javascript; charset=utf-8"}),
             Map.entry("/schutz.js", new String[] {"/web/schutz.js", "text/javascript; charset=utf-8"}),
+            Map.entry("/ausbau.js", new String[] {"/web/ausbau.js", "text/javascript; charset=utf-8"}),
             Map.entry("/app.css", new String[] {"/web/app.css", "text/css; charset=utf-8"}),
             Map.entry("/favicon.svg", new String[] {"/web/favicon.svg", "image/svg+xml"}),
             // Web-App fürs Handy (2026-12-09): Manifest und Icons, ohne Anmeldung abrufbar wie favicon.svg – Chrome
@@ -373,6 +374,7 @@ final class WebServer {
                 case "baumeister" -> json(ex, 200, ok(dash.baumeister().status()));
                 case "leistung" -> json(ex, 200, ok(dash.leistung().status()));
                 case "schutz" -> json(ex, 200, ok(dash.schutz().status()));
+                case "ausbau" -> json(ex, 200, ok(dash.ki().ausbau()));
                 case "welt/regeln" -> json(ex, 200, ok(Map.of("regeln", dash.welt().rules())));
                 case "aussen" -> json(ex, 200, ok(dash.aussen().status("ja".equals(q.get("neu")))));
                 case "heute" -> json(ex, 200, ok(today()));
@@ -554,6 +556,10 @@ final class WebServer {
             case "baumeister/bauen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.baumeister().build(
                     f.get("spieler"), f.get("welt"), f.get("x"), f.get("y"), f.get("z"), f.get("richtung"),
                     f.get("auftrag"), by)));
+            case "ausbau/start" -> json(ex, 200, ok(dash.ki().ausbauStart(f.get("wunsch"), f.get("obergrenze"), by)));
+            case "ausbau/zeichen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.setGitHubToken(f.get("zeichen"),
+                    by)));
+            case "ausbau/stopp" -> json(ex, 200, ok(dash.ki().ausbauStop(f.get("id"), by)));
             case "schutz/auswerten" -> json(ex, 200, Map.of("ok", true, "antwort", dash.schutz().evaluate(
                     f.get("stunden"), by)));
             case "schutz/zurücksetzen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.schutz().revert(
@@ -716,7 +722,7 @@ final class WebServer {
             case "passwort", "konto/mcp-neu", "fido/registrieren-start", "fido/registrieren", "fido/entfernen",
                     "fido/nur-schlüssel", "plugins/einspielen", "plugins/zurück", "eigenschaften",
                     "speicher/aufräumen", "ki/schlüssel", "automatik", "plugin/einstellungen",
-                    "schutz/zurücksetzen" -> true;
+                    "schutz/zurücksetzen", "ausbau/start", "ausbau/zeichen" -> true;
             case "pakete" -> "einspielen".equals(f.get("aktion"));
             case "plan" -> "rechner".equals(f.get("ziel"));
             default -> false;

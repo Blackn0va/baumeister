@@ -198,6 +198,26 @@ final class Dashboard {
         return k.isEmpty() ? "Schlüssel entfernt." : "Schlüssel hinterlegt, die Anbindung startet neu.";
     }
 
+    /**
+     * GitHub-Zeichen für den Ausbau (2026-12-13) an den Helfer; leer = entfernen. Wie der API-Schlüssel: nie im Log,
+     * kommt nie zurück. Erwartet wird ein fein granuliertes Zeichen nur für dieses Repo (Contents und Pull requests:
+     * Lesen und Schreiben).
+     */
+    String setGitHubToken(String token, String by) throws UserError, IOException {
+        String t = token == null ? "" : token.strip();
+        if (!t.isEmpty() && !t.matches("github_pat_[A-Za-z0-9_]{30,280}|ghp_[A-Za-z0-9]{36}")) {
+            throw new UserError(400, "Das sieht nicht wie ein GitHub-Zeichen aus (github_pat_… oder ghp_…).");
+        }
+        LOG.info("dashboard | github_zeichen | von=" + by + " aktion=" + (t.isEmpty() ? "entfernen" : "setzen"));
+        byte[] body = t.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        Commands.Result r = t.isEmpty() ? helper.call("github zeichen-entfernen")
+                : helper.call("github zeichen " + body.length, body);
+        if (!r.ok()) {
+            throw new UserError(502, "Helfer meldet Fehler: " + r.output().strip());
+        }
+        return t.isEmpty() ? "GitHub-Zeichen entfernt." : "GitHub-Zeichen hinterlegt, die Anbindung startet neu.";
+    }
+
     PluginAdmin plugin() {
         return plugin;
     }

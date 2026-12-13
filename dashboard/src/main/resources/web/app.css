@@ -513,3 +513,20 @@ button.gefahr:hover { background: #3a1d20; }
 @media (max-width: 520px) { .sz-kopf .ls-tun { grid-column: 1 / -1; justify-content: flex-start; } }
 .heute-kachel.klickbar { cursor: pointer; transition: border-color 0.15s; }
 .heute-kachel.klickbar:hover { border-color: var(--akzent); }
+
+/* ---------------------------------------------------------------- Ausbau (2026-12-13) */
+#ab-wunsch { width: 100%; resize: vertical; }
+.ab-läufe { display: flex; flex-direction: column; gap: 1rem; }
+.ab-lauf { display: flex; flex-direction: column; gap: 0.5rem; }
+.ab-kopf { display: flex; flex-wrap: wrap; gap: 0.5rem 0.8rem; align-items: baseline; }
+.ab-chip { font-size: 0.75rem; font-weight: 600; padding: 0.1rem 0.55rem; border-radius: 1rem; background: var(--panel2);
+           border: 1px solid var(--linie); }
+.ab-chip.läuft { border-color: var(--akzent); color: #c4b5fd; animation: puls 1.6s infinite; }
+.ab-chip.gut { border-color: #2f6b45; color: var(--ok); }
+.ab-chip.schlecht { border-color: #7d2f2f; color: #fecaca; }
+.ab-chip.leise { color: var(--leise); }
+.ab-pr { color: #c4b5fd; font-weight: 600; }
+.ab-nachrichten summary { cursor: pointer; color: var(--leise); font-size: 0.88rem; }
+.ab-text { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel2); border-radius: 0.45rem;
+           padding: 0.6rem 0.75rem; font-size: 0.84rem; max-height: 22rem; overflow: auto; }
+@media (prefers-reduced-motion: reduce) { .ab-chip.läuft { animation: none; } }

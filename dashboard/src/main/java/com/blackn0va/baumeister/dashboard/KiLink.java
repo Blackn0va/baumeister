@@ -77,6 +77,76 @@ final class KiLink {
     record Turn(String role, String text) {
     }
 
+    /**
+     * Ausbau per Cloud-Agent (2026-12-13): Läufe abfragen, starten, anhalten – alles bei der Claude-Anbindung, die
+     * den API-Schlüssel und das GitHub-Zeichen hält. Das Dashboard prüft vorher selbst (Länge, Obergrenze), die
+     * Anbindung prüft noch einmal; ihre Fehlercodes (400, 402 Budget, 409 läuft schon, 503 aus) kommen durch.
+     */
+    Map<String, Object> ausbau() throws Dashboard.UserError {
+        return ausbauCall("/v1/ausbau", null);
+    }
+
+    Map<String, Object> ausbauStart(String wish, String usd, String by) throws Dashboard.UserError {
+        String w = wish == null ? "" : wish.strip();
+        if (w.length() < 10 || w.length() > 4000) {
+            throw new Dashboard.UserError(400, "Wunsch 10 bis 4000 Zeichen.");
+        }
+        long u;
+        try {
+            u = Long.parseLong(usd == null ? "" : usd.strip());
+        } catch (NumberFormatException e) {
+            throw new Dashboard.UserError(400, "Obergrenze als ganze Zahl (US-Dollar).");
+        }
+        if (u < 1 || u > 50) {
+            throw new Dashboard.UserError(400, "Obergrenze 1 bis 50 US-Dollar.");
+        }
+        java.util.logging.Logger.getLogger("dashboard").info("dashboard | ausbau_start | von=" + by + " obergrenze_usd="
+                + u + " zeichen=" + w.length());
+        return ausbauCall("/v1/ausbau/start", Json.write(Map.of("wunsch", w, "obergrenze_usd", u)));
+    }
+
+    Map<String, Object> ausbauStop(String id, String by) throws Dashboard.UserError {
+        if (id == null || !id.matches("\\d{8}-\\d{6}")) {
+            throw new Dashboard.UserError(400, "Ungültige Kennung.");
+        }
+        java.util.logging.Logger.getLogger("dashboard").info("dashboard | ausbau_stopp | von=" + by + " id=" + id);
+        return ausbauCall("/v1/ausbau/stopp", Json.write(Map.of("id", id)));
+    }
+
+    private Map<String, Object> ausbauCall(String path, String json) throws Dashboard.UserError {
+        if (!claudeConfigured()) {
+            throw new Dashboard.UserError(409, "Die Claude-Anbindung ist nicht eingerichtet.");
+        }
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(claudeUrl + path)).timeout(Duration.ofSeconds(60))
+                .header("Authorization", "Bearer " + claudeToken);
+        b = json == null ? b.GET() : b.header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
+        HttpResponse<String> r;
+        try {
+            r = http.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new Dashboard.UserError(502, "Claude-Anbindung nicht erreichbar: " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Dashboard.UserError(503, "Abgebrochen.");
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        try {
+            if (!(Json.parse(r.body(), 10) instanceof Json.Obj o)) {
+                throw new Dashboard.UserError(502, "Antwort der Claude-Anbindung unlesbar.");
+            }
+            o.fields().forEach((k, v) -> m.put(k, plain(v)));
+        } catch (Json.JsonException e) {
+            throw new Dashboard.UserError(502, r.statusCode() == 404
+                    ? "Die Claude-Anbindung kennt den Ausbau noch nicht (alte Fassung)." : "Antwort unlesbar.");
+        }
+        if (r.statusCode() != 200) {
+            int code = java.util.List.of(400, 402, 404, 409, 503).contains(r.statusCode()) ? r.statusCode() : 502;
+            throw new Dashboard.UserError(code, m.get("fehler") instanceof String s ? s : "Fehler " + r.statusCode());
+        }
+        return m;
+    }
+
     /** Verlauf aus dem JSON der Seite: [{"rolle":"user|assistant","text":"…"}]. */
     static List<Turn> parseTurns(String json) throws Dashboard.UserError {
         List<Turn> out = new ArrayList<>();

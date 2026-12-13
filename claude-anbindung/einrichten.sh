@@ -41,9 +41,16 @@ install -d -m 0755 /etc/baumeister-claude
 [ -f /etc/baumeister-claude/claude.properties ] || install -m 0644 "$HERE/deploy/claude.properties.beispiel" \
     /etc/baumeister-claude/claude.properties
 [ -f /etc/baumeister-claude/api.key ] || install -m 0600 /dev/null /etc/baumeister-claude/api.key
-# Zeichen fürs Baumeister-Plugin (nur Baupläne, 2026-12-08): 48 Zufallszeichen, 0600 root – Minecraft läuft als root.
+# GitHub-Zeichen für den Ausbau (2026-12-13): leer anlegen – LoadCredential braucht die Datei, leer = Ausbau aus.
+[ -f /etc/baumeister-claude/github.token ] || install -m 0600 /dev/null /etc/baumeister-claude/github.token
+# Zeichen fürs Baumeister-Plugin (nur Baupläne, 2026-12-08): 48 Zufallszeichen. Seit 2026-12-09 läuft Minecraft als
+# Benutzer minecraft – deshalb 0640 root:minecraft (vorher 0600 root, als der Server noch root war).
 if [ ! -s /etc/baumeister-claude/plugin.token ]; then
     head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 48 > /etc/baumeister-claude/plugin.token
+fi
+if getent group minecraft >/dev/null; then
+    chgrp minecraft /etc/baumeister-claude/plugin.token && chmod 0640 /etc/baumeister-claude/plugin.token
+else
     chmod 0600 /etc/baumeister-claude/plugin.token
 fi
 
