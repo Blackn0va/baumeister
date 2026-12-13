@@ -774,6 +774,17 @@ final class WebServer {
                     "ausbau/zurück" -> true;
             case "pakete" -> "einspielen".equals(f.get("aktion"));
             case "plan" -> "rechner".equals(f.get("ziel"));
+            // Nachgezogen 2026-12-13 (Ausbau Robustheit), je mit Grund:
+            // Operator gibt einem Spieler alle Befehle des Servers - ein Zugang wie ein MCP-Zeichen.
+            case "spieler" -> "op".equals(f.get("aktion"));
+            // Ein Konsolenbefehl im Zeitplan läuft künftig ohne Zutun, immer wieder. Ansagen und An/Aus bleiben frei;
+            // ohne art zählt neuer Text vorsichtshalber als Befehl (Automatik prüft die Art erst danach).
+            case "automatik/zeitplan" -> f.containsKey("text") && !"ansage".equals(f.get("art"));
+            // Ein freigegebener Knoten rechnet Baupläne anderer Spieler auf einem fremden PC (Gedaechtnis, Rechenknoten).
+            case "knoten" -> "freigeben".equals(f.get("aktion"));
+            // Gegenstände im Chunk sind danach endgültig weg; ein neues Erreichbarkeits-Ziel lässt dev01 regelmäßig
+            // eine beliebige Adresse abrufen, auch im Heimnetz.
+            case "leistung/gegenstände", "erreichbarkeit" -> true;
             default -> false;
         };
     }
@@ -1216,7 +1227,32 @@ final class WebServer {
         if (body.length > MAX_BODY) {
             throw new Dashboard.UserError(413, "Anfrage zu groß.");
         }
-        return query(new String(body, StandardCharsets.UTF_8));
+        String raw = new String(body, StandardCharsets.UTF_8);
+        if (fieldCount(raw) > MAX_FIELDS) {
+            throw new Dashboard.UserError(413, "Zu viele Formularfelder (höchstens " + MAX_FIELDS + ").");
+        }
+        return query(raw);
+    }
+
+    /**
+     * Höchstens so viele Felder je Formular (2026-12-13). Das größte echte Formular (Plugin-Einstellungen) hat rund
+     * 150; ohne Grenze baute ein 2-MiB-Körper aus a&a&a… eine Million Einträge auf und hielt einen der acht Threads
+     * fest – bei mehreren gleichzeitig war das Dashboard für alle anderen weg.
+     */
+    static final int MAX_FIELDS = 1000;
+
+    /** Anzahl der Felder, ohne aufzuteilen (zählt die &-Zeichen). Rein, testbar. */
+    static int fieldCount(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return 0;
+        }
+        int n = 1;
+        for (int i = 0; i < raw.length(); i++) {
+            if (raw.charAt(i) == '&') {
+                n++;
+            }
+        }
+        return n;
     }
 
     static Map<String, String> query(String raw) {

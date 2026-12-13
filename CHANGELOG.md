@@ -11,6 +11,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   bis jetzt** – Spielerstunden, Spitze, TPS, Antwortquote und CPU heute gegenüber gestern und demselben Wochentag
   letzte Woche, jeweils von 0 Uhr bis zur jetzigen Uhrzeit (sonst sähe jeder Vormittag wie ein Einbruch aus). Der
   Verlauf hält dafür 8 statt 7 Tage; die Heatmap zeigt weiter genau eine Woche.
+- **Robuster:** Ein Test schickt jeder GET- und POST-Route Müll (Pfade, Überläufe, Steuerzeichen, kaputte Escapes)
+  und leere Formulare – keine antwortet mit einem internen Fehler. Formulare mit mehr als 1000 Feldern werden vor dem
+  Zerlegen abgelehnt (413), Regionskoordinaten der Karte geprüft (400 statt int-Überlauf). Neu bestätigungspflichtig
+  (frische Anmeldung oder Schlüssel): Operator geben, Konsolenbefehle im Zeitplan, Knoten freigeben, Gegenstände
+  entfernen und neue Erreichbarkeits-Ziele.
 - **Bedienung für alle:** Reiterleisten mit Pfeiltasten (Pos1/Ende) und `aria-selected`, **Alt+1…4** wechselt den
   Bereich, **?** zeigt alle Tastaturkürzel, Sprunglink „Zum Inhalt springen“, sichtbarer Fokus auch an Textfeldern,
   Links und Karten, jedes Formularfeld mit Namen für Bildschirmleser (37 Felder hatten nur einen Platzhalter),
