@@ -47,6 +47,12 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+      # Die JARs nur einmal je Pin-Stand laden: Maven Central drosselt geteilte Runner-Adressen (429 am 2026-12-13).
+      # holen.sh prüft auch gecachte Dateien gegen ihren Hash – ein verdorbener Cache macht den Lauf rot, nicht falsch.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: lib/*.jar
+          key: lib-${{ hashFiles('lib/holen.sh') }}
       - name: Server-APIs holen und prüfen
         run: bash lib/holen.sh
       - name: Plugin bauen und testen

@@ -15,7 +15,9 @@
 set -euo pipefail
 
 ZIEL="$(cd "$(dirname "$0")" && pwd)"
-MAVEN=https://repo1.maven.org/maven2
+# repo.maven.apache.org statt repo1.maven.org: Am 2026-12-13 antwortete repo1 dem GitHub-Runner auf sechs Dateien in
+# Folge mit 429 (Lauf 49130555082), während Maven selbst über repo.maven.apache.org im selben Lauf durchkam.
+MAVEN=https://repo.maven.apache.org/maven2
 SPIGOT=https://hub.spigotmc.org/nexus/content/repositories/snapshots/org/spigotmc/spigot-api/1.21.11-R0.2-SNAPSHOT
 
 # Datei | SHA-256 | Quelle
@@ -49,8 +51,9 @@ while IFS='|' read -r datei soll quelle; do
         continue
     fi
     tmp="$pfad.teil"
-    # Nur https, Umleitungen nur zu https (Modrinth und Nexus leiten nicht um, Maven Central auch nicht).
-    if ! curl -fsSL --proto '=https' --proto-redir '=https' --max-redirs 3 --retry 3 -o "$tmp" "$quelle"; then
+    # Nur https, Umleitungen nur zu https. --retry wartet bei 429/503 so lange, wie Retry-After verlangt (ohne
+    # --retry-delay, das diese Angabe überstimmen würde).
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --max-redirs 3 --retry 5 --retry-max-time 120 -o "$tmp" "$quelle"; then
         echo "FEHLT  $datei: Download von $quelle fehlgeschlagen" >&2
         rm -f "$tmp"
         fehler=1
