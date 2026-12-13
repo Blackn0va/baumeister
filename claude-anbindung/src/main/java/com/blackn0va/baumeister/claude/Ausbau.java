@@ -68,8 +68,21 @@ final class Ausbau {
         void interrupt(String sessionId) throws Exception;
     }
 
+    /** Neuester grüner „Prüfen“-Lauf auf main mit seinem Dashboard-Artefakt. digest: „sha256:…“ des ZIPs laut GitHub. */
+    record Build(long runId, String commit, String message, String time, long artifactId, long size, String digest) {
+    }
+
     /** GitHub-REST – im Betrieb GitHubRest, im Test ein Fake. */
     interface Git {
+        /** Neuester erfolgreicher Lauf von pruefen.yml auf main mit Artefakt; leer, wenn keiner da ist. */
+        Optional<Build> latestBuild() throws Exception;
+
+        /**
+         * ZIP des Artefakts – nur, wenn es zu einem Lauf auf main dieses Repos gehört, nicht abgelaufen ist und die
+         * SHA-256 des Downloads zum digest von GitHub passt (sonst Ausnahme).
+         */
+        byte[] artifactZip(long artifactId) throws Exception;
+
         String headSha(String branch) throws Exception;
 
         boolean branchExists(String branch) throws Exception;
@@ -251,6 +264,92 @@ final class Ausbau {
             }
         }
         throw new ClaudeService.Failure(404, "Kein laufender Ausbau mit dieser Kennung.");
+    }
+
+    /** Höchste Größe eines Dashboard-JARs (heute ~460 KB) – Schutz vor einem aufgeblähten oder fremden Artefakt. */
+    static final int MAX_JAR = 30 * 1024 * 1024;
+
+    /** Neueste gebaute Fassung (Einspielen nach dem Merge, 2026-12-13). */
+    synchronized Map<String, Object> build() throws ClaudeService.Failure {
+        if (git.isEmpty()) {
+            throw new ClaudeService.Failure(503, "Kein GitHub-Zeichen hinterlegt.");
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        try {
+            Optional<Build> b = git.get().latestBuild();
+            m.put("vorhanden", b.isPresent());
+            b.ifPresent(x -> {
+                m.put("lauf", x.runId());
+                m.put("commit", x.commit());
+                m.put("nachricht", x.message());
+                m.put("zeit", x.time());
+                m.put("artefakt", x.artifactId());
+                m.put("größe", x.size());
+            });
+            m.put("main", git.get().headSha("main"));
+        } catch (Exception e) {
+            throw new ClaudeService.Failure(502, "GitHub: " + kurz(e));
+        }
+        return m;
+    }
+
+    /**
+     * JAR aus dem Artefakt holen und prüfen: ZIP passt zum digest (GitHubRest), darin genau baumeister-dashboard.jar
+     * und baumeister-dashboard.jar.sha256, die Prüfsumme stimmt. Antwort: jar_base64 und sha256 – das Dashboard prüft
+     * beides noch einmal, bevor der Helfer einspielt (doppelt, weil die Anbindung ein eigener Dienst ist).
+     */
+    synchronized Map<String, Object> fetch(long artifactId) throws ClaudeService.Failure {
+        if (git.isEmpty()) {
+            throw new ClaudeService.Failure(503, "Kein GitHub-Zeichen hinterlegt.");
+        }
+        byte[] zip;
+        try {
+            zip = git.get().artifactZip(artifactId);
+        } catch (Exception e) {
+            String m = kurz(e);
+            throw new ClaudeService.Failure(502, m.contains("403") ? "GitHub verweigert den Download – das Zeichen "
+                    + "braucht zusätzlich „Actions: Read“." : "Artefakt: " + m);
+        }
+        byte[] jar = null;
+        String sum = null;
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+            java.util.zip.ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                byte[] b = in.readNBytes(MAX_JAR + 1);
+                if (b.length > MAX_JAR) {
+                    throw new ClaudeService.Failure(502, "JAR im Artefakt zu groß.");
+                }
+                switch (e.getName()) {
+                    case "baumeister-dashboard.jar" -> jar = b;
+                    case "baumeister-dashboard.jar.sha256" -> sum = new String(b, StandardCharsets.US_ASCII).strip();
+                    default -> throw new ClaudeService.Failure(502, "Unerwartete Datei im Artefakt: " + e.getName());
+                }
+            }
+        } catch (IOException e) {
+            throw new ClaudeService.Failure(502, "Artefakt ist kein lesbares ZIP.");
+        }
+        if (jar == null || sum == null) {
+            throw new ClaudeService.Failure(502, "Artefakt unvollständig (JAR oder Prüfsumme fehlt).");
+        }
+        String hex = sha256(jar);
+        // sha256sum schreibt „<hex>  baumeister-dashboard.jar“.
+        if (!sum.startsWith(hex + " ")) {
+            throw new ClaudeService.Failure(502, "Prüfsumme des JARs passt nicht zur Datei im Artefakt.");
+        }
+        LOG.info("claude | fassung_geholt | artefakt=" + artifactId + " sha256=" + hex.substring(0, 12) + " bytes="
+                + jar.length);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("sha256", hex);
+        m.put("jar_base64", java.util.Base64.getEncoder().encodeToString(jar));
+        return m;
+    }
+
+    static String sha256(byte[] b) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(b));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 fehlt in der JVM", e);
+        }
     }
 
     /** Auftrag an den Agenten. Rein, testbar. */

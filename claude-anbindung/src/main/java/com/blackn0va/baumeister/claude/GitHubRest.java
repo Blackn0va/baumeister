@@ -86,6 +86,94 @@ final class GitHubRest implements Ausbau.Git {
         throw new IOException("GitHub: Antwort ohne html_url");
     }
 
+    /** Host, auf den GitHub Artefakt-Downloads umleitet (gemessen 2026-12-13: productionresultssa15.blob.…). */
+    static final java.util.regex.Pattern BLOB = java.util.regex.Pattern.compile("[a-z0-9]{3,63}\\.blob\\.core\\.windows\\.net");
+    static final int MAX_ZIP = 40 * 1024 * 1024;
+
+    @Override
+    public java.util.Optional<Ausbau.Build> latestBuild() throws Exception {
+        HttpResponse<String> r = send("GET", "/repos/" + repo
+                + "/actions/workflows/pruefen.yml/runs?branch=main&status=success&event=push&per_page=1", null);
+        check(r, 200);
+        if (!(Json.parse(r.body(), 10) instanceof Json.Obj o) || !(o.get("workflow_runs") instanceof Json.Arr runs)
+                || runs.items().isEmpty() || !(runs.items().get(0) instanceof Json.Obj run)) {
+            return java.util.Optional.empty();
+        }
+        long id = num(run.get("id"));
+        String sha = str(run.get("head_sha"));
+        String message = run.get("head_commit") instanceof Json.Obj c ? str(c.get("message")) : "";
+        HttpResponse<String> a = send("GET", "/repos/" + repo + "/actions/runs/" + id + "/artifacts", null);
+        check(a, 200);
+        if (Json.parse(a.body(), 10) instanceof Json.Obj ao && ao.get("artifacts") instanceof Json.Arr list) {
+            for (Json.Value v : list.items()) {
+                if (v instanceof Json.Obj art && ("baumeister-dashboard-" + sha).equals(str(art.get("name")))
+                        && !(art.get("expired") instanceof Json.Bool ex && ex.value())) {
+                    return java.util.Optional.of(new Ausbau.Build(id, sha, message.lines().findFirst().orElse(""),
+                            str(run.get("updated_at")), num(art.get("id")), num(art.get("size_in_bytes")),
+                            str(art.get("digest"))));
+                }
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    @Override
+    public byte[] artifactZip(long artifactId) throws Exception {
+        HttpResponse<String> meta = send("GET", "/repos/" + repo + "/actions/artifacts/" + artifactId, null);
+        check(meta, 200);
+        if (!(Json.parse(meta.body(), 10) instanceof Json.Obj o)) {
+            throw new IOException("GitHub: Artefakt unlesbar");
+        }
+        String name = str(o.get("name"));
+        String digest = str(o.get("digest"));
+        if (!name.startsWith("baumeister-dashboard-") || o.get("expired") instanceof Json.Bool ex && ex.value()
+                || !(o.get("workflow_run") instanceof Json.Obj wr) || !"main".equals(str(wr.get("head_branch")))
+                || !digest.matches("sha256:[0-9a-f]{64}")) {
+            // Nur Dashboard-Artefakte aus Läufen auf main – ein Lauf aus einem Pull-Request-Zweig käme hier nicht durch.
+            throw new IOException("Artefakt nicht von main oder ohne Prüfsumme: " + name);
+        }
+        HttpRequest req = HttpRequest.newBuilder(base.resolve("/repos/" + repo + "/actions/artifacts/" + artifactId
+                + "/zip")).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + token)
+                .header("Accept", "application/vnd.github+json").header("User-Agent", "baumeister-claude").GET().build();
+        HttpResponse<byte[]> z = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
+        byte[] body;
+        if (z.statusCode() == 302) {
+            URI to = URI.create(z.headers().firstValue("Location").orElseThrow(() -> new IOException("302 ohne Ziel")));
+            // Folgen nur zu GitHubs Ablage über https, OHNE Zeichen (die Adresse ist vorab signiert). Wer das Muster
+            // lockert, schickt im schlimmsten Fall einen Download an einen fremden Host.
+            if (!"https".equals(to.getScheme()) || to.getHost() == null || !BLOB.matcher(to.getHost()).matches()) {
+                throw new IOException("Unerwartetes Download-Ziel: " + to.getHost());
+            }
+            HttpResponse<java.io.InputStream> d = http.send(HttpRequest.newBuilder(to).timeout(Duration.ofSeconds(60))
+                    .GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+            try (java.io.InputStream in = d.body()) {
+                if (d.statusCode() != 200) {
+                    throw new IOException("Download " + d.statusCode());
+                }
+                body = in.readNBytes(MAX_ZIP + 1);
+            }
+        } else if (z.statusCode() == 200 && base.getHost() != null && base.getHost().equals("127.0.0.1")) {
+            body = z.body(); // nur im Test: der Fake-Server liefert direkt
+        } else {
+            throw new IOException("GitHub " + z.statusCode());
+        }
+        if (body.length > MAX_ZIP) {
+            throw new IOException("Artefakt zu groß");
+        }
+        if (!("sha256:" + Ausbau.sha256(body)).equals(digest)) {
+            throw new IOException("Download passt nicht zur Prüfsumme von GitHub");
+        }
+        return body;
+    }
+
+    private static String str(Json.Value v) {
+        return v instanceof Json.Str s ? s.value() : "";
+    }
+
+    private static long num(Json.Value v) {
+        return v instanceof Json.Num n ? n.exactLong().orElse(-1L) : -1L;
+    }
+
     private HttpResponse<String> send(String method, String path, String json) throws IOException,
             InterruptedException {
         HttpRequest.Builder b = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(30))

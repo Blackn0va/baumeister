@@ -113,11 +113,24 @@ final class KiLink {
         return ausbauCall("/v1/ausbau/stopp", Json.write(Map.of("id", id)));
     }
 
+    /** Neueste gebaute Fassung auf main (Einspielen nach dem Merge, 2026-12-13). */
+    Map<String, Object> ausbauFassung() throws Dashboard.UserError {
+        return ausbauCall("/v1/ausbau/fassung", null);
+    }
+
+    /** JAR des Artefakts holen (base64 und SHA-256); das Dashboard prüft danach selbst. */
+    Map<String, Object> ausbauHolen(long artifactId) throws Dashboard.UserError {
+        if (artifactId <= 0) {
+            throw new Dashboard.UserError(400, "Ungültige Artefakt-Kennung.");
+        }
+        return ausbauCall("/v1/ausbau/holen", Json.write(Map.of("artefakt", artifactId)));
+    }
+
     private Map<String, Object> ausbauCall(String path, String json) throws Dashboard.UserError {
         if (!claudeConfigured()) {
             throw new Dashboard.UserError(409, "Die Claude-Anbindung ist nicht eingerichtet.");
         }
-        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(claudeUrl + path)).timeout(Duration.ofSeconds(60))
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(claudeUrl + path)).timeout(Duration.ofSeconds(120))
                 .header("Authorization", "Bearer " + claudeToken);
         b = json == null ? b.GET() : b.header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));

@@ -33,6 +33,9 @@ MAX_PLUGIN=104857600
 CLAUDE_SCHLUESSEL=${BAUMEISTER_CLAUDE_SCHLUESSEL:-/etc/baumeister-claude/api.key}
 # GitHub-Zeichen für den Ausbau per Cloud-Agent (2026-12-13), gleiche Behandlung wie der API-Schlüssel.
 GITHUB_ZEICHEN=${BAUMEISTER_GITHUB_ZEICHEN:-/etc/baumeister-claude/github.token}
+# Dashboard-JAR für „Einspielen nach dem Merge“ (2026-12-13); die drei neuesten Vorfassungen bleiben daneben liegen.
+DASHBOARD_JAR=${BAUMEISTER_DASHBOARD_JAR:-/opt/baumeister-dashboard/baumeister-dashboard.jar}
+MAX_DASHBOARD=31457280
 # server.properties (2026-12-08) und ihre Sicherungen; Minecraft-Ordner fürs Aufräumen.
 MINECRAFT=${BAUMEISTER_MINECRAFT:-/srv/minecraft}
 # Neue Datei bekommt den Besitzer ihres Ordners (seit 2026-12-09 läuft Minecraft als Benutzer minecraft statt root,
@@ -153,6 +156,42 @@ case "$zeile" in
         [ -f "$GITHUB_ZEICHEN" ] && : > "$GITHUB_ZEICHEN"
         ausfuehren systemctl restart baumeister-claude.service >/dev/null 2>&1 || true
         echo "Zeichen entfernt"
+        ende 0 ;;
+    "dashboard einspielen "[0-9]*)
+        # Neues Dashboard-JAR als Nutzlast (geholt von GitHub, geprüft in der Claude-Anbindung UND im Dashboard). Der
+        # Helfer glaubt keinem von beiden: ZIP-Kopf, Manifest mit der Main-Class des Dashboards, Größe. Vorfassung
+        # bleibt als .vor-einspielen-<zeit>, die drei neuesten werden behalten. Neustart erst in 4 s per systemd-run –
+        # sonst beendete der Neustart das Dashboard, bevor es die Antwort geschickt hat.
+        n=${zeile#dashboard einspielen }
+        case "$n" in ''|*[!0-9]*) echo "ungültige Länge"; ende 2 ;; esac
+        [ "${#n}" -le 9 ] && [ "$n" -ge 10240 ] && [ "$n" -le "$MAX_DASHBOARD" ] || { echo "Größe außerhalb 10 KB..30 MB"; ende 2; }
+        [ -f "$DASHBOARD_JAR" ] || { echo "Dashboard-JAR fehlt"; ende 1; }
+        tmp=$(mktemp) || ende 1
+        head -c "$n" > "$tmp"
+        if [ "$(stat -c %s "$tmp")" != "$n" ]; then rm -f "$tmp"; echo "Nutzlast unvollständig"; ende 2; fi
+        if [ "$(head -c 4 "$tmp" | od -An -tx1 | tr -d ' \n')" != "504b0304" ]; then
+            rm -f "$tmp"; echo "kein JAR (ZIP-Kopf fehlt)"; ende 2
+        fi
+        if ! unzip -p "$tmp" META-INF/MANIFEST.MF 2>/dev/null | tr -d '\r' \
+                | grep -qx 'Main-Class: com.blackn0va.baumeister.dashboard.Main'; then
+            rm -f "$tmp"; echo "kein Dashboard-JAR (Main-Class fehlt)"; ende 2
+        fi
+        cp -p "$DASHBOARD_JAR" "$DASHBOARD_JAR.vor-einspielen-$(date +%Y%m%d-%H%M%S)" || { rm -f "$tmp"; ende 1; }
+        ls -1t "$DASHBOARD_JAR".vor-einspielen-* 2>/dev/null | tail -n +4 | xargs -r rm -f
+        install -m 0644 "$tmp" "$DASHBOARD_JAR.neu" && mv -f "$DASHBOARD_JAR.neu" "$DASHBOARD_JAR" || { rm -f "$tmp"; ende 1; }
+        rm -f "$tmp"
+        ausfuehren systemd-run --on-active=4 --unit="baumeister-dashboard-einspielen-$$" \
+            systemctl restart baumeister-dashboard.service >/dev/null 2>&1 || true
+        echo "eingespielt: $(sha256sum "$DASHBOARD_JAR" | cut -c1-12) – Neustart in 4 s"
+        ende 0 ;;
+    "dashboard zurueck")  # umlaut-ok: Protokoll nur ASCII
+        letzte=$(ls -1t "$DASHBOARD_JAR".vor-einspielen-* 2>/dev/null | head -n 1)
+        [ -n "$letzte" ] || { echo "keine Vorfassung"; ende 1; }
+        cp -p "$DASHBOARD_JAR" "$DASHBOARD_JAR.vor-einspielen-$(date +%Y%m%d-%H%M%S)-zurueck" || ende 1  # umlaut-ok
+        install -m 0644 "$letzte" "$DASHBOARD_JAR.neu" && mv -f "$DASHBOARD_JAR.neu" "$DASHBOARD_JAR" || ende 1
+        ausfuehren systemd-run --on-active=4 --unit="baumeister-dashboard-zurueck-$$" \
+            systemctl restart baumeister-dashboard.service >/dev/null 2>&1 || true  # umlaut-ok
+        echo "zurückgeholt: $(basename "$letzte") – Neustart in 4 s"
         ende 0 ;;
     "firewall zeigen")
         # Nur lesen: die geladene Eingangsregel für das Test-Center (nft braucht root).

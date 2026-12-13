@@ -375,6 +375,7 @@ final class WebServer {
                 case "leistung" -> json(ex, 200, ok(dash.leistung().status()));
                 case "schutz" -> json(ex, 200, ok(dash.schutz().status()));
                 case "ausbau" -> json(ex, 200, ok(dash.ki().ausbau()));
+                case "ausbau/fassung" -> json(ex, 200, ok(dash.fassung()));
                 case "welt/regeln" -> json(ex, 200, ok(Map.of("regeln", dash.welt().rules())));
                 case "aussen" -> json(ex, 200, ok(dash.aussen().status("ja".equals(q.get("neu")))));
                 case "heute" -> json(ex, 200, ok(today()));
@@ -559,6 +560,9 @@ final class WebServer {
             case "ausbau/start" -> json(ex, 200, ok(dash.ki().ausbauStart(f.get("wunsch"), f.get("obergrenze"), by)));
             case "ausbau/zeichen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.setGitHubToken(f.get("zeichen"),
                     by)));
+            case "ausbau/einspielen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.deployFromGitHub(
+                    longOf(f.get("artefakt"), -1), by)));
+            case "ausbau/zurück" -> json(ex, 200, Map.of("ok", true, "antwort", dash.rollbackDashboard(by)));
             case "ausbau/stopp" -> json(ex, 200, ok(dash.ki().ausbauStop(f.get("id"), by)));
             case "schutz/auswerten" -> json(ex, 200, Map.of("ok", true, "antwort", dash.schutz().evaluate(
                     f.get("stunden"), by)));
@@ -722,7 +726,8 @@ final class WebServer {
             case "passwort", "konto/mcp-neu", "fido/registrieren-start", "fido/registrieren", "fido/entfernen",
                     "fido/nur-schlüssel", "plugins/einspielen", "plugins/zurück", "eigenschaften",
                     "speicher/aufräumen", "ki/schlüssel", "automatik", "plugin/einstellungen",
-                    "schutz/zurücksetzen", "ausbau/start", "ausbau/zeichen" -> true;
+                    "schutz/zurücksetzen", "ausbau/start", "ausbau/zeichen", "ausbau/einspielen",
+                    "ausbau/zurück" -> true;
             case "pakete" -> "einspielen".equals(f.get("aktion"));
             case "plan" -> "rechner".equals(f.get("ziel"));
             default -> false;

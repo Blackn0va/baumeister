@@ -218,6 +218,125 @@ final class Dashboard {
         return t.isEmpty() ? "GitHub-Zeichen entfernt." : "GitHub-Zeichen hinterlegt, die Anbindung startet neu.";
     }
 
+    /** SHA-256 des laufenden Dashboard-JARs (einmal beim ersten Abruf), "" wenn es nicht aus einem JAR läuft. */
+    private String runningSha;
+
+    synchronized String runningSha() {
+        if (runningSha == null) {
+            try {
+                Path jar = Path.of(Dashboard.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+                runningSha = Files.isRegularFile(jar) ? sha256(Files.readAllBytes(jar)) : "";
+            } catch (IOException | java.net.URISyntaxException | SecurityException e) {
+                runningSha = "";
+            }
+        }
+        return runningSha;
+    }
+
+    static String sha256(byte[] b) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(b));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 fehlt", e);
+        }
+    }
+
+    /**
+     * Neueste Fassung von GitHub einspielen (2026-12-13). Kette: Anbindung prüft Herkunft (Lauf auf main), Digest
+     * des ZIPs und Prüfsumme des JARs; hier noch einmal Prüfsumme und Manifest (Main-Class des Dashboards); der Helfer
+     * prüft ZIP-Kopf und Manifest ein drittes Mal und hebt die Vorfassung auf. Keiner glaubt dem anderen – ein
+     * übernommener Dienst allein bekommt so kein fremdes JAR auf den Server (OWASP A08).
+     */
+    String deployFromGitHub(long artifactId, String by) throws UserError, IOException {
+        // Nur die neueste grüne Fassung von main – kein beliebiges älteres Artefakt (Rückschritt nur über „zurück“).
+        Map<String, Object> latest = ki.ausbauFassung();
+        if (!(latest.get("artefakt") instanceof Number a) || a.longValue() != artifactId
+                || !(latest.get("commit") instanceof String commit)) {
+            throw new UserError(409, "Das ist nicht die neueste Fassung von main – Seite neu laden.");
+        }
+        Map<String, Object> got = ki.ausbauHolen(artifactId);
+        if (!(got.get("jar_base64") instanceof String b64) || !(got.get("sha256") instanceof String sha)) {
+            throw new UserError(502, "Antwort ohne JAR.");
+        }
+        byte[] jar;
+        try {
+            jar = java.util.Base64.getDecoder().decode(b64);
+        } catch (IllegalArgumentException e) {
+            throw new UserError(502, "JAR nicht lesbar.");
+        }
+        checkDashboardJar(jar, sha);
+        if (sha.equals(runningSha())) {
+            throw new UserError(409, "Diese Fassung läuft schon.");
+        }
+        LOG.warning("dashboard | einspielen | von=" + by + " artefakt=" + artifactId + " sha256=" + sha.substring(0, 12)
+                + " bytes=" + jar.length);
+        // Vorher merken, was gleich läuft – nach dem Neustart vergleicht fassung() die Prüfsumme und kennt so den Commit.
+        Path state = cfg.accessFile().toAbsolutePath().getParent().resolve("eingespielt.properties");
+        java.util.Properties p = new java.util.Properties();
+        p.setProperty("sha256", sha);
+        p.setProperty("commit", commit);
+        p.setProperty("zeit_ms", Long.toString(clock.millis()));
+        p.setProperty("von", by);
+        try (java.io.Writer w = Files.newBufferedWriter(state, java.nio.charset.StandardCharsets.UTF_8)) {
+            p.store(w, "Zuletzt aus GitHub eingespielt (Dashboard)");
+        }
+        Commands.Result r = helper.call("dashboard einspielen " + jar.length, jar);
+        if (!r.ok()) {
+            throw new UserError(502, "Helfer meldet: " + r.output().strip());
+        }
+        return r.output().strip();
+    }
+
+    /** Was läuft und was es Neues gibt: laufende Prüfsumme, ggf. Commit (wenn aus GitHub eingespielt). */
+    Map<String, Object> fassung() throws UserError {
+        Map<String, Object> m = new java.util.LinkedHashMap<>(ki.ausbauFassung());
+        String running = runningSha();
+        m.put("laufend", running);
+        Path state = cfg.accessFile().toAbsolutePath().getParent().resolve("eingespielt.properties");
+        if (Files.isRegularFile(state)) {
+            java.util.Properties p = new java.util.Properties();
+            try (java.io.Reader r = Files.newBufferedReader(state, java.nio.charset.StandardCharsets.UTF_8)) {
+                p.load(r);
+                if (running.equals(p.getProperty("sha256"))) {
+                    m.put("laufend_commit", p.getProperty("commit", ""));
+                    m.put("eingespielt_ms", Long.parseLong(p.getProperty("zeit_ms", "0")));
+                }
+            } catch (IOException | NumberFormatException e) {
+                // Unlesbar: dann eben ohne Commit – nur Anzeige.
+                m.put("laufend_commit", "");
+            }
+        }
+        return m;
+    }
+
+    /** Prüfsumme und Manifest eines Dashboard-JARs. Rein, testbar. */
+    static void checkDashboardJar(byte[] jar, String expectedSha) throws UserError {
+        if (jar.length < 10_240 || jar.length > 30 * 1024 * 1024) {
+            throw new UserError(502, "JAR-Größe unplausibel.");
+        }
+        if (!sha256(jar).equals(expectedSha)) {
+            throw new UserError(502, "Prüfsumme passt nicht – nicht eingespielt.");
+        }
+        try (java.util.jar.JarInputStream in = new java.util.jar.JarInputStream(new java.io.ByteArrayInputStream(jar))) {
+            java.util.jar.Manifest mf = in.getManifest();
+            if (mf == null || !"com.blackn0va.baumeister.dashboard.Main".equals(
+                    mf.getMainAttributes().getValue("Main-Class"))) {
+                throw new UserError(502, "Kein Dashboard-JAR (Main-Class fehlt).");
+            }
+        } catch (IOException e) {
+            throw new UserError(502, "JAR nicht lesbar.");
+        }
+    }
+
+    String rollbackDashboard(String by) throws UserError, IOException {
+        LOG.warning("dashboard | einspielen_zurück | von=" + by);
+        Commands.Result r = helper.call("dashboard zurueck"); // umlaut-ok: Helfer-Protokoll ASCII
+        if (!r.ok()) {
+            throw new UserError(502, "Helfer meldet: " + r.output().strip());
+        }
+        return r.output().strip();
+    }
+
     PluginAdmin plugin() {
         return plugin;
     }

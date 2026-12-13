@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Einspielen nach dem Merge:** Der neue Workflow „Prüfen“ baut und testet Dashboard und Claude-Anbindung bei
+  jedem Pull Request und legt auf main das Dashboard-JAR samt SHA-256 ab. Auf der Ausbau-Seite zeigt das Dashboard,
+  welcher Commit läuft und was auf main neu ist; „Einspielen“ holt genau dieses JAR (nur Läufe auf main, Prüfsumme
+  von GitHub, Prüfsumme im Artefakt, Manifest – dreifach geprüft: Anbindung, Dashboard, Helfer), sichert die
+  Vorfassung (die drei neuesten bleiben) und startet das Dashboard neu. „Vorige Fassung zurück“ holt sie wieder.
 - **Dashboard ausbauen mit Claude:** Unter *MCP & KI → Ausbau* einen Wunsch eintippen – ein Claude-Agent arbeitet
   in Anthropics Cloud (Managed Agents) am Repo, baut, testet und öffnet einen Pull Request. Kosten aus dem
   Claude-Guthaben mit harter Obergrenze je Lauf (1–50 USD, vorher im Monatsbudget reserviert), ein Lauf zur Zeit,

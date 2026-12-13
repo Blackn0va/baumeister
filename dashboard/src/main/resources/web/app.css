@@ -530,3 +530,8 @@ button.gefahr:hover { background: #3a1d20; }
 .ab-text { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel2); border-radius: 0.45rem;
            padding: 0.6rem 0.75rem; font-size: 0.84rem; max-height: 22rem; overflow: auto; }
 @media (prefers-reduced-motion: reduce) { .ab-chip.läuft { animation: none; } }
+.ab-fassung { display: grid; gap: 0.7rem; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+              margin-bottom: 0.7rem; }
+.ab-fassung > div { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.6rem 0.8rem; border-radius: 0.6rem;
+                    background: var(--panel2); border: 1px solid var(--linie); }
+.ab-fassung strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; }

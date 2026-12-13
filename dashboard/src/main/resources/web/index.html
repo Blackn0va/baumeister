@@ -700,6 +700,18 @@
         </form>
       </article>
       <article class="karte breit">
+        <h2>Fassung auf dev01 <small id="ab-fassung-stand" class="neben"></small></h2>
+        <p class="neben lg-hilfe">Nach einem Merge baut GitHub das Dashboard und prüft es (Workflow „Prüfen“). „Einspielen“ holt genau dieses JAR – geprüft über die Prüfsumme von GitHub, die Prüfsumme im Artefakt und das Manifest – und startet das Dashboard neu. Die vorige Fassung bleibt liegen und kommt mit „Zurück“ wieder.</p>
+        <div class="ab-fassung">
+          <div><small class="neben">läuft</small><strong id="ab-laufend">–</strong></div>
+          <div><small class="neben">neueste auf main</small><strong id="ab-neu">–</strong><small id="ab-neu-text" class="neben"></small></div>
+        </div>
+        <div class="zeile">
+          <button id="ab-einspielen" class="primär" disabled>Einspielen</button>
+          <button id="ab-zurück" class="leise">Vorige Fassung zurück</button>
+        </div>
+      </article>
+      <article class="karte breit">
         <h2>GitHub-Zeichen <small class="neben">einmalig, für den Agenten und den Pull Request</small></h2>
         <p class="neben lg-hilfe">Auf GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate. Repository access: <strong>Only select repositories</strong> → Blackn0va/baumeister. Permissions: <strong>Contents</strong> und <strong>Pull requests</strong> auf „Read and write“. Das Zeichen landet nur auf dev01 (0600 root), der Agent selbst sieht es nie.</p>
         <form id="ab-zeichen-form" class="zeile">

@@ -92,8 +92,50 @@ $('ab-zeichen-weg').addEventListener('click', async (e) => {
   aktion(e.target, async () => { const r = await api('ausbau/zeichen', { zeichen: '' }); setTimeout(ladeAusbau, 4000); return r.antwort; });
 });
 
+// ---------------------------------------------------------------- Fassung einspielen (2026-12-13)
+
+ab.fassung = null;
+
+async function ladeFassung() {
+  let f;
+  try { f = await api('ausbau/fassung'); } catch (e) { $('ab-fassung-stand').textContent = e.message; $('ab-einspielen').disabled = true; return; }
+  ab.fassung = f;
+  $('ab-laufend').textContent = f.laufend_commit ? f.laufend_commit.slice(0, 7) : (f.laufend ? 'von Hand eingespielt (' + f.laufend.slice(0, 7) + '…)' : '–');
+  if (!f.vorhanden) {
+    $('ab-neu').textContent = '–';
+    $('ab-neu-text').textContent = 'noch kein grüner Lauf auf main';
+    $('ab-einspielen').disabled = true;
+    return;
+  }
+  const aktuell = f.laufend_commit && f.laufend_commit === f.commit;
+  $('ab-neu').textContent = f.commit.slice(0, 7);
+  $('ab-neu-text').textContent = f.nachricht + ' · ' + new Date(f.zeit).toLocaleString('de-DE') + (f.main !== f.commit ? ' · main ist schon weiter (Lauf noch nicht fertig?)' : '');
+  $('ab-fassung-stand').textContent = aktuell ? '✓ aktuell' : 'neue Fassung verfügbar';
+  $('ab-einspielen').disabled = !!aktuell;
+}
+
+$('ab-einspielen').addEventListener('click', async (e) => {
+  const f = ab.fassung;
+  if (!f || !f.vorhanden) return;
+  if (!await frage('Dashboard ' + f.commit.slice(0, 7) + ' einspielen?', '„' + f.nachricht + '“ – das Dashboard startet danach neu und ist ein paar Sekunden weg. Die jetzige Fassung bleibt als Vorfassung liegen.', 'Einspielen')) return;
+  aktion(e.target, async () => {
+    const r = await api('ausbau/einspielen', { artefakt: String(f.artefakt) });
+    setTimeout(() => location.reload(), 12000);
+    return r.antwort + ' – Seite lädt in 12 s neu.';
+  });
+});
+$('ab-zurück').addEventListener('click', async (e) => {
+  if (!await frage('Vorige Fassung zurückholen?', 'Das Dashboard startet danach mit der Fassung von vor dem letzten Einspielen neu.', 'Zurückholen')) return;
+  aktion(e.target, async () => {
+    const r = await api('ausbau/zurück', {});
+    setTimeout(() => location.reload(), 12000);
+    return r.antwort + ' – Seite lädt in 12 s neu.';
+  });
+});
+
 function starteAusbau() {
   ladeAusbau();
+  ladeFassung();
   clearInterval(ab.timer);
   ab.timer = setInterval(() => {
     if (zustand.reiter !== 'ausbau') { clearInterval(ab.timer); ab.timer = null; return; }

@@ -36,6 +36,8 @@ import java.util.logging.Logger;
  *   GET  /v1/ausbau         → Läufe des Cloud-Agenten (Ausbau, 2026-12-13), nur Dashboard
  *   POST /v1/ausbau/start   → {"wunsch","obergrenze_usd"} → neuer Lauf, nur Dashboard
  *   POST /v1/ausbau/stopp   → {"id"} → laufenden Lauf anhalten, nur Dashboard
+ *   GET  /v1/ausbau/fassung → neuester grüner Prüfen-Lauf auf main mit Dashboard-Artefakt
+ *   POST /v1/ausbau/holen   → {"artefakt"} → geprüftes JAR (base64) und SHA-256 fürs Einspielen
  * </pre>
  * Zwei Zeichen: das des Dashboards (alles) und eines für das Baumeister-Plugin (zugang.plugin, nur stand und plan).
  * Getrennt, damit das Plugin – es läuft als Teil des Minecraft-Servers – nie das Zeichen des Dashboards hält, und damit
@@ -233,7 +235,14 @@ public final class Main {
                 send(ex, 200, Map.of("ok", true, "fehlt", ausbau.missing(), "läufe", ausbau.list()));
                 return;
             }
-            if (!method.equals("POST") || !(path.equals("/v1/ausbau/start") || path.equals("/v1/ausbau/stopp"))) {
+            if (path.equals("/v1/ausbau/fassung") && method.equals("GET")) {
+                Map<String, Object> m = new LinkedHashMap<>(ausbau.build());
+                m.put("ok", true);
+                send(ex, 200, m);
+                return;
+            }
+            if (!method.equals("POST") || !(path.equals("/v1/ausbau/start") || path.equals("/v1/ausbau/stopp")
+                    || path.equals("/v1/ausbau/holen"))) {
                 send(ex, 404, Map.of("ok", false, "fehler", "Unbekannt."));
                 return;
             }
@@ -248,7 +257,15 @@ public final class Main {
             if (!(Json.parse(new String(body, StandardCharsets.UTF_8), 4) instanceof Json.Obj o)) {
                 throw new ClaudeService.Failure(400, "JSON-Objekt erwartet.");
             }
-            if (path.equals("/v1/ausbau/start")) {
+            if (path.equals("/v1/ausbau/holen")) {
+                long id = o.get("artefakt") instanceof Json.Num n ? n.exactLong().orElse(-1) : -1;
+                if (id <= 0) {
+                    throw new ClaudeService.Failure(400, "Artefakt-Kennung fehlt.");
+                }
+                Map<String, Object> m = new LinkedHashMap<>(ausbau.fetch(id));
+                m.put("ok", true);
+                send(ex, 200, m);
+            } else if (path.equals("/v1/ausbau/start")) {
                 long usd = o.get("obergrenze_usd") instanceof Json.Num n ? n.exactLong().orElse(-1) : -1;
                 send(ex, 200, Map.of("ok", true, "lauf", ausbau.start(str(o, "wunsch"), usd)));
             } else {

@@ -96,6 +96,34 @@ class AusbauTest {
             prs.add(b + "|" + title + "|" + body);
             return "https://github.com/Blackn0va/baumeister/pull/" + prs.size();
         }
+
+        byte[] zip;
+
+        @Override
+        public Optional<Ausbau.Build> latestBuild() {
+            return Optional.of(new Ausbau.Build(7, "c0ffee", "feat: etwas", "2026-12-13T13:07:52Z", 99, 1234, "x"));
+        }
+
+        @Override
+        public byte[] artifactZip(long id) {
+            return zip;
+        }
+    }
+
+    /** ZIP wie das Artefakt von pruefen.yml: JAR und „<hex>  baumeister-dashboard.jar“. */
+    static byte[] artifact(byte[] jar, String sumLine, String extra) throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(out)) {
+            z.putNextEntry(new java.util.zip.ZipEntry("baumeister-dashboard.jar"));
+            z.write(jar);
+            z.putNextEntry(new java.util.zip.ZipEntry("baumeister-dashboard.jar.sha256"));
+            z.write(sumLine.getBytes(StandardCharsets.US_ASCII));
+            if (extra != null) {
+                z.putNextEntry(new java.util.zip.ZipEntry(extra));
+                z.write(1);
+            }
+        }
+        return out.toByteArray();
     }
 
     private final MutableClock clock = new MutableClock();
@@ -199,6 +227,67 @@ class AusbauTest {
         // Nur alle 15 s neu fragen – derselbe Abruf direkt danach geht nicht an die Cloud.
         cloud.info = new Ausbau.Info("running", "", 0, List.of());
         assertEquals("budget_reached", a.list().get(0).get("stopp"));
+    }
+
+    @Test
+    void fetchChecksTheJarAgainstItsChecksumFile() throws Exception {
+        Ausbau a = ausbau(budget(90));
+        byte[] jar = "PK-fake-jar".getBytes(StandardCharsets.US_ASCII);
+        String hex = Ausbau.sha256(jar);
+        git.zip = artifact(jar, hex + "  baumeister-dashboard.jar\n", null);
+        Map<String, Object> m = a.fetch(99);
+        assertEquals(hex, m.get("sha256"));
+        assertEquals("PK-fake-jar", new String(java.util.Base64.getDecoder().decode((String) m.get("jar_base64")),
+                StandardCharsets.US_ASCII));
+        git.zip = artifact(jar, "0".repeat(64) + "  baumeister-dashboard.jar\n", null);
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.fetch(99)).getMessage().contains("Prüfsumme"));
+        git.zip = artifact(jar, hex + "  baumeister-dashboard.jar\n", "boese.sh");
+        assertTrue(assertThrows(ClaudeService.Failure.class, () -> a.fetch(99)).getMessage().contains("boese.sh"));
+        git.zip = "kein zip".getBytes(StandardCharsets.US_ASCII);
+        assertThrows(ClaudeService.Failure.class, () -> a.fetch(99));
+        assertEquals("c0ffee", a.build().get("commit"));
+    }
+
+    @Test
+    void gitHubRestOnlyTakesMainArtifactsWithMatchingDigest() throws Exception {
+        byte[] zip = "das-zip".getBytes(StandardCharsets.US_ASCII);
+        String digest = "sha256:" + Ausbau.sha256(zip);
+        java.util.Map<String, String> meta = new java.util.concurrent.ConcurrentHashMap<>();
+        meta.put("5", "{\"name\":\"baumeister-dashboard-abc\",\"expired\":false,\"digest\":\"" + digest
+                + "\",\"workflow_run\":{\"head_branch\":\"main\"}}");
+        meta.put("6", "{\"name\":\"baumeister-dashboard-abc\",\"expired\":false,\"digest\":\"" + digest
+                + "\",\"workflow_run\":{\"head_branch\":\"ausbau/x\"}}");
+        meta.put("7", "{\"name\":\"baumeister-dashboard-abc\",\"expired\":false,\"digest\":\"sha256:"
+                + "0".repeat(64) + "\",\"workflow_run\":{\"head_branch\":\"main\"}}");
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 4);
+        s.createContext("/", ex -> {
+            String path = ex.getRequestURI().getPath();
+            byte[] b;
+            int code = 200;
+            if (path.matches("/repos/o/r/actions/artifacts/\\d+")) {
+                b = meta.getOrDefault(path.substring(path.lastIndexOf('/') + 1), "{}").getBytes(StandardCharsets.UTF_8);
+            } else if (path.matches("/repos/o/r/actions/artifacts/\\d+/zip")) {
+                b = zip;
+            } else {
+                code = 404;
+                b = "{}".getBytes(StandardCharsets.UTF_8);
+            }
+            ex.sendResponseHeaders(code, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        s.start();
+        try {
+            GitHubRest g = new GitHubRest(URI.create("http://127.0.0.1:" + s.getAddress().getPort()), "o/r", "tok");
+            assertEquals("das-zip", new String(g.artifactZip(5), StandardCharsets.US_ASCII));
+            assertTrue(assertThrows(Exception.class, () -> g.artifactZip(6)).getMessage().contains("nicht von main"));
+            assertTrue(assertThrows(Exception.class, () -> g.artifactZip(7)).getMessage().contains("Prüfsumme"));
+            assertTrue(GitHubRest.BLOB.matcher("productionresultssa15.blob.core.windows.net").matches());
+            assertFalse(GitHubRest.BLOB.matcher("evil.example.net").matches());
+            assertFalse(GitHubRest.BLOB.matcher("x.blob.core.windows.net.evil.example").matches());
+        } finally {
+            s.stop(0);
+        }
     }
 
     @Test
