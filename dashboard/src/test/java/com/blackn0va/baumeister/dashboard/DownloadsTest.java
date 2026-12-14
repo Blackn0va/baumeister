@@ -133,7 +133,7 @@ class DownloadsTest {
         assertTrue(out.endsWith("#ende 0\n"), out);
         assertTrue(out.contains("systemd-run") && out.contains("--unit=baumeister-download-20261214-093000-abcd"), out);
         assertTrue(out.contains("RuntimeMaxSec=1800") && out.contains("MemoryMax=512M"), out);
-        assertTrue(out.contains("IPAddressDeny=localhost") && out.contains("192.168.0.0/16"), out);
+        assertTrue(out.contains("IPAddressDeny=0.0.0.0/8") && out.contains("127.0.0.0/8") && out.contains("::1/128") && out.contains("192.168.0.0/16"), out);
         assertTrue(out.contains("IPAddressAllow=192.168.178.1 ") && !out.contains("evil"), "nur gültige Nameserver");
         assertTrue(out.contains("--batch-file url.txt") && out.contains("height<=1080"), out);
         assertFalse(out.contains("https://example.com/x"), "die Adresse geht nie über die Befehlszeile");

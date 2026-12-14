@@ -210,6 +210,9 @@ case "$zeile" in
         # Ordner hätte dann eine beliebige Datei beschrieben.
         # Netz: Heimnetz, localhost und link-local gesperrt (SSRF, OWASP A10), erlaubt bleiben nur die Nameserver aus
         # /etc/resolv.conf – ohne sie löst yt-dlp keinen Namen auf. Die Sperre greift auch bei Weiterleitungen.
+        # FALLE (gemessen 2026-12-14 auf dev01): systemd-run -p nimmt die Kürzel localhost/link-local/multicast NICHT
+        # („Failed to parse IP address prefix“) – nur Adressbereiche. Und ohne die Prüfung von systemd-run meldete der
+        # Helfer trotzdem „gestartet“.
         read -r _ _ id art min rest <<< "$zeile"
         [ -z "${rest:-}" ] || { echo "zu viele Angaben"; ende 2; }
         [[ "$id" =~ ^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$ ]] || { echo "ungültige Kennung"; ende 2; }
@@ -236,7 +239,7 @@ case "$zeile" in
             -p ProtectClock=yes -p ProtectHostname=yes -p RestrictSUIDSGID=yes -p LockPersonality=yes \
             -p RestrictNamespaces=yes -p CapabilityBoundingSet= -p "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" \
             -p ReadWritePaths="$job" \
-            -p "IPAddressDeny=localhost link-local multicast 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16 fc00::/7" \
+            -p "IPAddressDeny=0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 ::1/128 fc00::/7 fe80::/10 ff00::/8" \
             -p "IPAddressAllow=$dns" \
             -E HOME="$job" -E XDG_CACHE_HOME="$job/.cache" -E LC_ALL=C.UTF-8 \
             /bin/sh -c 'exec >>ausgabe.log 2>&1; "$@"; echo $? > ende' sh \
@@ -244,7 +247,8 @@ case "$zeile" in
             --no-mtime --newline --no-colors --socket-timeout 30 --retries 5 --max-filesize 8G \
             --playlist-items 1:20 --hls-use-mpegts \
             --progress-template 'download:[fortschritt] %(progress._percent_str)s %(progress._speed_str)s %(progress._eta_str)s' \
-            -o '%(title).80B [%(id)s].%(ext)s' "${fmt[@]}" --batch-file url.txt
+            -o '%(title).80B [%(id)s].%(ext)s' "${fmt[@]}" --batch-file url.txt \
+            || { echo "Start gescheitert"; ende 1; }
         echo "gestartet: $id"
         ende 0 ;;
     "download stopp "*)
