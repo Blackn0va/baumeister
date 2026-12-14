@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Downloads (Werkstatt):** Jeden Link laden – Videos, Livestreams, Seiten mit eingebettetem Video, direkte Dateien
+  und HLS/DASH – mit yt-dlp auf dev01, danach im Browser herunterladen. Qualität (beste, bis 1080p/720p, nur Ton als
+  mp3) und Höchstdauer (Livestreams werden höchstens so lange aufgenommen) wählbar, Fortschritt live, Anhalten und
+  Löschen. Jeder Download läuft als eigene, abgeschottete systemd-Einheit (512 MB, niedrige Priorität, kein Zugriff
+  aufs Heimnetz). yt-dlp liegt unter /opt/yt-dlp und wird per Knopf nur ersetzt, wenn Signatur und Prüfsumme stimmen.
 - **Ausbau mergen im Dashboard:** Fertige Läufe mit Pull Request haben einen Knopf „Mergen“. Die Claude-Anbindung
   mergt nur, wenn der PR offen ist, zum Zweig des Laufs gehört, GitHub ihn als konfliktfrei meldet und alle Prüfungen
   grün sind – und genau den geprüften Stand (Squash). Damit geht der ganze Weg Wunsch → PR → Merge → Einspielen im

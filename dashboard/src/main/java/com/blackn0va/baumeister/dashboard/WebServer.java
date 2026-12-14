@@ -69,6 +69,7 @@ final class WebServer {
             Map.entry("/schutz.js", new String[] {"/web/schutz.js", "text/javascript; charset=utf-8"}),
             Map.entry("/ausbau.js", new String[] {"/web/ausbau.js", "text/javascript; charset=utf-8"}),
             Map.entry("/bilanz.js", new String[] {"/web/bilanz.js", "text/javascript; charset=utf-8"}),
+            Map.entry("/downloads.js", new String[] {"/web/downloads.js", "text/javascript; charset=utf-8"}),
             Map.entry("/app.css", new String[] {"/web/app.css", "text/css; charset=utf-8"}),
             Map.entry("/favicon.svg", new String[] {"/web/favicon.svg", "image/svg+xml"}),
             // Web-App fürs Handy (2026-12-09): Manifest und Icons, ohne Anmeldung abrufbar wie favicon.svg – Chrome
@@ -408,6 +409,8 @@ final class WebServer {
                 case "ausbau" -> json(ex, 200, ok(dash.ki().ausbau()));
                 case "ausbau/fassung" -> json(ex, 200, ok(dash.fassung()));
                 case "ausbau/plugin-fassung" -> json(ex, 200, ok(dash.pluginFassung()));
+                case "downloads" -> json(ex, 200, ok(dash.downloads().overview()));
+                case "downloads/datei" -> downloadFile(ex, q.get("id"), q.get("name"), by);
                 case "welt/regeln" -> json(ex, 200, ok(Map.of("regeln", dash.welt().rules())));
                 case "aussen" -> json(ex, 200, ok(dash.aussen().status("ja".equals(q.get("neu")))));
                 case "heute" -> json(ex, 200, ok(today()));
@@ -611,6 +614,13 @@ final class WebServer {
             case "ausbau/plugin-einspielen" -> json(ex, 200, Map.of("ok", true, "antwort",
                     dash.deployPluginFromGitHub(longOf(f.get("artefakt"), -1), (int) longOf(f.get("vorlauf"), -1), by)));
             case "ausbau/stopp" -> json(ex, 200, ok(dash.ki().ausbauStop(f.get("id"), by)));
+            case "downloads/start" -> json(ex, 200, ok(dash.downloads().start(f.get("url"), f.getOrDefault("art",
+                    "beste"), (int) longOf(f.get("minuten"), 120), by)));
+            case "downloads/stopp" -> json(ex, 200, Map.of("ok", true, "antwort", dash.downloads().stop(f.get("id"),
+                    by)));
+            case "downloads/löschen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.downloads().delete(
+                    f.get("id"), by)));
+            case "downloads/werkzeug" -> json(ex, 200, Map.of("ok", true, "antwort", dash.downloads().updateTool(by)));
             case "ausbau/mergen" -> json(ex, 200, ok(dash.ki().ausbauMergen(f.get("id"), by)));
             case "schutz/auswerten" -> json(ex, 200, Map.of("ok", true, "antwort", dash.schutz().evaluate(
                     f.get("stunden"), by)));
@@ -775,7 +785,7 @@ final class WebServer {
                     "fido/nur-schlüssel", "plugins/einspielen", "plugins/zurück", "eigenschaften",
                     "speicher/aufräumen", "ki/schlüssel", "automatik", "plugin/einstellungen",
                     "schutz/zurücksetzen", "ausbau/start", "ausbau/zeichen", "ausbau/einspielen",
-                    "ausbau/zurück", "ausbau/plugin-einspielen", "ausbau/mergen" -> true;
+                    "ausbau/zurück", "ausbau/plugin-einspielen", "ausbau/mergen", "downloads/werkzeug" -> true;
             case "pakete" -> "einspielen".equals(f.get("aktion"));
             case "plan" -> "rechner".equals(f.get("ziel"));
             // Nachgezogen 2026-12-13 (Ausbau Robustheit), je mit Grund:
@@ -1153,6 +1163,26 @@ final class WebServer {
         } catch (Dashboard.UserError e) {
             json(ex, e.status, Map.of("ok", false, "fehler", e.getMessage()));
         }
+    }
+
+    /**
+     * Geladene Datei an den Browser (2026-12-14). GET mit Sitzung, nur lesend – deshalb ohne CSRF-Zeichen, wie die
+     * übrigen GET-Routen. Dateiname nur aus der Auflistung (Downloads.file), im Header nur ASCII: Die Dateinamen
+     * kommen dank --restrict-filenames schon so von yt-dlp, filename* trägt sie zusätzlich kodiert.
+     */
+    private void downloadFile(HttpExchange ex, String id, String name, String by) throws IOException,
+            Dashboard.UserError {
+        Path f = dash.downloads().file(id, name);
+        String ascii = name.replaceAll("[^A-Za-z0-9._+\\-\\[\\] ]", "_");
+        ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
+        ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + ascii + "\"; filename*=UTF-8''"
+                + java.net.URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20"));
+        long size = Files.size(f);
+        ex.sendResponseHeaders(200, size);
+        try (OutputStream out = ex.getResponseBody()) {
+            Files.copy(f, out);
+        }
+        LOG.info("dashboard | download_abgerufen | von=" + by + " id=" + id + " bytes=" + size);
     }
 
     private Optional<Sessions.Session> session(HttpExchange ex) {

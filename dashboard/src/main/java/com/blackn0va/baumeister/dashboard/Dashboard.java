@@ -67,6 +67,7 @@ final class Dashboard {
     private final Leistung leistung;
     private final Schutz schutz;
     private final Aussen aussen;
+    private final Downloads downloads;
 
     private final Cache<List<Map<String, String>>> services;
     private final Cache<Map<String, Object>> minecraft;
@@ -100,6 +101,8 @@ final class Dashboard {
                 return ""; // ohne lesbare Plugin-Konfiguration: Prüfung ohne Namen
             }
         });
+        this.downloads = new Downloads(cfg.accessFile().toAbsolutePath().getParent().resolve("downloads"), clock,
+                helper);
         this.services = new Cache<>(clock, Duration.ofSeconds(3), this::readServices);
         this.minecraft = new Cache<>(clock, Duration.ofSeconds(5), this::readMinecraft);
         this.packages = new Cache<>(clock, Duration.ofMinutes(10), this::readPackages);
@@ -119,6 +122,10 @@ final class Dashboard {
 
     Map<String, Object> minecraftNow() {
         return minecraft.get();
+    }
+
+    Downloads downloads() {
+        return downloads;
     }
 
     PluginVerwaltung plugins() {

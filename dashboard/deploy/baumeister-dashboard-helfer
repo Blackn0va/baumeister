@@ -36,6 +36,14 @@ GITHUB_ZEICHEN=${BAUMEISTER_GITHUB_ZEICHEN:-/etc/baumeister-claude/github.token}
 # Dashboard-JAR für „Einspielen nach dem Merge“ (2026-12-13); die drei neuesten Vorfassungen bleiben daneben liegen.
 DASHBOARD_JAR=${BAUMEISTER_DASHBOARD_JAR:-/opt/baumeister-dashboard/baumeister-dashboard.jar}
 MAX_DASHBOARD=31457280
+# Link-Downloader (2026-12-14): Aufträge legt das Dashboard in seinem Zustandsordner an, yt-dlp liegt gepinnt unter
+# /opt/yt-dlp (aktualisiert nur „download werkzeug“, mit Signaturprüfung). Gegenstück: Downloads.java.
+DOWNLOADS=${BAUMEISTER_DOWNLOADS:-/var/lib/baumeister-dashboard/downloads}
+YTDLP_DIR=${BAUMEISTER_YTDLP_DIR:-/opt/yt-dlp}
+RESOLV=${BAUMEISTER_RESOLV:-/etc/resolv.conf}
+# Fingerabdruck des Signierschlüssels von yt-dlp (Simon Sawicki, rsa4096 2023-02-26), am 2026-12-14 aus public.key im
+# Repo gelesen und gegen die Signatur von Release 2026.12.12 geprüft. Wer ihn ändert, vertraut einem anderen Schlüssel.
+YTDLP_FPR=AC0CBBE6848D6A873464AF4E57CF65933B5A7581
 # server.properties (2026-12-08) und ihre Sicherungen; Minecraft-Ordner fürs Aufräumen.
 MINECRAFT=${BAUMEISTER_MINECRAFT:-/srv/minecraft}
 # Neue Datei bekommt den Besitzer ihres Ordners (seit 2026-12-09 läuft Minecraft als Benutzer minecraft statt root,
@@ -193,6 +201,95 @@ case "$zeile" in
         ausfuehren systemd-run --on-active=4 --timer-property=AccuracySec=1s --unit="baumeister-dashboard-zurueck-$$" \
             systemctl restart baumeister-dashboard.service >/dev/null 2>&1 || true  # umlaut-ok
         echo "zurückgeholt: $(basename "$letzte") – Neustart in 4 s"
+        ende 0 ;;
+    "download start "*)
+        # „download start <id> <art> <minuten>“ – startet yt-dlp als eigene, abgeschottete Einheit unter dem Benutzer,
+        # dem der Download-Ordner gehört (das Dashboard). Der Helfer liest dabei KEINE Datei aus dem Auftragsordner:
+        # url.txt liest yt-dlp selbst (--batch-file), die Ausgabe leitet die Shell der Einheit um – beides schon ohne
+        # Rechte. Vorher geprüft (2026-12-14): StandardOutput=append: würde PID 1 als root öffnen lassen, ein Symlink im
+        # Ordner hätte dann eine beliebige Datei beschrieben.
+        # Netz: Heimnetz, localhost und link-local gesperrt (SSRF, OWASP A10), erlaubt bleiben nur die Nameserver aus
+        # /etc/resolv.conf – ohne sie löst yt-dlp keinen Namen auf. Die Sperre greift auch bei Weiterleitungen.
+        read -r _ _ id art min rest <<< "$zeile"
+        [ -z "${rest:-}" ] || { echo "zu viele Angaben"; ende 2; }
+        [[ "$id" =~ ^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$ ]] || { echo "ungültige Kennung"; ende 2; }
+        [[ "$min" =~ ^[0-9]{1,3}$ ]] && [ "$min" -ge 1 ] && [ "$min" -le 360 ] || { echo "Dauer 1..360"; ende 2; }
+        case "$art" in
+            beste) fmt=(-f 'bv*+ba/b' --merge-output-format mp4) ;;
+            1080) fmt=(-f 'bv*[height<=1080]+ba/b[height<=1080]/b' --merge-output-format mp4) ;;
+            720) fmt=(-f 'bv*[height<=720]+ba/b[height<=720]/b' --merge-output-format mp4) ;;
+            audio) fmt=(-f 'ba/b' -x --audio-format mp3) ;;
+            *) echo "ungültige Art"; ende 2 ;;
+        esac
+        job="$DOWNLOADS/$id"
+        [ -d "$job" ] && [ ! -L "$job" ] && [ ! -L "$DOWNLOADS" ] || { echo "Auftrag fehlt"; ende 1; }
+        [ -f "$YTDLP_DIR/yt-dlp" ] || { echo "yt-dlp fehlt – erst „download werkzeug“"; ende 1; }
+        wer=$(stat -c %U "$DOWNLOADS")
+        [ "$wer" != root ] || { echo "Download-Ordner gehört root"; ende 1; }
+        dns=$(awk '$1=="nameserver" && $2 ~ /^[0-9a-fA-F:.]+$/ {printf "%s ", $2}' "$RESOLV")
+        [ -n "$dns" ] || { echo "kein Nameserver"; ende 1; }
+        ausfuehren systemd-run --quiet --collect --unit="baumeister-download-$id" \
+            -p User="$wer" -p Group="$wer" -p UMask=0077 -p WorkingDirectory="$job" \
+            -p RuntimeMaxSec="$((min * 60))" -p MemoryMax=512M -p CPUWeight=20 -p IOWeight=20 -p Nice=10 \
+            -p TasksMax=64 -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes \
+            -p PrivateDevices=yes -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p ProtectControlGroups=yes \
+            -p ProtectClock=yes -p ProtectHostname=yes -p RestrictSUIDSGID=yes -p LockPersonality=yes \
+            -p RestrictNamespaces=yes -p CapabilityBoundingSet= -p "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" \
+            -p ReadWritePaths="$job" \
+            -p "IPAddressDeny=localhost link-local multicast 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16 fc00::/7" \
+            -p "IPAddressAllow=$dns" \
+            -E HOME="$job" -E XDG_CACHE_HOME="$job/.cache" -E LC_ALL=C.UTF-8 \
+            /bin/sh -c 'exec >>ausgabe.log 2>&1; "$@"; echo $? > ende' sh \
+            /usr/bin/python3 "$YTDLP_DIR/yt-dlp" --ignore-config --no-cache-dir --restrict-filenames --no-part \
+            --no-mtime --newline --no-colors --socket-timeout 30 --retries 5 --max-filesize 8G \
+            --playlist-items 1:20 --hls-use-mpegts \
+            --progress-template 'download:[fortschritt] %(progress._percent_str)s %(progress._speed_str)s %(progress._eta_str)s' \
+            -o '%(title).80B [%(id)s].%(ext)s' "${fmt[@]}" --batch-file url.txt
+        echo "gestartet: $id"
+        ende 0 ;;
+    "download stopp "*)
+        id=${zeile#download stopp }
+        [[ "$id" =~ ^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$ ]] || { echo "ungültige Kennung"; ende 2; }
+        ausfuehren systemctl stop "baumeister-download-$id.service" || true
+        echo "angehalten"
+        ende 0 ;;
+    "download aktiv")
+        if [ "${BAUMEISTER_HELFER_PROBELAUF:-}" = 1 ]; then
+            echo "probelauf: systemctl list-units baumeister-download-*"
+            ende 0
+        fi
+        systemctl list-units --type=service --state=activating,active --plain --no-legend 'baumeister-download-*' \
+            | awk '{print $1}' | sed -n 's/^baumeister-download-\([0-9]\{8\}-[0-9]\{6\}-[a-z0-9]\{4\}\)\.service$/\1/p'
+        ende 0 ;;
+    "download werkzeug")
+        # yt-dlp (Python-Zipapp) aus dem neuesten Release holen: SHA2-256SUMS muss mit dem gepinnten Schlüssel signiert
+        # sein (gpgv, Fingerabdruck YTDLP_FPR), die Datei muss zur Prüfsumme passen. Erst dann ersetzt sie die alte –
+        # sonst bleibt die alte Fassung (fail-closed, OWASP A08). Websites ändern sich laufend; ohne Aktualisieren
+        # bricht der Downloader nach ein paar Wochen.
+        if [ "${BAUMEISTER_HELFER_PROBELAUF:-}" = 1 ]; then
+            echo "probelauf: yt-dlp holen, Signatur $YTDLP_FPR prüfen"
+            ende 0
+        fi
+        [ -f "$YTDLP_DIR/yt-dlp-signing.gpg" ] || { echo "Schlüsselbund fehlt ($YTDLP_DIR/yt-dlp-signing.gpg)"; ende 1; }
+        t=$(mktemp -d) || ende 1
+        q=https://github.com/yt-dlp/yt-dlp/releases/latest/download
+        for f in SHA2-256SUMS SHA2-256SUMS.sig yt-dlp; do
+            if ! curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -o "$t/$f" "$q/$f"; then
+                rm -rf "$t"; echo "Download von $f fehlgeschlagen"; ende 1
+            fi
+        done
+        if ! gpgv --status-fd 1 --keyring "$YTDLP_DIR/yt-dlp-signing.gpg" "$t/SHA2-256SUMS.sig" "$t/SHA2-256SUMS" \
+                2>/dev/null | grep -q "^\[GNUPG:\] VALIDSIG $YTDLP_FPR "; then
+            rm -rf "$t"; echo "Signatur ungültig – nicht ersetzt"; ende 1
+        fi
+        soll=$(awk '$2=="yt-dlp" {print $1}' "$t/SHA2-256SUMS")
+        ist=$(sha256sum "$t/yt-dlp" | cut -d' ' -f1)
+        if [ -z "$soll" ] || [ "$soll" != "$ist" ]; then
+            rm -rf "$t"; echo "Prüfsumme passt nicht – nicht ersetzt"; ende 1
+        fi
+        install -o root -g root -m 0755 "$t/yt-dlp" "$YTDLP_DIR/yt-dlp.neu" && mv -f "$YTDLP_DIR/yt-dlp.neu" "$YTDLP_DIR/yt-dlp"
+        rm -rf "$t"
+        echo "yt-dlp $(/usr/bin/python3 "$YTDLP_DIR/yt-dlp" --version 2>&1 | head -n 1) (sha256 ${ist:0:12})"
         ende 0 ;;
     "firewall zeigen")
         # Nur lesen: die geladene Eingangsregel für das Test-Center (nft braucht root).

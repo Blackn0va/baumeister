@@ -18,6 +18,7 @@
 <script src="/schutz.js" defer></script>
 <script src="/ausbau.js" defer></script>
 <script src="/bilanz.js" defer></script>
+<script src="/downloads.js" defer></script>
 </head>
 <body>
 
@@ -982,6 +983,26 @@
         </table>
         <p class="neben">Aus Claude Code: Werkzeug <code>ablage_hochladen</code> liefert einen fertigen curl-Befehl. Links aus „Link“ gelten 1 Stunde im Heimnetz.</p>
       </article>
+    </section>
+
+    <!-- ======================================================== Werkstatt: Downloads (2026-12-14) -->
+    <section data-seite="downloads" class="raster" hidden>
+      <article class="karte breit">
+        <h2>Link herunterladen <small id="dl-stand" class="neben"></small></h2>
+        <p class="neben lg-hilfe">Video, Livestream oder eine Seite mit eingebettetem Video: Adresse eintragen, dev01 lädt sie mit yt-dlp (über tausend Seiten, dazu direkte Dateien und HLS/DASH-Streams). Danach hier herunterladen. Der Download läuft abgeschottet mit eigener Speicher- und Zeitgrenze und kommt nicht ins Heimnetz. Ein Livestream wird höchstens so lange aufgenommen wie unten gewählt. Nur für Inhalte, die du laden darfst; DRM-geschützte Videos lädt yt-dlp nicht.</p>
+        <form id="dl-form" class="stapel">
+          <input id="dl-url" type="url" aria-label="Adresse" placeholder="https://…" maxlength="2000" required autocomplete="off">
+          <div class="zeile">
+            <label for="dl-art">Qualität</label>
+            <select id="dl-art"><option value="beste" selected>beste</option><option value="1080">bis 1080p</option><option value="720">bis 720p</option><option value="audio">nur Ton (mp3)</option></select>
+            <label for="dl-minuten">höchstens</label>
+            <select id="dl-minuten"><option value="30">30 min</option><option value="120" selected>2 h</option><option value="360">6 h</option></select>
+            <button type="submit" class="primär">Laden</button>
+            <button type="button" id="dl-werkzeug" class="leise">yt-dlp aktualisieren</button>
+          </div>
+        </form>
+      </article>
+      <div id="dl-liste" class="breit stapel"></div>
     </section>
 
     <!-- ======================================================== Werkstatt: Erreichbarkeit -->

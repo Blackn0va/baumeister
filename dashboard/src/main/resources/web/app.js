@@ -202,7 +202,7 @@ const BEREICHE = {
   system: [['übersicht', 'Übersicht'], ['bilanz', 'Wochenbilanz'], ['server', 'Dienste & Updates'], ['speicher', 'Speicher'], ['automatik', 'Automatik'], ['test', 'Sicherheit']],
   minecraft: [['leitstand', 'Leitstand'], ['leistung', 'Leistung'], ['schutz', 'Schutz'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['fehlerbild', 'Fehlerbild'],
     ['eigenschaften', 'server.properties'], ['plugin', 'Plugin'], ['plugins', 'Plugins'], ['mods', 'Mods'], ['knoten', 'Knoten']],
-  werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'],
+  werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'], ['downloads', 'Downloads'],
     ['erreichbarkeit', 'Erreichbarkeit']],
   mcp: [['mcp', 'MCP-Zugänge'], ['ki', 'KI'], ['ausbau', 'Ausbau'], ['api', 'API-Tester']],
   konto: [['konto', 'Konto']],
@@ -255,6 +255,7 @@ function wechsle(name) {
   if (name === 'leistung') starteLeistung();
   if (name === 'schutz') ladeSchutz();
   if (name === 'ausbau') starteAusbau();
+  if (name === 'downloads') starteDownloads();
   if (name === 'spielerbuch') ladeSpielerbuch();
   if (name === 'automatik') ladeAutomatik();
   if (name === 'plugins') ladePlugins();
