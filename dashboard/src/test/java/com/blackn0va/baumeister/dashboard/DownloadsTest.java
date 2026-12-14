@@ -137,6 +137,11 @@ class DownloadsTest {
         assertTrue(out.contains("IPAddressAllow=192.168.178.1 ") && !out.contains("evil"), "nur gültige Nameserver");
         assertTrue(out.contains("--batch-file url.txt") && out.contains("height<=1080"), out);
         assertFalse(out.contains("https://example.com/x"), "die Adresse geht nie über die Befehlszeile");
+        assertFalse(out.contains("--js-runtimes"), "ohne deno keine JS-Laufzeit");
+        Path deno = Files.writeString(yt.resolve("deno"), "#!/bin/sh\n"); // Git Bash: -x nur mit Shebang
+        deno.toFile().setExecutable(true);
+        assertTrue(helper("download start 20261214-093000-abcd beste 30", env).contains("--js-runtimes deno:"
+                + unix(yt) + "/deno"), "mit deno wird es benutzt");
 
         for (String bad : List.of("download start 20261214-093000-abcd 4k 30", "download start 20261214-093000-abcd beste 0",
                 "download start 20261214-093000-abcd beste 999", "download start ../x beste 30",

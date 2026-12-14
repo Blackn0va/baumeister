@@ -219,8 +219,10 @@ case "$zeile" in
         [[ "$min" =~ ^[0-9]{1,3}$ ]] && [ "$min" -ge 1 ] && [ "$min" -le 360 ] || { echo "Dauer 1..360"; ende 2; }
         case "$art" in
             beste) fmt=(-f 'bv*+ba/b' --merge-output-format mp4) ;;
-            1080) fmt=(-f 'bv*[height<=1080]+ba/b[height<=1080]/b' --merge-output-format mp4) ;;
-            720) fmt=(-f 'bv*[height<=720]+ba/b[height<=720]/b' --merge-output-format mp4) ;;
+            # 1080/720 bevorzugen H.264 + AAC: YouTube liefert sonst gern AV1/Opus (gemessen 2026-12-14, „Me at the
+            # zoo“ als av1+opus) – das spielen ältere Geräte und manche Player nicht. „beste“ bleibt ohne Vorgabe.
+            1080) fmt=(-f 'bv*[height<=1080]+ba/b[height<=1080]/b' -S 'vcodec:h264,acodec:aac' --merge-output-format mp4) ;;
+            720) fmt=(-f 'bv*[height<=720]+ba/b[height<=720]/b' -S 'vcodec:h264,acodec:aac' --merge-output-format mp4) ;;
             audio) fmt=(-f 'ba/b' -x --audio-format mp3) ;;
             *) echo "ungültige Art"; ende 2 ;;
         esac
@@ -229,6 +231,10 @@ case "$zeile" in
         [ -f "$YTDLP_DIR/yt-dlp" ] || { echo "yt-dlp fehlt – erst „download werkzeug“"; ende 1; }
         wer=$(stat -c %U "$DOWNLOADS")
         [ "$wer" != root ] || { echo "Download-Ordner gehört root"; ende 1; }
+        # YouTube braucht für alle Formate eine JS-Laufzeit (yt-dlp, seit 2025). deno liegt gepinnt daneben
+        # (v2.9.9, Prüfsumme der ZIP aus dem Release, 2026-12-14); fehlt es, lädt yt-dlp nur, was ohne geht.
+        js=()
+        [ -x "$YTDLP_DIR/deno" ] && js=(--js-runtimes "deno:$YTDLP_DIR/deno")
         dns=$(awk '$1=="nameserver" && $2 ~ /^[0-9a-fA-F:.]+$/ {printf "%s ", $2}' "$RESOLV")
         [ -n "$dns" ] || { echo "kein Nameserver"; ende 1; }
         ausfuehren systemd-run --quiet --collect --unit="baumeister-download-$id" \
@@ -241,13 +247,14 @@ case "$zeile" in
             -p ReadWritePaths="$job" \
             -p "IPAddressDeny=0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 ::1/128 fc00::/7 fe80::/10 ff00::/8" \
             -p "IPAddressAllow=$dns" \
-            -E HOME="$job" -E XDG_CACHE_HOME="$job/.cache" -E LC_ALL=C.UTF-8 \
+            -E HOME="$job" -E XDG_CACHE_HOME="$job/.cache" -E DENO_DIR="$job/.cache/deno" -E DENO_NO_UPDATE_CHECK=1 \
+            -E LC_ALL=C.UTF-8 \
             /bin/sh -c 'exec >>ausgabe.log 2>&1; "$@"; echo $? > ende' sh \
             /usr/bin/python3 "$YTDLP_DIR/yt-dlp" --ignore-config --no-cache-dir --restrict-filenames --no-part \
             --no-mtime --newline --no-colors --socket-timeout 30 --retries 5 --max-filesize 8G \
             --playlist-items 1:20 --hls-use-mpegts \
             --progress-template 'download:[fortschritt] %(progress._percent_str)s %(progress._speed_str)s %(progress._eta_str)s' \
-            -o '%(title).80B [%(id)s].%(ext)s' "${fmt[@]}" --batch-file url.txt \
+            -o '%(title).80B [%(id)s].%(ext)s' "${fmt[@]}" "${js[@]}" --batch-file url.txt \
             || { echo "Start gescheitert"; ende 1; }
         echo "gestartet: $id"
         ende 0 ;;
