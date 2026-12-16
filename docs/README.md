@@ -12,6 +12,7 @@ Welches Dokument für wen – der schnelle Überblick über das Projekt steht im
 | Entwickler | [Entwicklung](entwicklung.md) | Aufbau, Ablauf eines Auftrags, Pakete, Bauen, Testen, Bilder |
 | Entwickler | [Kanal v1](kanal-v1.md) mit [Testvektoren](kanal-v1-testvektoren.json) | verbindliches Protokoll zwischen Host-App und Relay |
 | Entwickler | [Mitmachen](../CONTRIBUTING.md) | Ablauf eines Beitrags, Stil, Commits |
+| Entwickler, Betreiber | [Ausbauplan](ausbauplan.md) | Stand je Bereich, Befunde und die nächsten Schritte in Reihenfolge |
 | alle | [CHANGELOG](../CHANGELOG.md) | was sich geändert hat und warum |
 
 Weitere READMEs: [Baumeister-Host](../host/README.md) · [Relay einrichten](../relay/deploy/README.md) ·

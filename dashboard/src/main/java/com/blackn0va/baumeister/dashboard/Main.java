@@ -73,6 +73,12 @@ public final class Main {
                 new Ablage(state.resolve("ablage"), clock, 512L << 20, 10L << 30),
                 new Erreichbarkeit(state.resolve("erreichbarkeit.json"), clock));
         WebServer web = new WebServer(cfg, dash, sessions, new LoginThrottle(clock), tokens, shop);
+        // Logbuch der Eingriffe (2026-12-16) im Zustandsordner. Der Start selbst ist der erste Eintrag: So sieht man
+        // später, wann der Dienst neu kam (Einspielen, Rechner-Neustart, Absturz) und mit welcher Fassung.
+        Logbuch logbuch = new Logbuch(state.resolve(Logbuch.DATEI), clock);
+        String sha = dash.runningSha();
+        logbuch.add("system", "dashboard", "start", sha.isEmpty() ? "" : "fassung=" + sha.substring(0, 12), 200, "", 0);
+        web.logbuch(logbuch);
         Leitstand leitstand = new Leitstand(dash, clock, new Weltkarte(cfg.minecraftDir()),
                 new Ereignisse(clock, cfg.minecraftDir().resolve("logs/latest.log"),
                         state.resolve("bekannte-spieler.txt"), cfg.minecraftDir().resolve("usercache.json")),
@@ -98,7 +104,23 @@ public final class Main {
                 new Automatik.Aktionen() {
                     @Override
                     public void neustartPlanen(int vorlaufS) throws Dashboard.UserError {
-                        dash.plan("minecraft", "neustart", vorlaufS, "automatik");
+                        // Der tägliche Neustart ist ein Eingriff ohne Mensch am Knopf – gerade der soll im Logbuch
+                        // stehen. Ansagen und Befehle des Zeitplans nicht: Sie laufen bis zu alle fünf Minuten und
+                        // deckten alles andere zu; ins Logbuch kommt, wer den Zeitplan geändert hat.
+                        int status = 500;
+                        String meldung = "abgebrochen";
+                        try {
+                            dash.plan("minecraft", "neustart", vorlaufS, "automatik");
+                            status = 200;
+                            meldung = "";
+                        } catch (Dashboard.UserError e) {
+                            status = e.status;
+                            meldung = e.getMessage();
+                            throw e;
+                        } finally {
+                            logbuch.add("automatik", "automatik", "plan", "ziel=minecraft aktion=neustart vorlauf="
+                                    + vorlaufS, status, meldung, 0);
+                        }
                     }
 
                     @Override

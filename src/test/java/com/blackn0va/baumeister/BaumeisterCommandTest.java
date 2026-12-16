@@ -55,7 +55,7 @@ class BaumeisterCommandTest {
     @Test
     void adminsSeeEveryMainName() {
         List<String> all = admin("");
-        assertEquals(55, all.size(), all.toString());  // 55 seit protokoll (2026-12-09)
+        assertEquals(56, all.size(), all.toString());  // 56 seit wartung (2026-12-16)
         assertTrue(all.containsAll(List.of("portal", "einrichten")));
         assertTrue(all.containsAll(List.of("befehle", "befehlsblock", "selbsttest")));
         assertTrue(all.containsAll(List.of("bauteil", "spawn", "stadt", "stadtwelt", "tempo", "helfer", "logik", "logikbei",
@@ -89,6 +89,42 @@ class BaumeisterCommandTest {
         assertEquals(List.of(), player("neuladen", ""));
         assertTrue(BaumeisterCommand.needsBuildRight("leistung"));
         assertTrue(BaumeisterCommand.needsBuildRight("tps"));
+    }
+
+    /**
+     * /bm wartung nur für Admins – geprüft, bevor der Befehl das Plugin anfasst (hier null: käme er durch, flöge eine
+     * NullPointerException). Vorschläge ebenso: Ein Spieler sieht weder den Befehl noch die Namen dahinter.
+     */
+    @Test
+    void maintenanceIsAdminOnly() {
+        assertTrue(admin("").contains("wartung"));
+        assertFalse(player("").contains("wartung"));
+        assertEquals(List.of("an", "aus", "status", "erlauben", "verbieten"), admin("wartung", ""));
+        assertEquals(admin("wartung", ""), admin("wartungsmodus", ""));
+        assertEquals(PLAYERS, admin("wartung", "erlauben", ""));
+        assertEquals(List.of("Gast"), admin("wartung", "verbieten", "g"));
+        assertEquals(List.of(), admin("wartung", "an", ""), "der Grund ist freier Text");
+        assertEquals(List.of(), player("wartung", ""));
+        assertEquals(List.of(), player("wartung", "erlauben", ""));
+        assertTrue(BaumeisterCommand.needsBuildRight("wartung"));
+        List<String> said = new java.util.ArrayList<>();
+        CommandSender builder = (CommandSender) Proxy.newProxyInstance(CommandSender.class.getClassLoader(),
+                new Class<?>[] {CommandSender.class}, (proxy, m, a) -> switch (m.getName()) {
+                    case "hasPermission" -> "baumeister.bauen".equals(String.valueOf(a[0]));
+                    case "sendMessage" -> {
+                        said.add(String.valueOf(a[0]));
+                        yield null;
+                    }
+                    case "getName" -> "Gast";
+                    default -> throw new UnsupportedOperationException(m.getName());
+                });
+        BaumeisterCommand cmd = new BaumeisterCommand(null);
+        for (String verb : List.of("an", "aus", "erlauben")) {
+            said.clear();
+            assertTrue(cmd.onCommand(builder, null, "bm", new String[] {"wartung", verb, "Gast"}));
+            assertEquals(1, said.size(), verb + ": " + said);
+            assertTrue(said.getFirst().contains("baumeister.admin"), said.getFirst());
+        }
     }
 
     @Test

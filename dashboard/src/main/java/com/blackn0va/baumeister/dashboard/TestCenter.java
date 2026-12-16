@@ -27,11 +27,17 @@ final class TestCenter {
     private final DashboardConfig cfg;
     private final Dashboard dash;
     private final Commands.Privileged helper;
+    /** Logbuch (2026-12-16) für die Kettenprüfung; null in Tests und altem Aufbau – dann ohne diese Prüfung. */
+    private volatile Logbuch logbuch;
 
     TestCenter(DashboardConfig cfg, Dashboard dash, Commands.Privileged helper) {
         this.cfg = cfg;
         this.dash = dash;
         this.helper = helper;
+    }
+
+    void logbuch(Logbuch l) {
+        this.logbuch = l;
     }
 
     private static Map<String, Object> check(String name, boolean ok, String detail) {
@@ -78,6 +84,15 @@ final class TestCenter {
         out.add(check("Sitzung: Leerlauf / Höchstdauer", cfg.sessionIdle().toMinutes() <= 60
                 && cfg.sessionMax().toHours() <= 24, cfg.sessionIdle().toMinutes() + " min / "
                 + cfg.sessionMax().toHours() + " h"));
+        Logbuch l = logbuch;
+        if (l != null) {
+            // Die Kette von der Platte nachrechnen: Wurde eine Zeile geändert, gelöscht oder eingefügt, fällt es hier auf.
+            Map<String, Object> k = l.prüfen();
+            boolean ok = Boolean.TRUE.equals(k.get("ok"));
+            out.add(check("Logbuch lückenlos", ok, ok ? k.get("einträge") + " Einträge in " + k.get("dateien")
+                    + " Datei(en), Kopf Nr. " + k.get("kopf_nr") + " · " + k.get("kopf_hash")
+                    : String.valueOf(k.get("grund"))));
+        }
         return out;
     }
 

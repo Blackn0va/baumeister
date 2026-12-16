@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 class SeiteTest {
 
     static final List<String> SKRIPTE = List.of("app.js", "leitstand.js", "leistung.js", "schutz.js", "ausbau.js",
-            "bilanz.js");
+            "bilanz.js", "downloads.js", "logbuch.js", "wartung.js");
     /** Elemente, die ein Skript selbst anlegt (Befehlspalette, Hinweisstapel). */
     static final Set<String> DYNAMISCH = Set.of("palette", "palette-eingabe", "hinweise");
 

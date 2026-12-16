@@ -364,4 +364,40 @@ class WebServerTest {
         HttpResponse<byte[]> sitzung = getBytes("/api/sitzung", l.cookie(), "Accept-Encoding", "gzip");
         assertTrue(sitzung.headers().firstValue("Content-Encoding").isEmpty(), "Sitzung (CSRF-Zeichen) nie komprimiert");
     }
+
+    /**
+     * 2026-12-16: „Darf komprimiert werden“ galt nach der ersten komprimierbaren Anfrage für ALLE späteren – das
+     * Kennzeichen hing als Attribut am HttpExchange, und die liegen im JDK am HttpContext (WebServer.Anfrage). Der Test
+     * oben sah es nicht: Konto und Sitzung blieben dort unter GZIP_MIN. Hier sind die Antworten groß genug.
+     * Gegenprobe 2026-12-16: mit ex.setAttribute/getAttribute wie vorher kamen Sicherheit, Konto und die POST-Antwort
+     * gzip-komprimiert (Test rot).
+     */
+    @Test
+    void gzipPermissionOfOneRequestDoesNotLeakIntoLaterOnes() throws Exception {
+        Login l = login();
+        for (int i = 0; i < 13; i++) {
+            l = login();
+        }
+        for (int i = 0; i < 12; i++) {
+            assertEquals(200, post("/api/konto/mcp-neu", l.cookie(), l.csrf(), null, "name", "Zugang Nummer " + i,
+                    "umfang", "lesen").statusCode());
+        }
+        // Eine komprimierbare Anfrage – nach ihr war die Erlaubnis früher für alle gesetzt.
+        assertEquals(200, getBytes("/api/status", l.cookie(), "Accept-Encoding", "gzip").statusCode());
+        for (String geheim : List.of("/api/sicherheit", "/api/konto")) {
+            HttpResponse<byte[]> r = getBytes(geheim, l.cookie(), "Accept-Encoding", "gzip");
+            assertEquals(200, r.statusCode());
+            assertTrue(r.body().length >= WebServer.GZIP_MIN, geheim + " ist groß genug, um komprimiert zu werden: "
+                    + r.body().length);
+            assertTrue(r.headers().firstValue("Content-Encoding").isEmpty(), geheim + " nie komprimiert");
+            assertEquals('{', r.body()[0], "lesbares JSON");
+        }
+        HttpResponse<byte[]> post = http.send(HttpRequest.newBuilder(URI.create(base + "/api/fido/nur-schl%C3%BCssel"))
+                .header("Content-Type", "application/x-www-form-urlencoded").header("Cookie", l.cookie())
+                .header("X-CSRF-Token", l.csrf()).header("Accept-Encoding", "gzip")
+                .POST(HttpRequest.BodyPublishers.ofString("an=nein")).build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, post.statusCode(), new String(post.body(), StandardCharsets.UTF_8));
+        assertTrue(post.body().length >= WebServer.GZIP_MIN, "POST-Antwort groß genug: " + post.body().length);
+        assertTrue(post.headers().firstValue("Content-Encoding").isEmpty(), "POST nie komprimiert");
+    }
 }

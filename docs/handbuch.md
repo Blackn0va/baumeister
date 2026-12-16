@@ -103,6 +103,7 @@ Ein Plan braucht 1–3 Minuten (gemessen: 42–102 s), das Bauen danach ~7 Blöc
 | `/bm leistung` | `baumeister.admin` | letzte Minute: TPS, Tick-Abstand, Rechenzeit des Hauptthreads, Heap und GC-Pausen, geladene hohe Chunks gegen das HeapGuard-Budget, laufende Aufträge und Warteschlangen |
 | `/bm vorgenerieren <welt> <radius> [x z] [mitspielern]` · `status` · `stopp` · `weiter` | `baumeister.admin` | Welt vorab erzeugen: Chunks in einer Spirale um die Mitte (Vorgabe Weltspawn), im Hintergrund über Paper, höchstens 8 gleichzeitig; nur solange niemand online ist (außer `mitspielern`), Pause bei Tick > 60 ms oder Heap > 85 %; Fortschritt in `vorgenerierung.json`, läuft nach Neustart weiter. Gemessen auf dev01 ≈ 8 Chunks/s |
 | `/bm protokoll [stunden]` | `baumeister.admin` | Grief-Wache: je Spieler abgebaut, gesetzt, benutzt, aus Kisten genommen/hineingelegt und die Orte mit den meisten Änderungen – aus der CoreProtect-Datenbank (SQLite, nur lesend; Zurückgesetztes zählt nicht). Ergebnis im Chat und für das Dashboard („Schutz“) |
+| `/bm wartung [status]` · `wartung an [Grund]` · `wartung aus` · `wartung erlauben <Name>` · `wartung verbieten <Name>` | `baumeister.admin` | Wartungsmodus: Server für Spieler schließen, ohne ihn zu stoppen – trennt alle ohne Zugang, weist neue Verbindungen mit dem Grund ab, zeigt ihn in der Serverliste, übersteht Neustarts; siehe [Betrieb](#betrieb) |
 | `/bm lagprobe <welt> <x1> <y1> <z1> <x2> <y2> <z2> [s]` | `baumeister.admin` | zählt, was im Bereich ohne Eingabe von selbst schaltet (Redstone, Kolben, Werfer, Trichter, neue Objekte), je Sekunde – dieselbe Messung, mit der der Lag-Wächter nach jedem Bau Dauerläufer über `bau.lag-grenze-je-sekunde` (50) wieder abbaut |
 | `/bm spielbauwerk <art> [1-5]` · `/bm spielbauwerk liste` | `baumeister.admin` | lässt das Spiel Bauwerke (Wüstentempel, Dörfer, Bastion, Prüfungskammern, antike Stadt, Ozeanmonument, Waldanwesen …) und Naturgebilde (Riesenbäume, Riesenpilze, Geoden …) in der Flachwelt `baumeister_vorlagen` erzeugen und speichert sie als Vorlagen unter `schematics/spiel/` – danach baut der Baumeister sie wie jede Schematic, nach spätestens 30 s im Katalog |
 | `/bm bauenbei <welt> <x> <y> <z> <n\|o\|s\|w> <auftrag>` | `baumeister.admin` | Konsole/RCON, ohne Spieler-Rechteprüfung |
@@ -850,6 +851,17 @@ es war. Einen laufenden Bau, Stadtbau oder eine Weltbau-Kachel lässt es in Ruhe
 Auftrag (Gedächtnis und Nachträge fangen dann neu an), `erde.*` sowie `weltbau.auto`/`weltbau.abstand-sekunden` erst
 nach einem Neustart. Rückgängig-Stapel, Warteschlange und Vorschauen ziehen mit um.
 
+**Wartungsmodus:** Für ein Update, eine Wiederherstellung oder einen Umbau an der Welt schließt `/bm wartung an
+[Grund]` den Server für Spieler, ohne ihn zu stoppen (auch im Server-Dashboard unter Minecraft → Server & Spieler).
+Wer keinen Zugang hat, wird sofort mit dem Grund getrennt; neue Verbindungen werden abgewiesen, die Serverliste zeigt
+„Wartungsmodus“ und den Grund. Der Zustand steht in `plugins/Baumeister/wartung.json` und gilt auch nach einem
+Neustart, bis `/bm wartung aus`. Hinein dürfen Operatoren und die Namen auf der Liste (`wartung erlauben <Name>`,
+`wartung verbieten <Name>`). Nach Rechten geht es beim Beitritt nicht: Abgewiesen wird, bevor es einen Spieler gibt,
+den man danach fragen könnte – deshalb kommen beim Einschalten der Absender und alle Admins, die gerade online sind
+(`baumeister.admin`, ohne Op), von selbst auf die Liste. Ausgesperrt bleibt niemand: Konsole und Dashboard können
+immer ausschalten. Ist `wartung.json` unlesbar, startet der Server geschlossen (Log `wartung | datei_unlesbar`);
+`/bm wartung aus` schreibt sie neu. Ein frisch vergebenes `/op` gilt während der Wartung nach höchstens 5 s.
+
 **Stadtansicht im Host:** Stadt- und Weltbau erscheinen im Baumeister-Host im Reiter „Stadt“ als Karte (Gebäude,
 Straßen, Wege, Wasser, Grün, Bäume, Gleise, Brücken), mit Etappe, Blöcken, Tempo, Restzeit und der Position des
 Baumeisters. Das Plugin schickt dafür je Etappe eine Draufsicht und einmal je Sekunde den Fortschritt an
@@ -957,6 +969,11 @@ Spieler geprüft.
   einem echten Spieler nur per Unit-Test bzw. über die Konsole geprüft, nicht im Spiel
 - ⏳ Mitbauen mit einem echten Spieler (vorausgraben, warten, nächstes Stück ohne Ende, Ansage beim Übergang in die
   Röhre), Kürzen an einer Grundstücksgrenze und Vera als Auftraggeberin nur per Unit-Test geprüft, nicht im Spiel
+- ⏳ Wartungsmodus (2026-12-16): Regeln, Befehl, Abweisen, Serverliste, Datei über einen Neustart und das Trennen per
+  Unit-Test mit den echten Bukkit-Ereignisklassen (15 Tests, 4 Gegenproben rot), die Seite im Dashboard im Browser
+  gegen einen RCON-Stellvertreter. Nicht auf einem Server gelaufen: weder Spigot 1.21.11 noch Paper 26.2, kein echter
+  Spieler – zu prüfen sind der Text beim Abweisen, die Zeile in der Serverliste und der Beitritt eines Namens von der
+  Liste
 - ✅ Plan → Blöcke → Reihenfolge; Plugin gesamt 677 Unit-Tests grün (2026-10-29)
 - ✅ Stadtbau über zwei Neustarts (Testserver 2026-10-29): pausiert bei Etappe 6/13 gesichert und pausiert fortgesetzt,
   laufend bei 9/13 gesichert und laufend fortgesetzt (Etappe 9 nur geprüft, 0 Blöcke doppelt), `/bm stop` löscht den Stand

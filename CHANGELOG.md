@@ -5,6 +5,25 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Logbuch (Dashboard):** Unter System → Logbuch steht, wer wann was am Server getan hat – jede Aktion im Dashboard,
+  jeder schreibende MCP-Aufruf, Anmeldungen, abgewiesene Zugänge, der Start des Dienstes und der tägliche Neustart der
+  Automatik, je mit Ergebnis (ok, abgelehnt, Störung, Fehler). Vorher standen Aktionen nur im Journal des Dienstes und
+  als Ereignis im Speicher, ohne Ergebnis und nach einem Neustart weg. Feldinhalte kommen nur aus einer Freigabeliste
+  hinein (Spielername, Befehl, Dienst – nie Passwörter, Schlüssel, Adressen oder Texte; bei Einstellungen nur, welche
+  geändert wurden). Jede Zeile trägt den Hash der Zeile davor: „Kette prüfen“ (auch im Test-Center und als
+  MCP-Werkzeug `logbuch`) findet geänderte, gelöschte und eingefügte Zeilen; stündlich steht der Kettenkopf als
+  Gegenprobe im Journal. Suche, Filter nach Weg und „nur Abgelehntes und Fehler“.
+- **Wartungsmodus (Plugin und Dashboard):** `/bm wartung an [Grund]` schließt den Server für Spieler, ohne ihn zu
+  stoppen: Wer keinen Zugang hat, wird mit dem Grund getrennt, neue Verbindungen werden abgewiesen, die Serverliste
+  zeigt „Wartungsmodus“ – auch nach einem Neustart, bis `/bm wartung aus`. Hinein dürfen Operatoren und die Spieler
+  auf der Liste (`erlauben`/`verbieten`; wer im Spiel einschaltet und Admins, die dabei online sind, kommen von selbst
+  darauf). Im Dashboard unter Minecraft → Server & Spieler mit Grund und Liste; solange er an ist, steht er als Leiste
+  auf jeder Seite und als eigene Ampel auf „Heute“, damit ein geschlossener Server nicht vergessen wird. Für Claude:
+  `wartung_status` und `wartung_setzen` (jetzt 108 MCP-Werkzeuge), das Lagebild nennt ihn.
+- **Ausbauplan:** [docs/ausbauplan.md](docs/ausbauplan.md) – Stand je Bereich, gefundene Schwachstellen und die
+  nächsten Schritte für Dashboard, Plugin, KI und Betrieb in Reihenfolge.
+
+### Neu
 - **Ausbau mit Modellwahl:** Auf der Ausbau-Seite lassen sich jetzt Modell (Fable 5.2 als stärkstes, Opus 5.5 als
   Vorgabe, Sonnet 5.5 als günstiges) und Denkaufwand (hoch, sehr hoch, maximal) je Lauf wählen. Die Laufkarte zeigt,
   womit gearbeitet wurde. Erlaubt ist nur diese feste Liste – Dashboard und Claude-Anbindung prüfen sie beide.
@@ -326,6 +345,12 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
   Abweisungen von außen bleiben bei 20 Zeilen je Minute.
 
 ### Behoben
+- Dashboard: Die Regel „nie komprimieren, wo Geheimnisse stehen“ (BREACH) galt nicht mehr, sobald die erste
+  komprimierbare Anfrage durch war. Die Erlaubnis hing an einem Attribut der Anfrage, das das JDK über alle Anfragen
+  teilt – danach kam jede Antwort ab 1 KiB gzip-komprimiert, auch POST, Konto und Sicherheit. Die Antworten mit
+  Sitzungs- und Zugangszeichen sind kleiner und blieben deshalb unkomprimiert; getroffen hat es größere wie die Liste
+  der Sitzungen und Anmeldungen. Die Erlaubnis gilt jetzt nur für die eigene Anfrage. Der bisherige Test sah es
+  nicht, weil seine Antworten kleiner blieben.
 - Grief-Alarm meldete den Admin selbst (dev01: Rechte über LuckPerms, `ops.json` leer) und blieb nach dem Abmelden
   tagelang offen. Jetzt gibt es eine Ausnahmeliste (Automatik-Seite), und solange ein Grief-Alarm offen ist, wird
   auch ohne Spieler weiter ausgewertet – er erholt sich nach einer Stunde.

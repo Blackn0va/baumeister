@@ -756,3 +756,14 @@ kbd { font: 0.82em ui-monospace, Consolas, monospace; background: var(--panel2);
 #dl-liste progress { flex: 1; min-width: 8em; height: 0.8em; accent-color: var(--akzent, #8b5cf6); }
 #dl-url { width: 100%; }
 .dl-werkzeuge { margin-top: 0.6em; flex-wrap: wrap; }
+
+/* Logbuch und Wartungsmodus (2026-12-16). Einzelheiten und Meldungen stehen klein unter der Aktion bzw. dem Ergebnis
+   statt in eigenen Spalten: Auf dem Handy blendet die Tabelle die Spalten 4 und 5 aus (Wer, Weg) – Zeit, Aktion und
+   Ergebnis bleiben. Lange Befehle umbrechen, statt die Karte zu sprengen. */
+.lb-details { display: block; color: var(--leise); overflow-wrap: anywhere; }
+.lb-tabelle td { vertical-align: top; }
+.lb-tabelle td:first-child { white-space: nowrap; }
+.lb-breit { flex: 1; min-width: 12rem; }
+.lb-kette-ok { color: var(--ok); }
+#lb-kette, #lb-warnung { margin: 0.2rem 0 0.6rem; }
+#wartungsleiste { margin-top: 0.5rem; }

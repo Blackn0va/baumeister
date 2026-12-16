@@ -375,6 +375,7 @@ class PflegeTest {
             McpEndpoint.Tool t = m.tools().stream().filter(x -> x.name().equals(w.getKey())).findFirst().orElseThrow();
             assertEquals(w.getValue(), t.level(), t.name());
         }
-        assertEquals(105, m.tools().size(), "86 + 19 aus dem Ausbau 2026-12-16 (McpAusbauTest)");
+        assertEquals(108, m.tools().size(), "86 + 19 aus dem Ausbau 2026-12-16 (McpAusbauTest) + logbuch, "
+                + "wartung_status und wartung_setzen (LogbuchTest, WartungTest)");
     }
 }
