@@ -1061,9 +1061,11 @@
             OAuth erreichbar sein; das ist bewusst nicht eingerichtet.</p>
         </div>
         <h2>Werkzeuge <small class="neben" id="mcp-anzahl"></small></h2>
-        <table class="tabelle"><thead><tr><th>Werkzeug</th><th>Name</th><th>Stufe</th><th>Art</th></tr></thead><tbody id="mcp-werkzeuge"></tbody></table>
+        <table class="tabelle"><thead><tr><th>Werkzeug</th><th>Name</th><th>Stufe</th><th>Art</th><th class="rechts">Aufrufe</th></tr></thead><tbody id="mcp-werkzeuge"></tbody></table>
+        <h2>Letzte Aufrufe <small class="neben" id="mcp-aufrufe-summe"></small> <button type="button" class="klein" id="mcp-aufrufe-neu">Neu laden</button></h2>
+        <table class="tabelle"><thead><tr><th>Zeit</th><th>Zugang</th><th>Werkzeug</th><th>Stufe</th><th class="rechts">Dauer</th><th>Ergebnis</th></tr></thead><tbody id="mcp-aufrufe"></tbody></table>
         <h2>Hinweise</h2>
-        <p class="neben">Zugang anlegen, dann den angezeigten Befehl <code>claude mcp add …</code> auf dem PC ausführen. Umfang „nur lesen“ gibt Status, Knoten und Log; „verwalten“ zusätzlich Konsole und Nachricht. Neustarts, Pakete und Einstellungen gibt es über MCP bewusst nicht. Das Zertifikat ist selbst signiert: <a href="/zertifikat.pem">zertifikat.pem</a> laden und <code>NODE_EXTRA_CA_CERTS</code> darauf setzen.</p>
+        <p class="neben">Zugang anlegen, dann den angezeigten Befehl <code>claude mcp add …</code> auf dem PC ausführen. Umfang „nur lesen“ gibt alles zum Ansehen samt Netzprüfungen; „verwalten“ zusätzlich Konsole, Spieler, Notizen, Ablage und Zeitplan; „voll“ dazu Neustarts, Plugin einspielen, Einstellungen, Automatik und Pakete. Für Claude ist <code>lagebild</code> der Einstieg, <code>werkzeuge_suchen</code> findet das passende Werkzeug. Schreibende Aufrufe sind je Zugang gebremst; das Protokoll oben zeigt jeden Aufruf ohne seine Argumente (nur im Speicher). Webhook-Adresse, Link-Downloader, Ausbau-Läufe, Schlüssel und Zugänge gibt es über MCP bewusst nicht. Das Zertifikat ist selbst signiert: <a href="/zertifikat.pem">zertifikat.pem</a> laden und <code>NODE_EXTRA_CA_CERTS</code> darauf setzen.</p>
       </article>
     </section>
 

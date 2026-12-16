@@ -54,9 +54,19 @@ jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das
 
 **Navigation:** System · Minecraft · Werkstatt · MCP & KI, Konto rechts oben.
 
-**MCP-Werkzeuge (86) in drei Stufen**, dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `dev01://ereignisse`, `dev01://bericht`) und **Prompts** (server_ueberblick, fehler_analysieren, release_vorbereiten) – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
-(nur lesend / zerstörerisch), damit Claude vor heiklen Aufrufen nachfragt:
-- **lesen:** server_status, dienste, journal, verlauf, pakete_liste, sicherungen_liste, firewall_regeln,
+**MCP-Werkzeuge (105) in drei Stufen** – jede schließt die vorige ein, jedes Werkzeug trägt MCP-Hinweise
+(nur lesend / zerstörerisch), damit Claude vor heiklen Aufrufen nachfragt. Einstieg für Claude ist **`lagebild`**
+(Ampeln wie „Heute“, Alarme, geplanter Neustart, Leistungshinweise, offene Fehlermuster, Abstürze, Grief-Verdacht und
+`weiter_mit`: welche Werkzeuge als Nächstes helfen); **`werkzeuge_suchen`** findet das passende Werkzeug.
+Dazu **Ressourcen** (jede Notiz als `notiz://…`, `dev01://status`, `…/lagebild`, `…/ereignisse`, `…/bericht`,
+`…/wochenbilanz`, `…/leistung`, `…/baumeister`), **Ressourcen-Vorlagen** (`notiz://{projekt}/{name}`,
+`spieler://{name}`, `bericht://{datum}`, `absturz://{name}`, `journal://{dienst}`), **Ergänzung**
+(`completion/complete`: Spieler, Projekte, Notizen, Absturzberichte, Dienste, Tage), **Prompts** mit erklärten
+Argumenten (server_ueberblick, fehler_analysieren, release_vorbereiten, spieler_pruefen, leistung_analysieren,
+neustart_planen, woche_zusammenfassen) und Ergebnisse zusätzlich als `structuredContent`:
+- **lesen:** lagebild, werkzeuge_suchen, mcp_protokoll, alarmverlauf, ki_status, aussen_pruefen, downloads_liste,
+  dashboard_fassung, ausbau_laeufe, spieler_vergleich, ranglisten, karte_heatmap, schutz_einstufung, schutz_protokoll,
+  server_leistung, server_status, dienste, journal, verlauf, pakete_liste, sicherungen_liste, firewall_regeln,
   sicherheit_pruefen, datenbanken_pruefen, plugins_liste, bericht_heute, automatik, minecraft_status, server_log, log_suchen (auch gepackte Logs),
   ereignisse, spieler_positionen, spieler_spur, spielerbuch, spieler_profil, welten, plugin_einstellungen, knoten, mods,
   notizen_liste, notiz_lesen, notizen_suchen, aufgaben_liste, ablage_liste, ablage_link, erreichbarkeit,
@@ -65,22 +75,27 @@ jeder Anmeldung ersetzt; taucht ein altes wieder auf (kopiertes Cookie), ist das
 - **verwalten:** bericht_speichern, konsole, nachricht, spieler_aktion, plugin_aktion, knoten_aktion, mods_link, sicherung_starten,
   minecraft_starten, plan_abbrechen, notiz_schreiben/_loeschen, aufgabe_anlegen/_aendern/_loeschen,
   ablage_hochladen/_loeschen, erreichbarkeit_ziel/_entfernen, ki_claude, zeitplan_setzen/_entfernen, vera_steuern,
-  baumeister_bauen, welt_steuern
-- **voll:** plugin_einspielen, plugin_vorige_fassung, minecraft_neustart (mit Ansage), rechner_neustart, relay_neustart, plugin_einstellung_setzen,
+  baumeister_bauen, welt_steuern, schutz_auswerten, welt_vorgenerieren, fehlerbild_quittieren, erreichbarkeit_jetzt,
+  zeitplan_jetzt, wochenbilanz_speichern
+- **voll:** gegenstaende_entfernen, automatik_setzen (ohne Webhook-Adresse), schutz_zuruecksetzen, plugin_einspielen, plugin_vorige_fassung, minecraft_neustart (mit Ansage), rechner_neustart, relay_neustart, plugin_einstellung_setzen,
   server_eigenschaft_setzen, aufraeumen, pakete_aktualisieren, pakete_einspielen
 
 **Deploy aus Claude Code:** `ablage_hochladen` (liefert den curl-Befehl) → `plugin_einspielen` mit `vorlauf_s` → fertig; Rückweg `plugin_vorige_fassung`.
 
-Netzprüfungen sind gebremst (20 je Minute, dasselbe Ziel höchstens alle 5 s – fail2ban auf streamwizard.de).
+Netzprüfungen sind gebremst (20 je Minute, dasselbe Ziel höchstens alle 5 s – fail2ban auf streamwizard.de),
+schreibende Werkzeuge auf 30 Aufrufe je Minute und Zugang. **Aufrufprotokoll** unter MCP & KI: die letzten Aufrufe mit
+Zeit, Zugang, Werkzeug, Dauer und Ergebnis (nie die Argumente – darin stehen Notizen und Befehle; nur im Speicher), je
+Werkzeug die Zahl der Aufrufe. Bewusst nicht über MCP: Webhook-Adresse, Link-Downloader starten, Ausbau-Läufe starten
+oder mergen, Schlüssel, Passwort und MCP-Zugänge.
 
 **Einhängen:** Claude Code im Heimnetz direkt (`claude mcp add --transport http …`), Claude Desktop über die lokale
 Brücke `mcp-remote` – beide Befehle zeigt die Seite MCP & KI → MCP-Zugänge fertig an. claude.ai und die „Connectors“
 von Claude Desktop laufen über die Server von Anthropic und erreichen eine LAN-Adresse nicht.
 
-**MCP:** Unter MCP & KI einen Zugang anlegen (nur lesen, oder verwalten = zusätzlich Konsole und Nachricht). Dann z. B.
+**MCP:** Unter MCP & KI einen Zugang anlegen (lesen, verwalten oder voll – siehe oben). Dann z. B.
 `claude mcp add --transport http baumeister https://<server>:8443/mcp --header "Authorization: Bearer <zeichen>"`.
 Das Zertifikat ist selbst signiert: `https://<server>:8443/zertifikat.pem` laden und `NODE_EXTRA_CA_CERTS` darauf
-zeigen lassen. Neustarts, Pakete und Einstellungen gibt es über MCP bewusst nicht.
+zeigen lassen.
 
 ## Aufbau und Sicherheit
 
@@ -144,7 +159,7 @@ gilt wieder das Passwort (und es gibt keine registrierten Schlüssel mehr).
 ## Entwicklung
 
 ```bash
-mvn -f dashboard/pom.xml test     # 187 Tests, darunter HTTP Ende zu Ende, Müll an jeder Route und der Helfer im Probelauf (bash nötig)
+mvn -f dashboard/pom.xml test     # 208 Tests, darunter HTTP Ende zu Ende, Müll an jeder Route und der Helfer im Probelauf (bash nötig)
 ```
 
 Lokal ansehen: `dashboard.properties` mit `adresse=127.0.0.1`, `tls=nein`, `zugang=<datei>`, dann

@@ -32,7 +32,7 @@ class RobustheitTest {
     private static final String PASSWORD = "Test-Passwort-123";
     /** Alle GET-Routen außer „aussen“ und „heute“ (die fragen den Router im Netz – im Test nicht erwünscht). */
     static final List<String> GET = List.of("status", "log", "journal", "sicherungen", "plugin/einstellungen",
-            "automatik", "automatik/verlauf", "plugins", "bericht", "mcp/werkzeuge", "konto", "test/sicherheit",
+            "automatik", "automatik/verlauf", "plugins", "bericht", "mcp/werkzeuge", "mcp/protokoll", "konto", "test/sicherheit",
             "werkstatt/notizen", "werkstatt/notiz", "werkstatt/suche", "werkstatt/aufgaben", "ablage",
             "erreichbarkeit", "karte/welten", "karte/regionen", "karte/region", "karte/spieler", "karte/spur",
             "spielerbuch", "spielerbuch/profil", "spielerbuch/vergleich", "spielerbuch/ranglisten", "ereignisse",

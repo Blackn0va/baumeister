@@ -316,6 +316,9 @@ final class WebServer {
                     }
                     json(ex, 200, ok(Map.of("werkzeuge", list)));
                 }
+                // Aufrufprotokoll (2026-12-16): was Claude über MCP getan hat, ohne Argumente (McpProtokoll).
+                case "mcp/protokoll" -> json(ex, 200, ok(Map.of("aufrufe", mcp.protokoll().letzte(100, null),
+                        "statistik", mcp.protokoll().statistik())));
                 case "konto" -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("geräte", tokens.list("gerät"));
@@ -892,17 +895,8 @@ final class WebServer {
      * Regeln wie der Grief-Alarm, damit Seite und Alarm dasselbe sagen. Dazu der Verlauf der letzten Auswertungen.
      */
     private Map<String, Object> schutz() throws IOException {
-        Map<String, Object> s = dash.schutz().status();
         Automatik a = automatik;
-        Map<String, Object> cfgA = a == null ? Automatik.defaults() : a.settings();
-        long grenze = cfgA.get("grief_grenze") instanceof Number n ? n.longValue() : 500;
-        java.util.Set<String> vertraut = new java.util.HashSet<>(dash.opsNames());
-        if (cfgA.get("grief_ausnahmen") instanceof List<?> l) {
-            l.forEach(o -> vertraut.add(String.valueOf(o)));
-        }
-        Map<String, Object> out = Schutz.bewerten(s, grenze, vertraut);
-        out.put("verlauf", dash.schutz().verlauf());
-        return out;
+        return dash.schutz().einstufung(a == null ? Automatik.defaults() : a.settings(), dash.opsNames());
     }
 
     /** Herkunft, die WebAuthn erwartet: https://&lt;fido.name&gt;:&lt;port&gt; (Port 443 ohne Angabe). */

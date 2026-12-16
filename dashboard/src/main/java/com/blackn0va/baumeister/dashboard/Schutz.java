@@ -128,6 +128,23 @@ final class Schutz {
     }
 
     /**
+     * Letzte Auswertung mit Einstufung je Spieler und Verlauf – für die Seite und das MCP-Werkzeug schutz_einstufung
+     * (2026-12-16). Grenze und Ausnahmen aus der Automatik, Ops vom Server: dieselben Regeln wie der Grief-Alarm.
+     * Vorher stand das nur im WebServer; Claude bekam über MCP die Rohzahlen und hätte sich die Regeln selbst
+     * zusammenreimen müssen – mit der Gefahr, dass Seite und Claude verschieden urteilen.
+     */
+    Map<String, Object> einstufung(Map<String, Object> automatik, java.util.Set<String> ops) throws IOException {
+        long grenze = automatik.get("grief_grenze") instanceof Number n ? n.longValue() : 500;
+        java.util.Set<String> vertraut = new java.util.HashSet<>(ops);
+        if (automatik.get("grief_ausnahmen") instanceof List<?> l) {
+            l.forEach(o -> vertraut.add(String.valueOf(o)));
+        }
+        Map<String, Object> out = bewerten(status(), grenze, vertraut);
+        out.put("verlauf", verlauf());
+        return out;
+    }
+
+    /**
      * Einschätzung je Spieler für die Seite: stufe (verdächtig, beobachten, unauffällig, vertraut), Abbau je Stunde,
      * Gründe in ganzen Sätzen und ein Vorschlag, was zu tun ist; Spieler nach Stufe sortiert, dazu eine Zusammenfassung.
      *

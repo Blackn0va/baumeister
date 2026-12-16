@@ -5,6 +5,25 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **MCP-Ausbau (Dashboard):** 19 neue Werkzeuge (jetzt 105). `lagebild` ist der Einstieg für Claude: Gesamtampel
+  und Ampeln wie auf „Heute“, aktive Alarme, geplanter Neustart, Leistungshinweise, offene Fehlermuster,
+  Absturzberichte und Grief-Verdacht in einem Aufruf, dazu `weiter_mit` – welche Werkzeuge als Nächstes helfen.
+  `werkzeuge_suchen` findet das passende Werkzeug. Was die Seite kann und MCP bisher nicht: Alarmverlauf, KI-Stand,
+  von außen erreichbar, Link-Downloader (nur ansehen), Fassung, Ausbau-Läufe (nur ansehen), Spielervergleich,
+  Ranglisten, Heatmap, Grief-Einstufung mit denselben Regeln wie der Alarm; Fehlermuster quittieren, Ziel jetzt
+  prüfen, Zeitplan-Eintrag jetzt, Wochenbilanz speichern; mit Stufe „voll“ Gegenstände im Chunk entfernen und die
+  Automatik einstellen (ohne Webhook-Adresse). `ereignisse` filtert nach Art und liefert nur Neues ab einer id,
+  Aufgaben haben eine Fälligkeit, die Notizsuche einen Projektfilter.
+- **MCP-Protokoll:** Ressourcen-Vorlagen (`spieler://`, `bericht://`, `absturz://`, `journal://`, `notiz://`),
+  neue Ressourcen (Lagebild, Leistung, Wochenbilanz, Baumeister), Ergänzung (`completion/complete`) für Spieler,
+  Projekte, Notizen, Absturzberichte, Dienste und Tage, Prompts mit erklärten Argumenten und vier neue
+  (spieler_pruefen, leistung_analysieren, neustart_planen, woche_zusammenfassen), Ergebnisse zusätzlich als
+  `structuredContent`.
+- **MCP-Aufrufprotokoll und Schreibbremse:** MCP & KI zeigt die letzten Aufrufe (Zeit, Zugang, Werkzeug, Dauer,
+  Ergebnis – nie die Argumente) und je Werkzeug die Zahl der Aufrufe. Schreibende Werkzeuge sind auf 30 Aufrufe je
+  Minute und Zugang gebremst, damit ein entgleister Agent nicht hundert Konsolenbefehle je Minute schickt.
+
+### Neu
 - Link-Downloader: Untertitel (Deutsch/Englisch) als .srt mitladen und Livestreams von Anfang an aufnehmen
   (wartet bis zu 5 min auf einen gleich beginnenden Stream).
 - Link-Downloader: fertige Downloads werden nach einstellbarer Zeit (Standard 7 Tage, „nie“ möglich) automatisch
