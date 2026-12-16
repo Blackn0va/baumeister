@@ -96,8 +96,20 @@ final class WebServer {
     private final Map<String, byte[]> resources = new HashMap<>();
     private final Map<String, byte[]> gzipped = new HashMap<>();
     private final Map<String, String> etags = new HashMap<>();
-    /** Attribut der Anfrage: diese Antwort darf komprimiert werden (siehe Kopf, BREACH). */
-    private static final String GZIP_OK = "dashboard.gzip";
+    /**
+     * Zustand EINER Anfrage (2026-12-16): darf die Antwort komprimiert werden (siehe Kopf, BREACH). Vorher hing das als
+     * Attribut am HttpExchange. Die Attribute liegen im JDK aber am HttpContext und gelten damit für ALLE Anfragen
+     * (gemessen mit JDK 21: Eine Anfrage setzt, die nächste liest es). Nach dem ersten GET /api/status war deshalb jede
+     * spätere Antwort ab {@link #GZIP_MIN} komprimiert – auch POST, Konto und Sicherheit, genau das, was die
+     * BREACH-Regel ausschließt. Der Test sah es nicht, weil seine Antworten unter 1 KiB blieben. Jede Anfrage läuft von
+     * Anfang bis Ende in einem Thread des Pools, deshalb ein ThreadLocal; handle() räumt es in finally ab. Wer hier
+     * wieder ex.setAttribute benutzt, teilt den Zustand zwischen Anfragen.
+     */
+    private static final class Anfrage {
+        boolean gzip;
+    }
+
+    private static final ThreadLocal<Anfrage> ANFRAGE = new ThreadLocal<>();
     /** Darunter lohnt gzip nicht (Kopf ~20 Byte, kleine JSON-Antworten werden kaum kleiner). */
     static final int GZIP_MIN = 1024;
     private HttpServer server;
@@ -191,6 +203,7 @@ final class WebServer {
     // ---------------------------------------------------------------- Anfrage
 
     private void handle(HttpExchange ex) throws IOException {
+        ANFRAGE.set(new Anfrage());
         try (ex) {
             securityHeaders(ex.getResponseHeaders());
             // Dekodierter Pfad: Routen tragen echte Umlaute („/api/gerät“), der Browser schickt sie als %C3%A4.
@@ -230,6 +243,8 @@ final class WebServer {
                 json(ex, 500, Map.of("ok", false, "fehler", "Interner Fehler: " + e.getClass().getSimpleName()
                         + (e.getMessage() == null ? "" : " – " + e.getMessage())));
             }
+        } finally {
+            ANFRAGE.remove();
         }
     }
 
@@ -295,7 +310,7 @@ final class WebServer {
         Map<String, String> q = query(ex.getRequestURI().getRawQuery());
         if (method.equals("GET")) {
             if (compressible(method, route)) {
-                ex.setAttribute(GZIP_OK, Boolean.TRUE);
+                ANFRAGE.get().gzip = true;
             }
             switch (route) {
                 case "status" -> json(ex, 200, ok(dash.overview()));
@@ -1392,7 +1407,8 @@ final class WebServer {
     }
 
     private static void send(HttpExchange ex, int status, String type, byte[] body) throws IOException {
-        if (Boolean.TRUE.equals(ex.getAttribute(GZIP_OK)) && body.length >= GZIP_MIN && acceptsGzip(ex)) {
+        Anfrage a = ANFRAGE.get();
+        if (a != null && a.gzip && body.length >= GZIP_MIN && acceptsGzip(ex)) {
             ex.getResponseHeaders().set("Content-Encoding", "gzip");
             ex.getResponseHeaders().set("Vary", "Accept-Encoding");
             body = gzip(body);
