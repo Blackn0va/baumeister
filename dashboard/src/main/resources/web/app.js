@@ -1077,13 +1077,36 @@ async function ladeMcpHilfe() {
   $('mcp-hilfe-code').textContent = b.code;
   $('mcp-hilfe-desktop').textContent = b.desktop;
   let d;
+  let p = { aufrufe: [], statistik: { je_werkzeug: [] } };
   try { d = await api('mcp/werkzeuge'); } catch (e) { return; }
+  try { p = await api('mcp/protokoll'); } catch (e) { /* ohne Protokoll bleibt die Werkzeugliste */ }
+  const zahl = new Map(p.statistik.je_werkzeug.map((s) => [s.werkzeug, s.aufrufe]));
   const art = { L: 'liest', N: 'Netz', S: 'schreibt', D: 'ändert/zerstört' };
   $('mcp-anzahl').textContent = d.werkzeuge.length + ' Stück';
   $('mcp-werkzeuge').replaceChildren(...d.werkzeuge.map((t) => el('tr', null, el('td', { text: t.titel }),
     el('td', null, el('code', { text: t.name })), el('td', { text: t.stufe }),
-    el('td', null, el('span', { class: 'projekt-marke ' + (t.art === 'D' ? 'fehler' : t.art === 'S' ? 'warn' : ''), text: art[t.art] })))));
+    el('td', null, el('span', { class: 'projekt-marke ' + (t.art === 'D' ? 'fehler' : t.art === 'S' ? 'warn' : ''), text: art[t.art] })),
+    el('td', { class: 'rechts', text: String(zahl.get(t.name) || 0) }))));
+  zeigeMcpAufrufe(p);
 }
+
+// Aufrufprotokoll (2026-12-16): was Claude über MCP getan hat – Zeit, Zugang, Werkzeug, Dauer, Ergebnis. Fehlertexte
+// kommen vom Server und gehen nur per textContent in die Seite.
+function zeigeMcpAufrufe(p) {
+  const s = p.statistik || {};
+  $('mcp-aufrufe-summe').textContent = (s.aufrufe || 0) + ' seit ' + zeit(s.seit_ms) + ', davon ' + (s.fehler || 0)
+    + ' mit Fehler · schreibend höchstens ' + (s.schreiben_je_minute || 0) + ' je Minute und Zugang';
+  $('mcp-aufrufe').replaceChildren(...p.aufrufe.map((a) => el('tr', null, el('td', { text: zeit(a.zeit_ms) }),
+    el('td', { text: a.zugang }), el('td', null, el('code', { text: a.werkzeug })), el('td', { text: a.stufe }),
+    el('td', { class: 'rechts', text: a.ms + ' ms' }),
+    el('td', null, el('span', { class: 'marke-status ' + (a.ok ? 'ok' : 'fehler'), text: a.ok ? 'ok' : a.fehler || 'Fehler' })))));
+  if (!p.aufrufe.length) $('mcp-aufrufe').append(el('tr', null, el('td', { class: 'neben', text: 'Noch keine Aufrufe seit dem Start.' })));
+}
+
+$('mcp-aufrufe-neu').addEventListener('click', (e) => aktion(e.target, async () => {
+  zeigeMcpAufrufe(await api('mcp/protokoll'));
+  return null;
+}));
 
 $('mcpformular').addEventListener('submit', (ev) => {
   ev.preventDefault();
