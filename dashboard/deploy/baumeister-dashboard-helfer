@@ -78,6 +78,58 @@ fi
 zeile=${zeile%$'\r'}
 logger -t baumeister-dashboard-helfer -- "anfrage=${zeile//[^a-z0-9 -]/?}" 2>/dev/null || true
 
+# deno für yt-dlp aktualisieren (siehe „download werkzeug“). Gibt als letzte Zeile das Ergebnis aus; Rückgabe 1 = alte
+# Fassung bleibt.
+deno_aktualisieren() {
+    local t info tag soll url ist neu alt
+    t=$(mktemp -d) || return 1
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --max-time 60 -H 'Accept: application/vnd.github+json' \
+            -o "$t/release.json" https://api.github.com/repos/denoland/deno/releases/latest; then
+        rm -rf "$t"; echo "Release-Abfrage fehlgeschlagen – alte Fassung bleibt"; return 1
+    fi
+    info=$(/usr/bin/python3 -I - "$t/release.json" <<'PY'
+import json, re, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+tag = d.get("tag_name", "")
+for a in d.get("assets", []):
+    if a.get("name") == "deno-x86_64-unknown-linux-gnu.zip":
+        dig = a.get("digest") or ""
+        url = a.get("browser_download_url") or ""
+        if re.fullmatch(r"v\d+\.\d+\.\d+", tag) and re.fullmatch(r"sha256:[0-9a-f]{64}", dig) \
+                and url.startswith("https://github.com/denoland/deno/releases/download/" + tag + "/"):
+            print(tag, dig[7:], url)
+PY
+)
+    read -r tag soll url <<< "$info"
+    if [ -z "${url:-}" ]; then
+        rm -rf "$t"; echo "Release ohne gültige Prüfsumme – alte Fassung bleibt"; return 1
+    fi
+    alt=$("$YTDLP_DIR/deno" --version 2>/dev/null | awk 'NR==1 {print $2}')
+    if [ "v${alt:-}" = "$tag" ]; then
+        rm -rf "$t"; echo "$tag ist schon da"; return 0
+    fi
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --max-time 300 -o "$t/deno.zip" "$url"; then
+        rm -rf "$t"; echo "Download fehlgeschlagen – alte Fassung bleibt"; return 1
+    fi
+    ist=$(sha256sum "$t/deno.zip" | cut -d' ' -f1)
+    if [ "$ist" != "$soll" ]; then
+        rm -rf "$t"; echo "Prüfsumme passt nicht – nicht ersetzt"; return 1
+    fi
+    if ! /usr/bin/python3 -I -c 'import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+open(sys.argv[2], "wb").write(z.read("deno"))' "$t/deno.zip" "$t/deno"; then
+        rm -rf "$t"; echo "ZIP ohne deno – nicht ersetzt"; return 1
+    fi
+    chmod 0755 "$t/deno"
+    neu=$("$t/deno" --version 2>/dev/null | awk 'NR==1 {print $1, $2}')
+    if [ "$neu" != "deno ${tag#v}" ]; then
+        rm -rf "$t"; echo "neue Datei meldet sich nicht als deno ${tag#v} – nicht ersetzt"; return 1
+    fi
+    install -o root -g root -m 0755 "$t/deno" "$YTDLP_DIR/deno.neu" && mv -f "$YTDLP_DIR/deno.neu" "$YTDLP_DIR/deno"
+    rm -rf "$t"
+    echo "${alt:-keins} → ${tag#v} (sha256 ${ist:0:12})"
+}
+
 case "$zeile" in
     "dienst start minecraft")
         ausfuehren systemctl start --no-block minecraft.service && ende 0 || ende 1 ;;
@@ -217,6 +269,18 @@ case "$zeile" in
         [ -z "${rest:-}" ] || { echo "zu viele Angaben"; ende 2; }
         [[ "$id" =~ ^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$ ]] || { echo "ungültige Kennung"; ende 2; }
         [[ "$min" =~ ^[0-9]{1,3}$ ]] && [ "$min" -ge 1 ] && [ "$min" -le 360 ] || { echo "Dauer 1..360"; ende 2; }
+        # Zusatzwünsche (2026-12-16) hängen an der Art („720+ut+live“), weil REQUEST hinter dem Befehl nur vier
+        # Angaben zulässt. Feste Liste, Reihenfolge fest – alles andere ist „ungültige Art“.
+        [[ "$art" =~ ^(beste|1080|720|audio)(\+ut)?(\+live)?$ ]] || { echo "ungültige Art"; ende 2; }
+        extra=()
+        # Untertitel als eigene .srt-Dateien neben dem Video (nicht eingebettet): so gehen sie auch bei „nur Ton“ und
+        # lassen sich einzeln herunterladen. Nur Deutsch und Englisch – sonst legt YouTube Dutzende automatische
+        # Übersetzungen dazu.
+        [[ "$art" == *+ut* ]] && extra+=(--write-subs --write-auto-subs --sub-langs 'de,de-DE,de-orig,en,en-US,en-GB,en-orig'
+            --convert-subs srt --sleep-subtitles 1)
+        # Livestream von Anfang an statt ab jetzt; wartet bis zu 5 min, falls der Stream erst gleich beginnt.
+        [[ "$art" == *+live ]] && extra+=(--live-from-start --wait-for-video 15-300)
+        art=${art%%+*}
         case "$art" in
             beste) fmt=(-f 'bv*+ba/b' --merge-output-format mp4) ;;
             # 1080/720 bevorzugen H.264 + AAC: YouTube liefert sonst gern AV1/Opus (gemessen 2026-12-14, „Me at the
@@ -254,7 +318,7 @@ case "$zeile" in
             --no-mtime --newline --no-colors --socket-timeout 30 --retries 5 --max-filesize 8G \
             --playlist-items 1:20 --hls-use-mpegts \
             --progress-template 'download:[fortschritt] %(progress._percent_str)s %(progress._speed_str)s %(progress._eta_str)s' \
-            -o '%(title).80B [%(id)s].%(ext)s' "${fmt[@]}" "${js[@]}" --batch-file url.txt \
+            -o '%(title).80B [%(id)s].%(ext)s' "${fmt[@]}" "${extra[@]}" "${js[@]}" --batch-file url.txt \
             || { echo "Start gescheitert"; ende 1; }
         echo "gestartet: $id"
         ende 0 ;;
@@ -301,6 +365,12 @@ case "$zeile" in
         install -o root -g root -m 0755 "$t/yt-dlp" "$YTDLP_DIR/yt-dlp.neu" && mv -f "$YTDLP_DIR/yt-dlp.neu" "$YTDLP_DIR/yt-dlp"
         rm -rf "$t"
         echo "yt-dlp $(/usr/bin/python3 "$YTDLP_DIR/yt-dlp" --version 2>&1 | head -n 1) (sha256 ${ist:0:12})"
+        # deno (2026-12-16) gleich mit: Ohne passende JS-Laufzeit bricht YouTube, sobald yt-dlp eine neuere deno-Fassung
+        # voraussetzt. deno signiert seine Releases nicht; maßgeblich ist die SHA-256, die GitHub zum Release-Anhang
+        # ausweist (API „digest“, über TLS) – schwächer als die Signatur bei yt-dlp, deshalb zusätzlich: nur Anhänge
+        # unter github.com/denoland/deno, die entpackte Datei muss sich als „deno x.y.z“ melden, sonst bleibt die alte
+        # (fail-closed, OWASP A08). Scheitert nur deno, gilt der Lauf trotzdem als gelungen – yt-dlp ist ja neu.
+        echo "deno: $(deno_aktualisieren 2>&1 | tail -n 1)"
         ende 0 ;;
     "firewall zeigen")
         # Nur lesen: die geladene Eingangsregel für das Test-Center (nft braucht root).

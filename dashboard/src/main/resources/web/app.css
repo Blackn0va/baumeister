@@ -755,3 +755,4 @@ kbd { font: 0.82em ui-monospace, Consolas, monospace; background: var(--panel2);
 .dl-datei a { overflow-wrap: anywhere; }
 #dl-liste progress { flex: 1; min-width: 8em; height: 0.8em; accent-color: var(--akzent, #8b5cf6); }
 #dl-url { width: 100%; }
+.dl-werkzeuge { margin-top: 0.6em; flex-wrap: wrap; }

@@ -5,6 +5,13 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- Link-Downloader: Untertitel (Deutsch/Englisch) als .srt mitladen und Livestreams von Anfang an aufnehmen
+  (wartet bis zu 5 min auf einen gleich beginnenden Stream).
+- Link-Downloader: fertige Downloads werden nach einstellbarer Zeit (Standard 7 Tage, „nie“ möglich) automatisch
+  gelöscht; dazu „Alle fertigen jetzt löschen“. Laufende bleiben immer unberührt.
+- „yt-dlp und deno aktualisieren“: deno kommt jetzt mit, geprüft gegen die SHA-256, die GitHub zum Release ausweist.
+
+### Neu
 - **Downloads (Werkstatt):** Jeden Link laden – Videos, Livestreams, Seiten mit eingebettetem Video, direkte Dateien
   und HLS/DASH – mit yt-dlp auf dev01, danach im Browser herunterladen. Qualität (beste, bis 1080p/720p, nur Ton als
   mp3) und Höchstdauer (Livestreams werden höchstens so lange aufgenommen) wählbar, Fortschritt live, Anhalten und

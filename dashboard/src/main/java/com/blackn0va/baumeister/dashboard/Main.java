@@ -140,6 +140,7 @@ public final class Main {
         tick.scheduleAtFixedRate(guarded(leitstand::sampleTrail), 20, 15, TimeUnit.SECONDS);
         tick.scheduleAtFixedRate(guarded(leitstand::saveMetrics), 10, 10, TimeUnit.MINUTES);
         tick.scheduleAtFixedRate(guarded(automatik::tick), 45, 30, TimeUnit.SECONDS);
+        tick.scheduleAtFixedRate(guarded(dash.downloads()::cleanUpTick), 5, 60, TimeUnit.MINUTES);
         web.start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             web.stop();

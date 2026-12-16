@@ -11,6 +11,13 @@ async function ladeDownloads() {
   let d;
   try { d = await api('downloads'); } catch (e) { $('dl-stand').textContent = e.message; return; }
   $('dl-stand').textContent = bytes(d.belegt) + ' von ' + bytes(d.grenze) + ' belegt · ' + bytes(d.frei) + ' frei auf dev01';
+  const auf = $('dl-aufbewahren');
+  if (document.activeElement !== auf) {
+    // Werte außerhalb der Auswahl (per Hand gesetzt) als eigene Option zeigen, statt still „7“ anzuzeigen.
+    const v = String(d.aufbewahren_tage);
+    if (![...auf.options].some((o) => o.value === v)) auf.append(el('option', { value: v, text: v + ' Tagen' }));
+    auf.value = v;
+  }
   const liste = $('dl-liste');
   liste.replaceChildren();
   dl.läuft = d.aufträge.some((a) => a.zustand === 'läuft');
@@ -24,7 +31,7 @@ async function ladeDownloads() {
 function auftragKarte(a) {
   const chip = el('span', { class: 'ab-chip ' + (a.zustand === 'fertig' ? 'gut' : a.zustand === 'fehler' ? 'schlecht' : a.zustand === 'läuft' ? 'läuft' : 'leise'), text: DL_ZUSTAND[a.zustand] || a.zustand });
   const kopf = el('div', { class: 'ab-kopf' }, chip, el('strong', { class: 'dl-url', text: a.url }),
-    el('small', { class: 'neben', text: zeit(a.start_ms) + ' · ' + ({ beste: 'beste Qualität', 1080: 'bis 1080p', 720: 'bis 720p', audio: 'nur Ton (mp3)' }[a.art] || a.art) + ' · ' + bytes(a.bytes) }));
+    el('small', { class: 'neben', text: zeit(a.start_ms) + ' · ' + ({ beste: 'beste Qualität', 1080: 'bis 1080p', 720: 'bis 720p', audio: 'nur Ton (mp3)' }[a.art] || a.art) + (a.untertitel ? ' · Untertitel' : '') + (a.live ? ' · von Anfang' : '') + ' · ' + bytes(a.bytes) }));
   const teile = [kopf];
   if (a.zustand === 'läuft') {
     const p = typeof a.prozent === 'number' ? a.prozent : null;
@@ -58,15 +65,29 @@ $('dl-form').addEventListener('submit', (ev) => {
   const url = $('dl-url').value.trim();
   if (!/^https?:\/\/\S+$/i.test(url)) { melde('Bitte eine Adresse mit http:// oder https:// eintragen.', true); return; }
   aktion(ev.submitter, async () => {
-    await api('downloads/start', { url, art: $('dl-art').value, minuten: $('dl-minuten').value });
+    await api('downloads/start', { url, art: $('dl-art').value, minuten: $('dl-minuten').value,
+      untertitel: $('dl-untertitel').checked ? '1' : '0', live: $('dl-live').checked ? '1' : '0' });
     $('dl-url').value = '';
     setTimeout(ladeDownloads, 1500);
     return 'Download gestartet.';
   });
 });
 
+$('dl-aufbewahren').addEventListener('change', (e) => {
+  aktion(e.target, async () => (await api('downloads/aufbewahren', { tage: e.target.value })).antwort);
+});
+
+$('dl-aufräumen').addEventListener('click', async (e) => {
+  if (!await frage('Alle fertigen Downloads löschen?', 'Löscht auf dev01 jeden Download, der nicht gerade läuft – auch angehaltene und fehlgeschlagene. Das lässt sich nicht rückgängig machen.', 'Löschen')) return;
+  aktion(e.target, async () => {
+    const r = await api('downloads/aufräumen', {});
+    ladeDownloads();
+    return r.gelöscht ? r.gelöscht + ' gelöscht, ' + bytes(r.bytes) + ' frei.' : 'Nichts zu löschen.';
+  });
+});
+
 $('dl-werkzeug').addEventListener('click', async (e) => {
-  if (!await frage('yt-dlp aktualisieren?', 'Holt die neueste Fassung von GitHub und tauscht sie nur, wenn die Signatur der Entwickler und die Prüfsumme stimmen. Hilft, wenn eine Seite plötzlich nicht mehr lädt.', 'Aktualisieren')) return;
+  if (!await frage('yt-dlp und deno aktualisieren?', 'Holt die neuesten Fassungen von GitHub. yt-dlp wird nur getauscht, wenn die Signatur der Entwickler und die Prüfsumme stimmen, deno nur bei passender Prüfsumme laut GitHub. Hilft, wenn eine Seite plötzlich nicht mehr lädt.', 'Aktualisieren')) return;
   aktion(e.target, async () => (await api('downloads/werkzeug', {})).antwort);
 });
 

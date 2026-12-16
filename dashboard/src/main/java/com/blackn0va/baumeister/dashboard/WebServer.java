@@ -615,7 +615,11 @@ final class WebServer {
                     dash.deployPluginFromGitHub(longOf(f.get("artefakt"), -1), (int) longOf(f.get("vorlauf"), -1), by)));
             case "ausbau/stopp" -> json(ex, 200, ok(dash.ki().ausbauStop(f.get("id"), by)));
             case "downloads/start" -> json(ex, 200, ok(dash.downloads().start(f.get("url"), f.getOrDefault("art",
-                    "beste"), (int) longOf(f.get("minuten"), 120), by)));
+                    "beste"), (int) longOf(f.get("minuten"), 120), "1".equals(f.get("untertitel")),
+                    "1".equals(f.get("live")), by)));
+            case "downloads/aufräumen" -> json(ex, 200, ok(dash.downloads().cleanUp(0, by)));
+            case "downloads/aufbewahren" -> json(ex, 200, Map.of("ok", true, "antwort", dash.downloads().setKeepDays(
+                    (int) longOf(f.get("tage"), -1), by)));
             case "downloads/stopp" -> json(ex, 200, Map.of("ok", true, "antwort", dash.downloads().stop(f.get("id"),
                     by)));
             case "downloads/löschen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.downloads().delete(

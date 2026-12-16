@@ -54,8 +54,12 @@ final class Downloads {
     static final long MIN_FREI = 5L * 1024 * 1024 * 1024;
     static final long MAX_GESAMT = 40L * 1024 * 1024 * 1024;
     static final int MAX_URL = 2000;
+    /** Aufbewahrung in Tagen, wenn nichts eingestellt ist; 0 = nie automatisch löschen. */
+    static final int AUFBEWAHREN_STANDARD = 7;
+    static final int AUFBEWAHREN_MAX = 365;
     /** Dateien, die zum Auftrag gehören und nicht zum Herunterladen angeboten werden. */
-    static final Set<String> INTERN = Set.of("url.txt", "auftrag.properties", "ausgabe.log", "ende", ".cache");
+    static final Set<String> INTERN = Set.of("url.txt", "auftrag.properties", "ausgabe.log", "ende", ".cache",
+            "einstellungen.properties");
 
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static final Pattern IPV4 = Pattern.compile("(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})");
@@ -127,10 +131,21 @@ final class Downloads {
 
     synchronized Map<String, Object> start(String rawUrl, String art, int minuten, String by)
             throws Dashboard.UserError, IOException {
+        return start(rawUrl, art, minuten, false, false, by);
+    }
+
+    /**
+     * Zusatzwünsche (2026-12-16) gehen als Anhang an der Art zum Helfer („720+ut+live“), nicht als eigene Angabe: Die
+     * erste Schranke (Commands.REQUEST) lässt hinter dem Befehl höchstens vier Angaben zu, und „download start“ braucht
+     * mit Kennung, Art und Dauer schon alle vier. Der Helfer prüft den Anhang selbst gegen eine feste Liste.
+     */
+    synchronized Map<String, Object> start(String rawUrl, String art, int minuten, boolean untertitel,
+            boolean vonAnfang, String by) throws Dashboard.UserError, IOException {
         String url = checkUrl(rawUrl);
         if (art == null || !ARTEN.contains(art)) {
             throw new Dashboard.UserError(400, "Art: beste, 1080, 720 oder audio.");
         }
+        String token = art + (untertitel ? "+ut" : "") + (vonAnfang ? "+live" : "");
         if (minuten < 1 || minuten > MAX_MINUTEN) {
             throw new Dashboard.UserError(400, "Höchstdauer 1 bis " + MAX_MINUTEN + " Minuten.");
         }
@@ -155,17 +170,19 @@ final class Downloads {
         p.setProperty("url", url);
         p.setProperty("art", art);
         p.setProperty("minuten", Integer.toString(minuten));
+        p.setProperty("untertitel", Boolean.toString(untertitel));
+        p.setProperty("live", Boolean.toString(vonAnfang));
         p.setProperty("von", by);
         p.setProperty("start_ms", Long.toString(clock.millis()));
         store(job, p);
-        Commands.Result r = helper.call("download start " + id + " " + art + " " + minuten);
+        Commands.Result r = helper.call("download start " + id + " " + token + " " + minuten);
         activeAt = Long.MIN_VALUE / 2;
         if (!r.ok()) {
             p.setProperty("fehler", "Start abgelehnt: " + r.output().strip());
             store(job, p);
             throw new Dashboard.UserError(502, "Helfer: " + r.output().strip());
         }
-        LOG.info("dashboard | download_start | von=" + by + " id=" + id + " art=" + art + " host="
+        LOG.info("dashboard | download_start | von=" + by + " id=" + id + " art=" + token + " host="
                 + URI.create(url).getHost());
         return Map.of("id", id);
     }
@@ -196,6 +213,8 @@ final class Downloads {
         m.put("url", p.getProperty("url", ""));
         m.put("art", p.getProperty("art", ""));
         m.put("minuten", p.getProperty("minuten", ""));
+        m.put("untertitel", Boolean.parseBoolean(p.getProperty("untertitel")));
+        m.put("live", Boolean.parseBoolean(p.getProperty("live")));
         m.put("start_ms", parseLong(p.getProperty("start_ms")));
         List<String> lines = tail(job.resolve("ausgabe.log"), 64 * 1024);
         m.putAll(progress(lines));
@@ -305,15 +324,124 @@ final class Downloads {
     synchronized String updateTool(String by) throws Dashboard.UserError, IOException {
         Commands.Result r = helper.call("download werkzeug");
         if (!r.ok()) {
-            throw new Dashboard.UserError(502, "yt-dlp aktualisieren: " + r.output().strip());
+            throw new Dashboard.UserError(502, "Werkzeuge aktualisieren: " + r.output().strip());
         }
         LOG.info("dashboard | download_werkzeug | von=" + by + " " + r.output().strip());
         return r.output().strip();
     }
 
+    /** Eingestellte Aufbewahrung in Tagen (0 = nie automatisch löschen). */
+    synchronized int keepDays() {
+        Path f = dir.resolve("einstellungen.properties");
+        Properties p = new Properties();
+        if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
+            try (Reader r = Files.newBufferedReader(f, StandardCharsets.UTF_8)) {
+                p.load(r);
+            } catch (IOException e) {
+                LOG.warning("dashboard | download_einstellungen_unlesbar | grund=" + e.getMessage());
+                return AUFBEWAHREN_STANDARD;
+            }
+        }
+        int d = (int) parseLong(p.getProperty("aufbewahren_tage", Integer.toString(AUFBEWAHREN_STANDARD)));
+        return d < 0 || d > AUFBEWAHREN_MAX ? AUFBEWAHREN_STANDARD : d;
+    }
+
+    synchronized String setKeepDays(int days, String by) throws Dashboard.UserError, IOException {
+        if (days < 0 || days > AUFBEWAHREN_MAX) {
+            throw new Dashboard.UserError(400, "Aufbewahrung 0 (nie löschen) bis " + AUFBEWAHREN_MAX + " Tage.");
+        }
+        Files.createDirectories(dir);
+        Properties p = new Properties();
+        p.setProperty("aufbewahren_tage", Integer.toString(days));
+        Path tmp = dir.resolve("einstellungen.properties.neu");
+        try (Writer w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+            p.store(w, "Link-Downloader");
+        }
+        Files.move(tmp, dir.resolve("einstellungen.properties"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        LOG.info("dashboard | download_aufbewahren | von=" + by + " tage=" + days);
+        return days == 0 ? "Downloads werden nicht mehr automatisch gelöscht."
+                : "Fertige Downloads werden nach " + days + " Tagen gelöscht.";
+    }
+
+    /**
+     * Aufräumen (2026-12-16): löscht alle nicht laufenden Aufträge, die älter als {@code olderThanMs} sind
+     * ({@code 0} = alle nicht laufenden). Vorher wuchs der Ordner bis zur 40-GB-Grenze, und dann lehnte jeder neue
+     * Download ab, bis jemand von Hand löschte. Laufende fasst es nie an – die Liste der laufenden kommt frisch von
+     * systemd; ist der Helfer nicht erreichbar, räumt es gar nicht auf (fail-closed: lieber ein Download zu viel
+     * liegen lassen als einen laufenden unter den Füßen wegziehen).
+     */
+    synchronized Map<String, Object> cleanUp(long olderThanMs, String by) throws IOException {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("gelöscht", 0);
+        m.put("bytes", 0L);
+        if (!Files.isDirectory(dir)) {
+            return m;
+        }
+        Commands.Result r;
+        try {
+            r = helper.call("download aktiv");
+        } catch (IOException e) {
+            LOG.fine("dashboard | download_aufräumen_übersprungen | grund=" + e);
+            return m;
+        }
+        if (!r.ok()) {
+            return m;
+        }
+        Set<String> running = new java.util.HashSet<>();
+        for (String l : r.output().split("\n")) {
+            running.add(l.strip());
+        }
+        long now = clock.millis();
+        int n = 0;
+        long bytes = 0;
+        try (Stream<Path> s = Files.list(dir)) {
+            for (Path job : s.toList()) {
+                String id = job.getFileName().toString();
+                if (!ID.matcher(id).matches() || !Files.isDirectory(job, LinkOption.NOFOLLOW_LINKS)
+                        || running.contains(id)) {
+                    continue;
+                }
+                long started = parseLong(load(job).getProperty("start_ms"));
+                if (started <= 0) {
+                    started = Files.getLastModifiedTime(job, LinkOption.NOFOLLOW_LINKS).toMillis();
+                }
+                if (olderThanMs > 0 && now - started < olderThanMs) {
+                    continue;
+                }
+                bytes += size(job);
+                try (Stream<Path> w = Files.walk(job)) {
+                    for (Path x : w.sorted(Comparator.reverseOrder()).toList()) {
+                        Files.deleteIfExists(x);
+                    }
+                }
+                n++;
+            }
+        }
+        if (n > 0) {
+            LOG.info("dashboard | download_aufgeräumt | von=" + by + " anzahl=" + n + " bytes=" + bytes);
+        }
+        m.put("gelöscht", n);
+        m.put("bytes", bytes);
+        return m;
+    }
+
+    /** Takt (stündlich aus Main): alte Downloads nach der eingestellten Aufbewahrung löschen. */
+    void cleanUpTick() {
+        int days = keepDays();
+        if (days == 0) {
+            return;
+        }
+        try {
+            cleanUp(days * 86_400_000L, "aufbewahrung");
+        } catch (IOException e) {
+            LOG.warning("dashboard | download_aufräumen_fehler | grund=" + e.getMessage());
+        }
+    }
+
     synchronized Map<String, Object> overview() throws IOException {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("aufträge", list());
+        m.put("aufbewahren_tage", keepDays());
         m.put("belegt", Files.isDirectory(dir) ? size(dir) : 0L);
         m.put("grenze", MAX_GESAMT);
         m.put("frei", Files.isDirectory(dir) ? Files.getFileStore(dir).getUsableSpace() : 0L);

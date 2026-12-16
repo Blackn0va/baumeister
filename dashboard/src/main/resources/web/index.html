@@ -998,9 +998,18 @@
             <label for="dl-minuten">höchstens</label>
             <select id="dl-minuten"><option value="30">30 min</option><option value="120" selected>2 h</option><option value="360">6 h</option></select>
             <button type="submit" class="primär">Laden</button>
-            <button type="button" id="dl-werkzeug" class="leise">yt-dlp aktualisieren</button>
+          </div>
+          <div class="zeile">
+            <label><input type="checkbox" id="dl-untertitel"> Untertitel (de/en) als .srt</label>
+            <label><input type="checkbox" id="dl-live"> Livestream von Anfang an</label>
           </div>
         </form>
+        <div class="zeile dl-werkzeuge">
+          <label for="dl-aufbewahren">Fertige löschen nach</label>
+          <select id="dl-aufbewahren"><option value="1">1 Tag</option><option value="3">3 Tagen</option><option value="7">7 Tagen</option><option value="30">30 Tagen</option><option value="0">nie</option></select>
+          <button type="button" id="dl-aufräumen" class="leise">Alle fertigen jetzt löschen</button>
+          <button type="button" id="dl-werkzeug" class="leise">yt-dlp und deno aktualisieren</button>
+        </div>
       </article>
       <div id="dl-liste" class="breit stapel"></div>
     </section>

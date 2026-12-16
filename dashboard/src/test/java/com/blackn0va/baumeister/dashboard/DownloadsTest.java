@@ -152,6 +152,77 @@ class DownloadsTest {
     }
 
     @Test
+    void optionsTravelAsSuffixOfTheKindAndTheHelperMapsThemToFixedFlags() throws Exception {
+        FakeHelper h = new FakeHelper();
+        Downloads d = new Downloads(dir.resolve("downloads"), new TestClock(Instant.parse("2026-12-16T09:30:00Z")), h);
+        String id = (String) d.start("https://example.com/live", "720", 60, true, true, "t").get("id");
+        String line = h.calls.get(h.calls.size() - 1);
+        assertEquals("download start " + id + " 720+ut+live 60", line);
+        assertTrue(Commands.REQUEST.matcher(line).matches(), "passt durch die erste Schranke");
+        Map<String, Object> a = d.list().get(0);
+        assertEquals(true, a.get("untertitel"));
+        assertEquals(true, a.get("live"));
+
+        Path downloads = Files.createDirectories(dir.resolve("dl"));
+        Files.createDirectories(downloads.resolve("20261216-093000-abcd"));
+        Path yt = Files.createDirectories(dir.resolve("yt"));
+        Files.writeString(yt.resolve("yt-dlp"), "#");
+        Path resolv = Files.writeString(dir.resolve("resolv.conf"), "nameserver 192.168.178.1\n");
+        Map<String, String> env = Map.of("BAUMEISTER_DOWNLOADS", unix(downloads), "BAUMEISTER_YTDLP_DIR", unix(yt),
+                "BAUMEISTER_RESOLV", unix(resolv));
+        String both = helper("download start 20261216-093000-abcd 720+ut+live 60", env);
+        assertTrue(both.endsWith("#ende 0\n"), both);
+        assertTrue(both.contains("--write-subs") && both.contains("--convert-subs srt") && both.contains("height<=720"),
+                both);
+        assertTrue(both.contains("--live-from-start") && both.contains("--wait-for-video 15-300"), both);
+        String plain = helper("download start 20261216-093000-abcd audio 60", env);
+        assertFalse(plain.contains("--write-subs") || plain.contains("--live-from-start"), "ohne Wunsch keine Zusätze");
+        assertTrue(helper("download start 20261216-093000-abcd audio+ut 60", env).contains("--write-subs"));
+        for (String bad : List.of("720+live+ut", "720+ut+ut", "720+exec", "+ut", "720+")) {
+            assertTrue(helper("download start 20261216-093000-abcd " + bad + " 60", env).endsWith("#ende 2\n"), bad);
+        }
+    }
+
+    @Test
+    void cleanUpDeletesOldFinishedJobsButNeverRunningOnesAndNothingWithoutHelper() throws Exception {
+        FakeHelper h = new FakeHelper();
+        TestClock clock = new TestClock(Instant.parse("2026-12-01T09:00:00Z"));
+        Downloads d = new Downloads(dir.resolve("downloads"), clock, h);
+        String alt = (String) d.start("https://example.com/a", "beste", 30, "t").get("id");
+        String läuft = (String) d.start("https://example.com/b", "beste", 30, "t").get("id");
+        clock.advance(java.time.Duration.ofDays(10));
+        String neu = (String) d.start("https://example.com/c", "beste", 30, "t").get("id");
+        Files.write(dir.resolve("downloads").resolve(alt).resolve("x.mp4"), new byte[100]);
+        h.active.add(läuft);
+
+        assertEquals(7, d.keepDays(), "Standard ohne Einstellung");
+        d.cleanUpTick();
+        assertFalse(Files.exists(dir.resolve("downloads").resolve(alt)), "älter als 7 Tage und fertig: weg");
+        assertTrue(Files.exists(dir.resolve("downloads").resolve(läuft)), "läuft: bleibt, auch wenn alt");
+        assertTrue(Files.exists(dir.resolve("downloads").resolve(neu)), "jung: bleibt");
+
+        d.setKeepDays(0, "t");
+        assertEquals(0, d.keepDays());
+        clock.advance(java.time.Duration.ofDays(30));
+        d.cleanUpTick();
+        assertTrue(Files.exists(dir.resolve("downloads").resolve(neu)), "0 = nie automatisch löschen");
+        assertThrows(Dashboard.UserError.class, () -> d.setKeepDays(366, "t"));
+        assertThrows(Dashboard.UserError.class, () -> d.setKeepDays(-1, "t"));
+
+        Downloads blind = new Downloads(dir.resolve("downloads"), clock, (req, body) -> {
+            throw new IOException("Helfer weg");
+        });
+        assertEquals(0, blind.cleanUp(0, "t").get("gelöscht"), "ohne Liste der laufenden wird nichts gelöscht");
+        assertTrue(Files.exists(dir.resolve("downloads").resolve(neu)));
+
+        Map<String, Object> r = d.cleanUp(0, "t");
+        assertEquals(1, r.get("gelöscht"), "„alle fertigen“ nimmt jeden nicht laufenden");
+        assertTrue(Files.exists(dir.resolve("downloads").resolve(läuft)));
+        assertTrue(Files.exists(dir.resolve("downloads").resolve("einstellungen.properties")),
+                "die Einstellung ist kein Auftrag");
+    }
+
+    @Test
     void toolUpdateNeedsConfirmation() {
         assertTrue(WebServer.needsConfirmation("downloads/werkzeug", Map.of()));
     }
