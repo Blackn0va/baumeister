@@ -5,6 +5,12 @@
 Stand: 2026-11-22
 
 ## Festgelegte Entscheidungen (nicht ohne Rückfrage ändern)
+- Wartungsmodus (PR #5, 2026-12-16, vom Ausbau-Agenten ohne Rückfrage entschieden, vom Nutzer per „merge“
+  übernommen): Während der Wartung kommen nur Operatoren und Namen von der Liste hinein, nicht „wer baumeister.admin
+  hat“ – beim Beitritt gibt es noch keine Rechte, ops.json ist auf dev01 leer. Einschalten setzt den Schalter und
+  alle gerade online Admins auf die Liste. Unlesbare wartung.json heißt „zu“ (fail-closed). Schalten im Dashboard ohne
+  frische Bestätigung (wie Kick/Stopp), steht im Logbuch. Notizen, Aufgaben, KI-Fragen und Zeitplan-Läufe stehen
+  NICHT im Logbuch.
 - Rechenknoten (Vertrag v014, 2026-12-06, Nutzer: „jeder seine gpu zur verfügung stellen … node system“). OHNE
   Rückfrage entschieden (fail-closed): zwei Klassen im Relay – erlaubt.* sieht alles wie bisher, knoten.* bekommt NUR
   POST /v1/chat/completions mit X-Baumeister-Knoten: offen. Das Plugin setzt den Kopf nur für Baupläne von Spielern
