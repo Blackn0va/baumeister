@@ -25,6 +25,7 @@ Block für Block wie ein Spieler – und mit Vera, einer Begleiterin, die mit di
 | **spielen** – den Baumeister bauen lassen, mit Vera reden | [Spielen mit dem Baumeister](docs/spielen.md) |
 | **einen Server betreiben** – Plugin, KI, Rechte, Stimme einrichten | [Installation](docs/installation.md), dann das [Handbuch](docs/handbuch.md) |
 | **mitentwickeln** – Aufbau verstehen, bauen, testen | [Entwicklung](docs/entwicklung.md) und [Mitmachen](CONTRIBUTING.md) |
+| **wissen, wohin es geht** – Stand je Bereich, Befunde, nächste Schritte | [Ausbauplan](docs/ausbauplan.md) |
 
 Alle Dokumente auf einen Blick: [docs/](docs/README.md).
 
