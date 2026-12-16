@@ -27,8 +27,8 @@ import org.bukkit.Location;
  * Datei auf die Platte.
  *
  * Inhalt: Vera je Besitzer (Welt, Ort, was sie tut), der laufende Bau (Besitzer, Ort, Fortschritt), ob der
- * Baumeister gerade nachdenkt, und der Claude-Stand (Modus, Aufträge, letzter Fehler, Kosten seit dem Start). Keine
- * Chatinhalte, keine IP.
+ * Baumeister gerade nachdenkt, der Claude-Stand (Modus, Aufträge, letzter Fehler, Kosten seit dem Start) und der
+ * Wartungsmodus (an, Grund, seit, wer hinein darf, abgewiesene Verbindungen). Keine Chatinhalte, keine IP.
  *
  * Threads: snapshot() im Hauptthread (liest Entities), Schreiben asynchron. Fehler: Schreibfehler nur ins Log.
  */
@@ -123,6 +123,10 @@ final class DashboardStatus {
         }
         m.put("claude", claude(plugin.claudeConfig()));
         m.put("chronik", BuildChronicle.list());
+        // Wartungsmodus (2026-12-16): Das Dashboard zeigt ihn auf jeder Seite, damit er nicht vergessen wird. Der
+        // Schlüssel fehlt nie – an ihm erkennt das Dashboard, dass dieses Plugin /bm wartung kennt.
+        MaintenanceService w = plugin.maintenance();
+        m.put("wartung", w == null ? Map.of("an", false) : w.dashboard());
         return m;
     }
 

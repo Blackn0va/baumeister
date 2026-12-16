@@ -73,6 +73,8 @@ public final class BaumeisterPlugin extends JavaPlugin {
     private ModuleService modules;
     private ConfigReload configReload;
     private NodeAdmin nodes;
+    /** Wartungsmodus (/bm wartung), null bis onEnable durch ist. */
+    private MaintenanceService maintenance;
     /** Fortschrittsbalken (Komfort), null bis onEnable durch ist. */
     private ProgressBarTask bars;
     /** Schutz vor der PlotSquared-Rekursion im ChunkLoadEvent (siehe ChunkLoadGuard), null ohne onEnable. */
@@ -166,7 +168,40 @@ public final class BaumeisterPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(chunkGuard, this);
         // Erst im ersten Tick: Dann haben alle Plugins (auch ein nach uns geladenes PlotSquared) ihre Handler.
         Bukkit.getScheduler().runTask(this, () -> chunkGuard.installAndLog("start"));
-        // Statusdatei fürs Server-Dashboard (Vera, laufender Bau, Claude) – alle 5 s, nur bei Änderung.
+        // Wartungsmodus (2026-12-16): vor der Statusdatei, die ihn meldet. Der Zustand wird hier einmal gelesen; wer
+        // sich schon während des Starts verbindet, den trennt der Takt (MaintenanceService.tick).
+        maintenance = new MaintenanceService(new MaintenanceService.Host() {
+            @Override
+            public java.util.Collection<? extends org.bukkit.entity.Player> players() {
+                return Bukkit.getOnlinePlayers();
+            }
+
+            @Override
+            public java.util.Set<java.util.UUID> operators() {
+                java.util.Set<java.util.UUID> ids = new java.util.HashSet<>();
+                for (org.bukkit.OfflinePlayer p : Bukkit.getOperators()) {
+                    ids.add(p.getUniqueId());
+                }
+                return ids;
+            }
+
+            @Override
+            public void async(Runnable r) {
+                // Beim Herunterfahren nimmt der Scheduler nichts mehr an – dann schreibt shutdown() selbst.
+                if (isEnabled()) {
+                    Bukkit.getScheduler().runTaskAsynchronously(BaumeisterPlugin.this, r);
+                }
+            }
+
+            @Override
+            public long now() {
+                return System.currentTimeMillis();
+            }
+        }, getDataFolder().toPath().resolve(MaintenanceService.FILE));
+        maintenance.load();
+        getServer().getPluginManager().registerEvents(maintenance, this);
+        Bukkit.getScheduler().runTaskTimer(this, maintenance::tick, 100L, 100L);
+        // Statusdatei fürs Server-Dashboard (Vera, laufender Bau, Claude, Wartung) – alle 5 s, nur bei Änderung.
         new DashboardStatus(this).start();
         // Leistungsdatei (Ticks, Heap, Welten, Hotspots) – alle 5 s, immer; Hotspots alle 30 s.
         // Welt vorab erzeugen (2026-12-09): läuft nur bei Bedarf, setzt einen gespeicherten Lauf fort.
@@ -284,6 +319,7 @@ public final class BaumeisterPlugin extends JavaPlugin {
         // späteren nicht mehr verhindern (dev01, NoClassDefFoundError in companion.shutdown, 2026-11-22/23).
         new ShutdownSteps()
                 .add("module", modules, () -> modules.stop())
+                .add("wartung", maintenance, () -> maintenance.shutdown())
                 .add("stimme", localVoice, () -> localVoice.stop())
                 .add("vera_stimme", veraVoice, () -> veraVoice.stop())
                 .add("mod_downloads", modDownloads, () -> modDownloads.stop())
@@ -630,6 +666,11 @@ public final class BaumeisterPlugin extends JavaPlugin {
     /** Rechenknoten (/bm knoten); null vor dem ersten Laden. */
     NodeAdmin nodes() {
         return nodes;
+    }
+
+    /** Wartungsmodus (/bm wartung); null bis onEnable durch ist. */
+    MaintenanceService maintenance() {
+        return maintenance;
     }
 
     ConfigReload configReload() {
