@@ -46,6 +46,17 @@ final class Ausbau {
     static final int MIN_WISH = 10;
     static final int MAX_WISH = 4000;
     static final int MIN_USD = 1;
+    /**
+     * Wählbare Modelle für den Ausbau (2026-12-16). Vorher lief jeder Lauf fest auf claude-opus-5-5 – für große Umbauten
+     * war das stärkste Modell nicht zu haben. Feste Liste statt freier Eingabe: Was hier nicht steht, kommt nie an die
+     * API (kein Modell ohne Listenpreis, sonst lehnt die Session das Budget mit 400 ab). Mythos fehlt bewusst – nur für
+     * verifizierte Organisationen. Gegenstück im Dashboard: KiLink.AUSBAU_MODELLE und ausbau.js – synchron halten.
+     */
+    static final List<String> MODELLE = List.of("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5");
+    static final String MODELL_VORGABE = "claude-opus-5-5";
+    /** Denkaufwand je Lauf; „high“ ist die Vorgabe der Modelle, xhigh/max denken länger und kosten mehr. */
+    static final List<String> AUFWAND = List.of("high", "xhigh", "max");
+    static final String AUFWAND_VORGABE = "high";
     static final int MAX_USD = 50;
     /** Seltener abfragen kostet nichts – die Seite fragt alle paar Sekunden. */
     static final long REFRESH_MS = 15_000;
@@ -61,7 +72,8 @@ final class Ausbau {
     /** Anthropics Managed Agents – im Betrieb das SDK (SdkCloud), im Test ein Fake. */
     interface Cloud {
         /** Session starten; gibt die Session-ID zurück. */
-        String start(String title, String prompt, String branch, long budgetCents) throws Exception;
+        String start(String title, String prompt, String branch, long budgetCents, String model, String effort)
+                throws Exception;
 
         Info info(String sessionId) throws Exception;
 
@@ -165,6 +177,20 @@ final class Ausbau {
     }
 
     synchronized Map<String, Object> start(String wish, long usd) throws ClaudeService.Failure, IOException {
+        return start(wish, usd, null, null);
+    }
+
+    /** Wie {@link #start(String, long)}, mit Modell und Denkaufwand; leer oder null = Vorgabe. */
+    synchronized Map<String, Object> start(String wish, long usd, String model, String effort)
+            throws ClaudeService.Failure, IOException {
+        String m = model == null || model.isBlank() ? MODELL_VORGABE : model;
+        String e = effort == null || effort.isBlank() ? AUFWAND_VORGABE : effort;
+        if (!MODELLE.contains(m)) {
+            throw new ClaudeService.Failure(400, "Modell nicht erlaubt (" + String.join(", ", MODELLE) + ").");
+        }
+        if (!AUFWAND.contains(e)) {
+            throw new ClaudeService.Failure(400, "Aufwand nur " + String.join(", ", AUFWAND) + ".");
+        }
         String why = missing();
         if (!why.isEmpty()) {
             throw new ClaudeService.Failure(503, "Ausbau aus: " + why);
@@ -196,27 +222,30 @@ final class Ausbau {
         run.put("zweig", branch);
         run.put("start_ms", clock.millis());
         run.put("obergrenze_usd", usd);
+        run.put("modell", m);
+        run.put("aufwand", e);
         run.put("reserviert_mikro", reserved);
         run.put("status", "startet");
         run.put("fertig", false);
         try {
             run.put("main_vorher", git.get().headSha("main"));
-            String sid = cloud.get().start("Ausbau " + id, prompt(w, branch), branch, cents);
+            String sid = cloud.get().start("Ausbau " + id, prompt(w, branch), branch, cents, m, e);
             run.put("session", sid);
             run.put("status", "running");
-        } catch (Exception e) {
+        } catch (Exception ex) {
             // Start gescheitert: Reservierung zurück, Lauf als Fehler stehen lassen (sichtbar im Dashboard).
             budget.settle(reserved, 0);
             run.put("status", "fehler");
-            run.put("fehler", kurz(e));
+            run.put("fehler", kurz(ex));
             run.put("fertig", true);
             run.put("abgerechnet", true);
-            LOG.warning("claude | ausbau_start_fehler | id=" + id + " grund=" + e);
+            LOG.warning("claude | ausbau_start_fehler | id=" + id + " grund=" + ex);
         }
         runs.add(0, run);
         trim();
         save();
-        LOG.info("claude | ausbau_start | id=" + id + " obergrenze_usd=" + usd + " zeichen=" + w.length());
+        LOG.info("claude | ausbau_start | id=" + id + " obergrenze_usd=" + usd + " modell=" + m + " aufwand=" + e
+                + " zeichen=" + w.length());
         return run;
     }
 

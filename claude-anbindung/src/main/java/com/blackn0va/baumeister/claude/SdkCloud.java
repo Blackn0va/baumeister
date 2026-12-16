@@ -9,6 +9,7 @@ import com.anthropic.models.beta.agents.BetaManagedAgentsAgentToolset20260401Par
 import com.anthropic.models.beta.agents.BetaManagedAgentsAgentToolsetDefaultConfigParams;
 import com.anthropic.models.beta.agents.BetaManagedAgentsAlwaysAllowPolicy;
 import com.anthropic.models.beta.agents.BetaManagedAgentsModel;
+import com.anthropic.models.beta.agents.BetaManagedAgentsModelConfigParams;
 import com.anthropic.models.beta.agents.BetaManagedAgentsWebFetchToolConfigParams;
 import com.anthropic.models.beta.agents.BetaManagedAgentsWebSearchToolConfigParams;
 import com.anthropic.models.beta.environments.BetaCloudConfigParams;
@@ -16,7 +17,7 @@ import com.anthropic.models.beta.environments.BetaLimitedNetworkParams;
 import com.anthropic.models.beta.environments.BetaPackagesParams;
 import com.anthropic.models.beta.environments.EnvironmentCreateParams;
 import com.anthropic.models.beta.environments.EnvironmentUpdateParams;
-import com.anthropic.models.beta.sessions.BetaManagedAgentsAgentParams;
+import com.anthropic.models.beta.sessions.BetaManagedAgentsAgentWithOverridesParams;
 import com.anthropic.models.beta.sessions.BetaManagedAgentsGitHubRepositoryResourceParams;
 import com.anthropic.models.beta.sessions.SessionCreateParams;
 import com.anthropic.models.beta.sessions.events.BetaManagedAgentsSessionEvent;
@@ -79,10 +80,20 @@ final class SdkCloud implements Ausbau.Cloud {
     }
 
     @Override
-    public String start(String title, String prompt, String branch, long budgetCents) throws IOException {
+    public String start(String title, String prompt, String branch, long budgetCents, String model, String effort)
+            throws IOException {
         Properties p = ensure();
+        // Modell je Session überschreiben statt je Modell einen eigenen Agenten (2026-12-16): Der Agent bleibt einer,
+        // Systemprompt und Werkzeuge bleiben gleich. Die Überschreibung ersetzt das Modell-Objekt ganz – deshalb den
+        // Aufwand immer mitgeben, sonst liefe die Session mit der Vorgabe des Modells statt mit dem gewählten.
         var session = client.beta().sessions().create(SessionCreateParams.builder()
-                .agent(BetaManagedAgentsAgentParams.builder().id(p.getProperty("agent")).build())
+                .agent(BetaManagedAgentsAgentWithOverridesParams.builder()
+                        .id(p.getProperty("agent"))
+                        .model(BetaManagedAgentsModelConfigParams.builder()
+                                .id(model)
+                                .effort(BetaManagedAgentsModelConfigParams.Effort.BetaManagedAgentsEffortLevel.of(effort))
+                                .build())
+                        .build())
                 .environmentId(p.getProperty("umgebung"))
                 .title(title)
                 .addResource(BetaManagedAgentsGitHubRepositoryResourceParams.builder()
@@ -94,7 +105,7 @@ final class SdkCloud implements Ausbau.Cloud {
                         .build())
                 .addInitialEvent(BetaManagedAgentsUserMessageEventParams.builder().addTextContent(prompt).build())
                 .build());
-        LOG.info("claude | ausbau_session | id=" + session.id());
+        LOG.info("claude | ausbau_session | id=" + session.id() + " modell=" + model + " aufwand=" + effort);
         return session.id();
     }
 

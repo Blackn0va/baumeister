@@ -5,6 +5,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Ausbau mit Modellwahl:** Auf der Ausbau-Seite lassen sich jetzt Modell (Fable 5.2 als stärkstes, Opus 5.5 als
+  Vorgabe, Sonnet 5.5 als günstiges) und Denkaufwand (hoch, sehr hoch, maximal) je Lauf wählen. Die Laufkarte zeigt,
+  womit gearbeitet wurde. Erlaubt ist nur diese feste Liste – Dashboard und Claude-Anbindung prüfen sie beide.
 - **MCP-Ausbau (Dashboard):** 19 neue Werkzeuge (jetzt 105). `lagebild` ist der Einstieg für Claude: Gesamtampel
   und Ampeln wie auf „Heute“, aktive Alarme, geplanter Neustart, Leistungshinweise, offene Fehlermuster,
   Absturzberichte und Grief-Verdacht in einem Aufruf, dazu `weiter_mit` – welche Werkzeuge als Nächstes helfen.

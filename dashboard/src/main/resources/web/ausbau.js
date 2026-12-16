@@ -73,6 +73,10 @@ function githubLink(url) {
   return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url || '') ? url : null;
 }
 
+// Anzeigenamen; die erlaubte Liste selbst prüfen Dashboard (KiLink) und Anbindung (Ausbau).
+const AB_MODELL = { 'claude-fable-5-2': 'Fable 5.2', 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5' };
+const AB_AUFWAND = { high: 'hoch', xhigh: 'sehr hoch', max: 'maximal' };
+
 function laufKarte(l) {
   const kosten = (l.kosten_cent || 0) / 100;
   const status = l.fertig ? (l.status === 'fehler' ? 'Fehler' : AB_STOPP[l.stopp] || AB_STATUS[l.status] || l.status) : AB_STATUS[l.status] || l.status;
@@ -81,7 +85,8 @@ function laufKarte(l) {
   const kopf = el('div', { class: 'ab-kopf' },
     el('span', { class: 'ab-chip ' + (l.fertig ? (pr ? 'gut' : l.status === 'fehler' ? 'schlecht' : 'leise') : 'läuft'), text: status }),
     el('strong', { text: l.wunsch.split('\n')[0].slice(0, 120) }),
-    el('small', { class: 'neben', text: zeit(l.start_ms) + ' · ' + zahl(kosten, 2) + ' / ' + l.obergrenze_usd + ' USD' }));
+    el('small', { class: 'neben', text: zeit(l.start_ms) + ' · ' + zahl(kosten, 2) + ' / ' + l.obergrenze_usd + ' USD'
+      + (l.modell ? ' · ' + (AB_MODELL[l.modell] || l.modell) + (l.aufwand ? ' (' + (AB_AUFWAND[l.aufwand] || l.aufwand) + ')' : '') : '') }));
   const teile = [kopf];
   if (pr) teile.push(el('a', { class: 'ab-pr', href: pr, target: '_blank', rel: 'noopener noreferrer', text: l.gemergt ? '→ Pull Request (gemergt)' : '→ Pull Request ansehen' }));
   // Mergen direkt hier (2026-12-13): die Anbindung prüft offen, eigener Zweig, mergebar und alle Prüfungen grün.
@@ -115,11 +120,14 @@ $('ab-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const wunsch = $('ab-wunsch').value.trim();
   const usd = $('ab-obergrenze').value;
+  const modell = $('ab-modell').value;
+  const aufwand = $('ab-aufwand').value;
   if (wunsch.length < 10) { melde('Bitte den Wunsch etwas genauer beschreiben (mindestens 10 Zeichen).', true); return; }
   if (!await frage('Ausbau starten?', 'Ein Claude-Agent setzt den Wunsch in der Cloud um, baut, testet und öffnet einen Pull Request auf GitHub. '
+    + 'Modell: ' + AB_MODELL[modell] + ', Denken ' + AB_AUFWAND[aufwand] + '. Stärkere Modelle und mehr Denken verbrauchen die Obergrenze schneller. '
     + 'Kosten: höchstens ' + usd + ' US-Dollar aus dem Claude-Guthaben (vorher im Monatsbudget reserviert). Auf dev01 kommt nichts, bevor du den Pull Request mergst.', 'Starten')) return;
   aktion(ev.submitter, async () => {
-    await api('ausbau/start', { wunsch, obergrenze: usd });
+    await api('ausbau/start', { wunsch, obergrenze: usd, modell, aufwand });
     $('ab-wunsch').value = '';
     abZähler();
     await ladeAusbau();

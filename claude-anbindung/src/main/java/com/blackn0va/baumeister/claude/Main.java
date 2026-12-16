@@ -34,7 +34,7 @@ import java.util.logging.Logger;
  *   POST /v1/frage   → {"modell","system","aufwand","verlauf":[{"rolle":"user|assistant","text"}]} → Antwort + Kosten
  *   POST /v1/plan    → wie frage, dazu "max_token" und "schema" (JSON-Schema) → JSON-Antwort fürs Plugin (2026-12-08)
  *   GET  /v1/ausbau         → Läufe des Cloud-Agenten (Ausbau, 2026-12-13), nur Dashboard
- *   POST /v1/ausbau/start   → {"wunsch","obergrenze_usd"} → neuer Lauf, nur Dashboard
+ *   POST /v1/ausbau/start   → {"wunsch","obergrenze_usd","modell"?,"aufwand"?} → neuer Lauf, nur Dashboard
  *   POST /v1/ausbau/stopp   → {"id"} → laufenden Lauf anhalten, nur Dashboard
  *   GET  /v1/ausbau/fassung → neuester grüner Prüfen-Lauf auf main mit Dashboard-Artefakt
  *   POST /v1/ausbau/holen   → {"artefakt"} → geprüftes JAR (base64) und SHA-256 fürs Einspielen
@@ -275,7 +275,8 @@ public final class Main {
                 send(ex, 200, Map.of("ok", true, "antwort", ausbau.merge(String.valueOf(str(o, "id")))));
             } else if (path.equals("/v1/ausbau/start")) {
                 long usd = o.get("obergrenze_usd") instanceof Json.Num n ? n.exactLong().orElse(-1) : -1;
-                send(ex, 200, Map.of("ok", true, "lauf", ausbau.start(str(o, "wunsch"), usd)));
+                send(ex, 200, Map.of("ok", true, "lauf", ausbau.start(str(o, "wunsch"), usd, str(o, "modell"),
+                        str(o, "aufwand"))));
             } else {
                 send(ex, 200, Map.of("ok", true, "antwort", ausbau.stop(String.valueOf(str(o, "id")))));
             }

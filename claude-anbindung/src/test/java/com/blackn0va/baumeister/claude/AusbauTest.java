@@ -52,15 +52,18 @@ class AusbauTest {
         final List<String> started = new ArrayList<>();
         final List<Long> budgets = new ArrayList<>();
         final List<String> interrupted = new ArrayList<>();
+        final List<String> models = new ArrayList<>();
         Ausbau.Info info = new Ausbau.Info("running", "", 0, List.of());
         boolean failStart;
 
         @Override
-        public String start(String title, String prompt, String branch, long budgetCents) throws Exception {
+        public String start(String title, String prompt, String branch, long budgetCents, String model,
+                String effort) throws Exception {
             if (failStart) {
                 throw new IllegalStateException("beta nicht freigeschaltet");
             }
             started.add(prompt);
+            models.add(model + "/" + effort);
             budgets.add(budgetCents);
             return "sesn_test" + started.size();
         }
@@ -211,6 +214,31 @@ class AusbauTest {
         assertEquals(400, assertThrows(ClaudeService.Failure.class, () -> a.start("ein Wunsch mit \u0007 Glocke", 1))
                 .status);
         assertTrue(cloud.started.isEmpty());
+    }
+
+    @Test
+    void modelAndEffortComeOnlyFromTheFixedListAndDefaultToOpusHigh() throws Exception {
+        Budget b = budget(90);
+        Ausbau a = ausbau(b);
+        // Nicht erlaubt: frei erfundenes Modell, Mythos (nur verifizierte Organisationen), unbekannter Aufwand.
+        for (String[] bad : new String[][] {{"gpt-9", "high"}, {"claude-mythos-5-2", "high"},
+                {"claude-fable-5-2", "ultra"}, {"claude-opus-5-5\n", "high"}}) {
+            assertEquals(400, assertThrows(ClaudeService.Failure.class,
+                    () -> a.start("ein gültiger Wunsch hier", 5, bad[0], bad[1])).status, String.join("/", bad));
+        }
+        assertTrue(cloud.started.isEmpty(), "abgelehnt wird vor der Cloud");
+        assertEquals(0.0, (double) b.status().get("ausgegeben_eur"), 1e-9, "und vor der Reservierung");
+        Map<String, Object> run = a.start("ein gültiger Wunsch mit dem stärksten Modell", 30, "claude-fable-5-2", "max");
+        assertEquals(List.of("claude-fable-5-2/max"), cloud.models);
+        assertEquals("claude-fable-5-2", run.get("modell"));
+        assertEquals("max", run.get("aufwand"));
+        assertEquals("claude-fable-5-2", ausbau(budget(90)).list().get(0).get("modell"), "bleibt nach Neustart");
+        a.stop(String.valueOf(run.get("id")));
+        cloud.info = new Ausbau.Info("idle", "end_turn", 0, List.of());
+        clock.now = clock.now.plusSeconds(60);
+        a.list();
+        a.start("ohne Angabe gilt die Vorgabe", 1);
+        assertEquals("claude-opus-5-5/high", cloud.models.get(1));
     }
 
     @Test

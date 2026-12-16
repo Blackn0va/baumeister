@@ -608,7 +608,8 @@ final class WebServer {
             case "baumeister/bauen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.baumeister().build(
                     f.get("spieler"), f.get("welt"), f.get("x"), f.get("y"), f.get("z"), f.get("richtung"),
                     f.get("auftrag"), by)));
-            case "ausbau/start" -> json(ex, 200, ok(dash.ki().ausbauStart(f.get("wunsch"), f.get("obergrenze"), by)));
+            case "ausbau/start" -> json(ex, 200, ok(dash.ki().ausbauStart(f.get("wunsch"), f.get("obergrenze"),
+                    f.get("modell"), f.get("aufwand"), by)));
             case "ausbau/zeichen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.setGitHubToken(f.get("zeichen"),
                     by)));
             case "ausbau/einspielen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.deployFromGitHub(

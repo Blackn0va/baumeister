@@ -86,7 +86,29 @@ final class KiLink {
         return ausbauCall("/v1/ausbau", null);
     }
 
+    /**
+     * Modelle und Denkaufwand für den Ausbau (2026-12-16). Gegenstück: Ausbau.MODELLE/AUFWAND in der Claude-Anbindung –
+     * synchron halten. Die Anbindung prüft noch einmal; hier fällt Unbekanntes schon vor dem Aufruf heraus.
+     */
+    static final java.util.List<String> AUSBAU_MODELLE = java.util.List.of("claude-fable-5-2", "claude-opus-5-5",
+            "claude-sonnet-5-5");
+    static final java.util.List<String> AUSBAU_AUFWAND = java.util.List.of("high", "xhigh", "max");
+
     Map<String, Object> ausbauStart(String wish, String usd, String by) throws Dashboard.UserError {
+        return ausbauStart(wish, usd, null, null, by);
+    }
+
+    /** Leeres Modell oder leerer Aufwand = Vorgabe der Anbindung (Opus 5.5, high). */
+    Map<String, Object> ausbauStart(String wish, String usd, String model, String effort, String by)
+            throws Dashboard.UserError {
+        String m = model == null ? "" : model;
+        String e = effort == null ? "" : effort;
+        if (!m.isEmpty() && !AUSBAU_MODELLE.contains(m)) {
+            throw new Dashboard.UserError(400, "Unbekanntes Modell.");
+        }
+        if (!e.isEmpty() && !AUSBAU_AUFWAND.contains(e)) {
+            throw new Dashboard.UserError(400, "Aufwand nur high, xhigh oder max.");
+        }
         String w = wish == null ? "" : wish.strip();
         if (w.length() < 10 || w.length() > 4000) {
             throw new Dashboard.UserError(400, "Wunsch 10 bis 4000 Zeichen.");
@@ -94,15 +116,23 @@ final class KiLink {
         long u;
         try {
             u = Long.parseLong(usd == null ? "" : usd.strip());
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException nfe) {
             throw new Dashboard.UserError(400, "Obergrenze als ganze Zahl (US-Dollar).");
         }
         if (u < 1 || u > 50) {
             throw new Dashboard.UserError(400, "Obergrenze 1 bis 50 US-Dollar.");
         }
         java.util.logging.Logger.getLogger("dashboard").info("dashboard | ausbau_start | von=" + by + " obergrenze_usd="
-                + u + " zeichen=" + w.length());
-        return ausbauCall("/v1/ausbau/start", Json.write(Map.of("wunsch", w, "obergrenze_usd", u)));
+                + u + " modell=" + (m.isEmpty() ? "vorgabe" : m) + " aufwand=" + (e.isEmpty() ? "vorgabe" : e)
+                + " zeichen=" + w.length());
+        Map<String, Object> body = new java.util.LinkedHashMap<>(Map.of("wunsch", w, "obergrenze_usd", u));
+        if (!m.isEmpty()) {
+            body.put("modell", m);
+        }
+        if (!e.isEmpty()) {
+            body.put("aufwand", e);
+        }
+        return ausbauCall("/v1/ausbau/start", Json.write(body));
     }
 
     Map<String, Object> ausbauStop(String id, String by) throws Dashboard.UserError {

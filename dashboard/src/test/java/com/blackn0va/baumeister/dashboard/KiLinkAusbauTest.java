@@ -1,6 +1,7 @@
 package com.blackn0va.baumeister.dashboard;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,6 +55,22 @@ class KiLinkAusbauTest {
         assertTrue(seen.get(1).startsWith("POST /v1/ausbau/start ") && seen.get(1).contains("\"obergrenze_usd\":10"),
                 seen.get(1));
         assertTrue(seen.get(2).contains("\"id\":\"20261213-140000\""), seen.get(2));
+        assertFalse(seen.get(1).contains("modell"), "ohne Wahl gilt die Vorgabe der Anbindung");
+    }
+
+    @Test
+    void forwardsOnlyKnownModelsAndEfforts() throws Exception {
+        answer = "{\"ok\":true,\"lauf\":{\"id\":\"20261216-140000\"}}";
+        ki.ausbauStart("Ein großer Umbau mit dem stärksten Modell.", "50", "claude-fable-5-2", "max", "t");
+        assertTrue(seen.get(0).contains("\"modell\":\"claude-fable-5-2\"") && seen.get(0).contains("\"aufwand\":\"max\""),
+                seen.get(0));
+        for (String[] bad : new String[][] {{"claude-mythos-5-2", "high"}, {"gpt-9", ""}, {"", "ultra"},
+                {"claude-opus-5-5 ", "high"}}) {
+            assertEquals(400, assertThrows(Dashboard.UserError.class,
+                    () -> ki.ausbauStart("ein ausreichend langer Wunsch", "10", bad[0], bad[1], "t")).status,
+                    String.join("/", bad));
+        }
+        assertEquals(1, seen.size(), "Unbekanntes geht nicht an die Anbindung");
     }
 
     @Test
