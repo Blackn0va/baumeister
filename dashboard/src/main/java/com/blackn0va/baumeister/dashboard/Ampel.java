@@ -138,6 +138,26 @@ final class Ampel {
                         : "nicht erreichbar", "übersicht");
     }
 
+    /**
+     * Zusätzliche Ampel „Wartung“ (2026-12-16) – nur solange der Wartungsmodus an ist, sonst null: Ein immer grüner
+     * Chip „Wartung aus“ wäre Rauschen. Gelb, nicht rot: Der Zustand ist gewollt, soll aber nicht vergessen werden –
+     * Spieler kommen so lange nicht auf den Server.
+     *
+     * @param wartung Wartung.status() (an, grund, seit_ms) – darf leer sein
+     */
+    static Map<String, Object> wartung(Map<String, Object> wartung, long now) {
+        if (wartung == null || !Boolean.TRUE.equals(wartung.get("an"))) {
+            return null;
+        }
+        long min = wartung.get("seit_ms") instanceof Number n && n.longValue() > 0
+                ? Math.max(0, (now - n.longValue()) / 60_000) : -1;
+        String seit = min < 0 ? "" : min < 1 ? "seit eben" : min < 60 ? "seit " + min + " min"
+                : min < 2880 ? "seit " + min / 60 + " h" : "seit " + min / 1440 + " Tagen";
+        String grund = wartung.get("grund") instanceof String g && !g.isBlank() ? g : "";
+        return signal("wartung", "Wartung", WARN, "Spieler ausgesperrt" + (seit.isEmpty() ? "" : " " + seit)
+                + (grund.isEmpty() ? "" : " – " + grund), "minecraft");
+    }
+
     /** Gesamtampel: das Schlimmste der bekannten Bereiche; nur graue = grau. */
     static Map<String, Object> gesamt(List<Map<String, Object>> signale) {
         int schlecht = 0;

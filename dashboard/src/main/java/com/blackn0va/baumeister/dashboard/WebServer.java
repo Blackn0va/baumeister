@@ -70,6 +70,8 @@ final class WebServer {
             Map.entry("/ausbau.js", new String[] {"/web/ausbau.js", "text/javascript; charset=utf-8"}),
             Map.entry("/bilanz.js", new String[] {"/web/bilanz.js", "text/javascript; charset=utf-8"}),
             Map.entry("/downloads.js", new String[] {"/web/downloads.js", "text/javascript; charset=utf-8"}),
+            Map.entry("/logbuch.js", new String[] {"/web/logbuch.js", "text/javascript; charset=utf-8"}),
+            Map.entry("/wartung.js", new String[] {"/web/wartung.js", "text/javascript; charset=utf-8"}),
             Map.entry("/app.css", new String[] {"/web/app.css", "text/css; charset=utf-8"}),
             Map.entry("/favicon.svg", new String[] {"/web/favicon.svg", "image/svg+xml"}),
             // Web-App fürs Handy (2026-12-09): Manifest und Icons, ohne Anmeldung abrufbar wie favicon.svg – Chrome
@@ -90,6 +92,8 @@ final class WebServer {
     private final Workshop shop;
     private volatile Leitstand leitstand;
     private volatile Automatik automatik;
+    /** Logbuch der Eingriffe (2026-12-16); null in Tests und altem Aufbau – dann wird nichts protokolliert. */
+    private volatile Logbuch logbuch;
     private final Semaphore verifying = new Semaphore(1);
     private final Fido fido;
     private final Anmeldungen anmeldungen;
@@ -97,16 +101,21 @@ final class WebServer {
     private final Map<String, byte[]> gzipped = new HashMap<>();
     private final Map<String, String> etags = new HashMap<>();
     /**
-     * Zustand EINER Anfrage (2026-12-16): darf die Antwort komprimiert werden (siehe Kopf, BREACH). Vorher hing das als
-     * Attribut am HttpExchange. Die Attribute liegen im JDK aber am HttpContext und gelten damit für ALLE Anfragen
-     * (gemessen mit JDK 21: Eine Anfrage setzt, die nächste liest es). Nach dem ersten GET /api/status war deshalb jede
-     * spätere Antwort ab {@link #GZIP_MIN} komprimiert – auch POST, Konto und Sicherheit, genau das, was die
-     * BREACH-Regel ausschließt. Der Test sah es nicht, weil seine Antworten unter 1 KiB blieben. Jede Anfrage läuft von
-     * Anfang bis Ende in einem Thread des Pools, deshalb ein ThreadLocal; handle() räumt es in finally ab. Wer hier
-     * wieder ex.setAttribute benutzt, teilt den Zustand zwischen Anfragen.
+     * Zustand EINER Anfrage (2026-12-16): darf die Antwort komprimiert werden (siehe Kopf, BREACH), und was kommt ins
+     * Logbuch. Vorher hing „darf komprimiert werden“ als Attribut am HttpExchange. Die Attribute liegen im JDK aber am
+     * HttpContext und gelten damit für ALLE Anfragen (gemessen mit JDK 21: Eine Anfrage setzt, die nächste liest es).
+     * Nach dem ersten GET /api/status war deshalb jede spätere Antwort ab {@link #GZIP_MIN} komprimiert – auch POST,
+     * Konto und Sicherheit, genau das, was die BREACH-Regel ausschließt. Der Test sah es nicht, weil seine Antworten
+     * unter 1 KiB blieben. Jede Anfrage läuft von Anfang bis Ende in einem Thread des Pools, deshalb ein ThreadLocal;
+     * handle() räumt es in finally ab. Wer hier wieder ex.setAttribute benutzt, teilt den Zustand zwischen Anfragen.
      */
     private static final class Anfrage {
         boolean gzip;
+        /** Gesetzt, sobald eine ändernde Route Sitzung, CSRF-Zeichen und Bestätigung hinter sich hat. */
+        String route;
+        Map<String, String> felder;
+        String wer;
+        long start;
     }
 
     private static final ThreadLocal<Anfrage> ANFRAGE = new ThreadLocal<>();
@@ -230,22 +239,41 @@ final class WebServer {
             ex.getResponseHeaders().set("Cache-Control", "no-store");
             try {
                 route(ex, path.substring(5), method);
+                protokolliere(200, "");
             } catch (Dashboard.UserError e) {
+                protokolliere(e.status, e.getMessage());
                 json(ex, e.status, Map.of("ok", false, "fehler", e.getMessage()));
             } catch (IOException e) {
                 // Störung nach draußen (Helfer, systemctl, Log): eigene deutsche Texte ohne Geheimnisse – die Seite
                 // darf sie zeigen. 502, weil nicht das Dashboard kaputt ist, sondern das, was dahinter liegt.
                 LOG.warning("dashboard | störung | pfad=" + path + " grund=" + e);
+                protokolliere(502, störungText(e));
                 json(ex, 502, Map.of("ok", false, "fehler", störungText(e)));
             } catch (RuntimeException e) {
                 // Anfragegrenze: alles abfangen, Text ohne Interna an die Seite, Einzelheiten ins Log.
                 LOG.log(Level.WARNING, "dashboard | anfrage_fehler | pfad=" + path + " grund=" + e, e);
+                protokolliere(500, "Interner Fehler: " + e.getClass().getSimpleName());
                 json(ex, 500, Map.of("ok", false, "fehler", "Interner Fehler: " + e.getClass().getSimpleName()
                         + (e.getMessage() == null ? "" : " – " + e.getMessage())));
             }
         } finally {
             ANFRAGE.remove();
         }
+    }
+
+    /**
+     * Eingriff ins Logbuch, mit Ergebnis (2026-12-16). Nur wenn route() die Anfrage als ändernde Aktion vorgemerkt hat
+     * – also nach Sitzung, CSRF-Zeichen und Bestätigung; was vorher scheitert, ist kein Eingriff. Einmal je Anfrage.
+     * Grenze: Bricht die Verbindung erst beim Senden der Antwort ab, steht eine gelungene Aktion als Störung da.
+     */
+    private void protokolliere(int status, String meldung) {
+        Anfrage a = ANFRAGE.get();
+        Logbuch l = logbuch;
+        if (a == null || a.route == null || l == null) {
+            return;
+        }
+        l.web(a.route, a.felder, a.wer, status, meldung, (System.nanoTime() - a.start) / 1_000_000);
+        a.route = null;
     }
 
     private void serveStatic(HttpExchange ex, String path, String method) throws IOException {
@@ -437,6 +465,11 @@ final class WebServer {
                         * 3_600_000L, 16)));
                 case "aktivität" -> json(ex, 200, ok(ls().metriken.heatmap(java.time.ZoneId.systemDefault())));
                 case "wochenbilanz" -> json(ex, 200, ok(ls().wochenbilanz()));
+                // Logbuch (2026-12-16): wer hat wann was getan. Prüfen rechnet die Kette von der Platte nach.
+                case "logbuch" -> json(ex, 200, ok(lb().liste((int) bounded(q.getOrDefault("anzahl", "200"), 1, 500,
+                        "anzahl"), q.get("suche"), q.get("weg"), "ja".equals(q.get("auffällig")))));
+                case "logbuch/prüfen" -> json(ex, 200, ok(Map.of("kette", lb().prüfen())));
+                case "wartung" -> json(ex, 200, ok(dash.wartung().status()));
                 default -> throw new Dashboard.UserError(404, "Unbekannte Route.");
             }
             return;
@@ -453,6 +486,12 @@ final class WebServer {
             // Aktionen im Dashboard als Ereignis (ohne Feldinhalte: dort können Passwörter, Notizen, Schlüssel stehen).
             l.ereignisse.add("aktion", "Dashboard: " + route + " (" + address + ")", "aktion");
         }
+        // Ab hier ist es ein Eingriff: handle() schreibt ihn mit dem Ergebnis ins Logbuch (protokolliere).
+        Anfrage anfrage = ANFRAGE.get();
+        anfrage.route = route;
+        anfrage.felder = f;
+        anfrage.wer = address + " (" + session.method + ")";
+        anfrage.start = System.nanoTime();
         switch (route) {
             case "konto/gerät-entfernen" -> json(ex, 200, Map.of("ok", true, "entfernt",
                     tokens.revoke("gerät", f.get("kennung"))));
@@ -586,6 +625,10 @@ final class WebServer {
             case "spieler" -> json(ex, 200, Map.of("ok", true, "antwort",
                     dash.playerAction(f.get("aktion"), f.get("name"), by)));
             case "nachricht" -> json(ex, 200, Map.of("ok", true, "antwort", dash.broadcast(f.get("text"), by)));
+            // Wartungsmodus des Plugins (2026-12-16). Bewusst ohne frische Bestätigung, wie Kick und Stopp: Er wirkt
+            // sofort, ist mit einem Klick zurückgenommen und steht im Logbuch.
+            case "wartung" -> json(ex, 200, Map.of("ok", true, "antwort", dash.wartung().set(f.get("aktion"),
+                    f.get("grund"), f.get("name"), by)));
             case "plan" -> json(ex, 200, ok(Map.of("plan", dash.plan(f.getOrDefault("ziel", ""),
                     f.getOrDefault("aktion", ""), (int) longOf(f.get("vorlauf"), -1), by))));
             case "plan/abbrechen" -> json(ex, 200, Map.of("ok", true, "abgebrochen", dash.planner().cancel(by)));
@@ -731,13 +774,27 @@ final class WebServer {
         ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + s.id + "; Path=/; Secure; HttpOnly; SameSite=Strict");
         LOG.info("dashboard | anmeldung | adresse=" + address + " art=" + method);
         anmeldungen.add(address, method, true, "");
+        insLogbuch(address, "anmeldung", "art=" + method + (remember ? " merken=ja" : ""), 200, "");
         json(ex, 200, Map.of("ok", true, "csrf", s.csrf));
+    }
+
+    /** Anmeldungen stehen außerhalb der ändernden Routen (noch keine Sitzung) – deshalb von Hand ins Logbuch. */
+    private void insLogbuch(String address, String aktion, String details, int status, String meldung) {
+        Logbuch l = logbuch;
+        if (l != null) {
+            l.add("web", address, aktion, details, status, meldung, 0);
+        }
     }
 
     private void loginFailed(String address, String method, String reason) {
         throttle.failure(address);
         LOG.warning("dashboard | anmeldung_fehlgeschlagen | adresse=" + address + " art=" + method);
         anmeldungen.add(address, method, false, reason);
+        // Nicht gedrosselt: Die Anmeldebremse (LoginThrottle) lässt je Adresse nur wenige Fehlversuche zu, gesperrte
+        // kommen gar nicht bis hierher. Eine gescheiterte Bestätigung schreibt schon ihre Route („bestätigen“).
+        if (!method.equals("bestätigung")) {
+            insLogbuch(address, "anmeldung", "art=" + method, 401, reason);
+        }
         Leitstand l = leitstand;
         if (l != null) {
             l.ereignisse.add("anmeldung", "Fehlgeschlagene Anmeldung (" + method + ") von " + address, "warnung");
@@ -901,6 +958,10 @@ final class WebServer {
         }
         List<Map<String, Object>> signale = Ampel.bewerten(dash.stats().snapshot(), dash.minecraftNow(), lg, alarme,
                 aussen, autoCfg);
+        Map<String, Object> wartung = Ampel.wartung(dash.wartung().status(), now);
+        if (wartung != null) {
+            signale.add(wartung);
+        }
         m.put("ampeln", signale);
         m.put("gesamt", Ampel.gesamt(signale));
         return m;
@@ -995,6 +1056,9 @@ final class WebServer {
         ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + s.id + "; Path=/; Secure; HttpOnly; SameSite=Strict");
         LOG.info("dashboard | anmeldung_gerät | adresse=" + address + " gerät=" + r.get().getKey().name());
         anmeldungen.add(address, "gerät", true, r.get().getKey().name());
+        // Nur der Erfolg: Die Seite versucht die Geräte-Anmeldung bei jedem Öffnen (das Cookie ist für Skripte
+        // unsichtbar) – jeder Besuch ohne gemerktes Gerät wäre sonst eine „Ablehnung“ im Logbuch.
+        insLogbuch(address, "anmeldung", "art=gerät", 200, "");
         json(ex, 200, Map.of("ok", true, "csrf", s.csrf));
     }
 
@@ -1045,6 +1109,14 @@ final class WebServer {
         Optional<TokenStore.Token> t = auth != null && auth.startsWith("Bearer ")
                 ? tokens.check("mcp", auth.substring(7).strip()) : Optional.empty();
         if (t.isEmpty()) {
+            // Vorher stand ein abgewiesener MCP-Zugang nirgends, nicht einmal im Journal. Gedrosselt, weil ihn jeder
+            // im Heimnetz beliebig oft auslösen kann (Logbuch.gedrosselt).
+            Logbuch l = logbuch;
+            if (l != null) {
+                String a = ex.getRemoteAddress().getAddress().getHostAddress();
+                l.gedrosselt("mcp:" + a, "mcp", a, "mcp_zugang", 401, auth == null ? "Anfrage ohne Zeichen abgewiesen"
+                        : "Anfrage mit ungültigem Zeichen abgewiesen");
+            }
             ex.getResponseHeaders().set("WWW-Authenticate", "Bearer");
             json(ex, 401, Map.of("ok", false, "fehler", "Kein gültiger MCP-Zugang."));
             return;
@@ -1109,6 +1181,20 @@ final class WebServer {
     void leitstand(Leitstand l) {
         this.leitstand = l;
         this.mcp.leitstand(l);
+    }
+
+    void logbuch(Logbuch l) {
+        this.logbuch = l;
+        this.mcp.logbuch(l);
+        this.tests.logbuch(l);
+    }
+
+    private Logbuch lb() throws Dashboard.UserError {
+        Logbuch l = logbuch;
+        if (l == null) {
+            throw new Dashboard.UserError(503, "Logbuch nicht geladen.");
+        }
+        return l;
     }
 
     private Leitstand ls() throws Dashboard.UserError {
@@ -1233,6 +1319,12 @@ final class WebServer {
         requireSameOrigin(ex);
         if (!Sessions.csrfMatches(s, ex.getRequestHeaders().getFirst("X-CSRF-Token"))) {
             LOG.warning("dashboard | csrf_abgelehnt | adresse=" + ex.getRemoteAddress().getAddress().getHostAddress());
+            Logbuch l = logbuch;
+            if (l != null) {
+                String a = ex.getRemoteAddress().getAddress().getHostAddress();
+                l.gedrosselt("csrf:" + a, "web", a, "csrf", 403, "Anfrage mit Sitzung, aber ohne gültiges "
+                        + "Sitzungszeichen abgelehnt");
+            }
             throw new Dashboard.UserError(403, "Sitzungszeichen fehlt oder stimmt nicht – Seite neu laden.");
         }
     }

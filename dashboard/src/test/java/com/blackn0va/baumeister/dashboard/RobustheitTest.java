@@ -39,7 +39,7 @@ class RobustheitTest {
             "metriken", "test/datenbanken", "knoten", "mods", "ki", "pakete", "sicherheit", "speicher",
             "eigenschaften", "fehlerbild/abstürze", "fehlerbild/absturz", "fehlerbild/log", "baumeister",
             "leistung", "schutz", "ausbau", "ausbau/fassung", "welt/regeln", "karte/heatmap", "aktivität",
-            "wochenbilanz", "gibt-es-nicht");
+            "wochenbilanz", "logbuch", "logbuch/prüfen", "wartung", "gibt-es-nicht");
     /** Alle POST-Routen außer „abmelden“ (beendete die Sitzung des Tests). */
     static final List<String> POST = List.of("konto/gerät-entfernen", "konto/mcp-neu", "werkstatt/notiz",
             "werkstatt/notiz-löschen", "werkstatt/aufgabe", "werkstatt/aufgabe-ändern", "werkstatt/aufgabe-löschen",
@@ -53,7 +53,7 @@ class RobustheitTest {
             "welt/regel", "baumeister/vera", "baumeister/bauen", "ausbau/start", "ausbau/zeichen",
             "ausbau/einspielen", "ausbau/zurück", "ausbau/stopp", "schutz/auswerten", "schutz/zurücksetzen",
             "leistung/vorgenerieren", "leistung/gegenstände", "speicher/aufräumen", "plugin/aktion", "knoten",
-            "ki/frage", "ki/schlüssel", "mods/link", "pakete", "gibt-es-nicht");
+            "ki/frage", "ki/schlüssel", "mods/link", "pakete", "wartung", "gibt-es-nicht");
     /** Kaputte Werte für alle Felder, die irgendeine Route liest: Pfade, Überläufe, Steuerzeichen, Unsinn. */
     static final String MÜLL = "x=%ZZ&welt=..%2F..%2Fx&uuid=..%2F..%2Fetc&name=%3Cscript%3E&spieler=a%20b&q=a"
             + "&tage=-5&stunden=99999999999999999999&minuten=abc&ab=-9&dienst=evil&zeilen=99999999999&anzahl=0"
@@ -105,6 +105,9 @@ class RobustheitTest {
                 });
         auto.alarmverlauf(new Alarmverlauf(dir.resolve("av.json")));
         web.automatik(auto);
+        // Mit Logbuch (2026-12-16): Der Müll geht dann auch durch die Protokollierung – kaputte Feldwerte dürfen sie
+        // nicht zu einem internen Fehler machen.
+        web.logbuch(new Logbuch(dir.resolve(Logbuch.DATEI), clock));
         web.start();
         base = "http://127.0.0.1:" + web.port();
         HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(base + "/api/anmelden"))

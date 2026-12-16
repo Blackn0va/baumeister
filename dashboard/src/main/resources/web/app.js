@@ -199,7 +199,7 @@ $('abmelden').addEventListener('click', async () => {
 // Drei Bereiche (Wunsch 2026-12-06: „das eine ist System, das andere Minecraft, dann MCP“), je mit eigenen Seiten.
 // Die Seiten behalten ihre alten Namen, damit Lesezeichen wie #konsole weiter funktionieren.
 const BEREICHE = {
-  system: [['übersicht', 'Übersicht'], ['bilanz', 'Wochenbilanz'], ['server', 'Dienste & Updates'], ['speicher', 'Speicher'], ['automatik', 'Automatik'], ['test', 'Sicherheit']],
+  system: [['übersicht', 'Übersicht'], ['bilanz', 'Wochenbilanz'], ['server', 'Dienste & Updates'], ['speicher', 'Speicher'], ['automatik', 'Automatik'], ['test', 'Sicherheit'], ['logbuch', 'Logbuch']],
   minecraft: [['leitstand', 'Leitstand'], ['leistung', 'Leistung'], ['schutz', 'Schutz'], ['spielerbuch', 'Spielerbuch'], ['minecraft', 'Server & Spieler'], ['konsole', 'Konsole'], ['fehlerbild', 'Fehlerbild'],
     ['eigenschaften', 'server.properties'], ['plugin', 'Plugin'], ['plugins', 'Plugins'], ['mods', 'Mods'], ['knoten', 'Knoten']],
   werkstatt: [['notizen', 'Notizen'], ['aufgaben', 'Aufgaben'], ['ablage', 'Ablage'], ['downloads', 'Downloads'],
@@ -268,6 +268,7 @@ function wechsle(name) {
   if (name === 'aufgaben') ladeAufgaben();
   if (name === 'ablage') ladeAblage();
   if (name === 'erreichbarkeit') ladeErreichbarkeit();
+  if (name === 'logbuch') ladeLogbuch();
 }
 
 // ---------------------------------------------------------------- Tastatur (2026-12-13)
@@ -343,6 +344,7 @@ async function ladeÜbersicht() {
   zeigeOnline(d.minecraft);
   zeigeDienste(d.dienste, d.relay);
   zeigePlan(d.plan);
+  zeigeWartung(d.wartung);
 }
 
 // ---------------------------------------------------------------- Anzeige
@@ -1704,6 +1706,11 @@ function paletteEinträge() {
   e.push({ text: 'Tagesbericht ansehen', unter: 'System', tun: () => wechsle('automatik') });
   e.push({ text: 'Wochenbilanz mit Auszeichnungen', unter: 'System', tun: () => wechsle('bilanz') });
   e.push({ text: 'Sicherheit prüfen', unter: 'System', tun: () => { wechsle('test'); $('test-sicherheit').click(); } });
+  e.push({ text: 'Logbuch: wer hat was getan?', unter: 'System', tun: () => { wechsle('logbuch'); $('lb-suche').focus(); } });
+  e.push({ text: 'Logbuch: nur Abgelehntes und Fehler', unter: 'System', tun: () => { wechsle('logbuch'); $('lb-auffällig').checked = true; ladeLogbuch(); } });
+  const wt = (zustand.letzteÜbersicht && zustand.letzteÜbersicht.wartung) || {};
+  e.push({ text: wt.an ? 'Wartungsmodus beenden' : 'Wartungsmodus einschalten (Server für Spieler schließen)', unter: 'Minecraft',
+    tun: () => { wechsle('minecraft'); (wt.an ? $('wt-aus') : $('wt-grund')).focus(); } });
   return e;
 }
 

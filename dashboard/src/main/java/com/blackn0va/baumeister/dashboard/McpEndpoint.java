@@ -45,6 +45,8 @@ final class McpEndpoint {
     private volatile Leitstand leitstand;
     private volatile TestCenter tests;
     private volatile Automatik automatik;
+    /** Logbuch der Eingriffe (2026-12-16); null in Tests und altem Aufbau. */
+    private volatile Logbuch logbuch;
 
     McpEndpoint(Dashboard dash) {
         this(dash, null);
@@ -77,6 +79,10 @@ final class McpEndpoint {
 
     void tests(TestCenter t) {
         this.tests = t;
+    }
+
+    void logbuch(Logbuch l) {
+        this.logbuch = l;
     }
 
     // ---------------------------------------------------------------- Register
@@ -167,6 +173,14 @@ final class McpEndpoint {
         Leitstand l = leitstand;
         if (l == null) {
             throw new Dashboard.UserError(503, "Leitstand nicht geladen.");
+        }
+        return l;
+    }
+
+    private Logbuch lb() throws Dashboard.UserError {
+        Logbuch l = logbuch;
+        if (l == null) {
+            throw new Dashboard.UserError(503, "Logbuch nicht geladen.");
         }
         return l;
     }
@@ -618,6 +632,31 @@ final class McpEndpoint {
         t.add(new Tool("ausbau_laeufe", "Ausbau-Läufe", "Läufe von „Dashboard ausbauen mit Claude“: Wunsch, Zustand, "  // umlaut-ok: MCP-Namen nur [a-z_]
                 + "Kosten, Pull Request. Starten und Mergen nur im Dashboard.", schema(), 0, 'L',
                 (a, c) -> dash.ki().ausbau()));
+        // ------------------------------------------------ Logbuch und Wartung (2026-12-16)
+        t.add(new Tool("logbuch", "Logbuch", "Wer hat wann was am Server getan – Aktionen im Dashboard, schreibende "
+                + "MCP-Aufrufe, Anmeldungen und die Automatik, mit Ergebnis (ok, abgelehnt, störung, fehler); übersteht "
+                + "Neustarts. pruefen=true rechnet zusätzlich die Hash-Kette der Dateien nach (auffällig = jemand hat "  // umlaut-ok: MCP-Namen nur [a-z_]
+                + "sie verändert).", schema("anzahl?", "integer", "1–200, Vorgabe 50", "suche?", "string",
+                "Wörter, die in wer, Aktion, Einzelheiten oder Meldung stehen müssen", "weg?", "string",
+                "web, mcp, automatik oder system", "nur_auffaellig?", "boolean", "nur Abgelehntes, Störungen und Fehler",  // umlaut-ok: MCP-Namen nur [a-z_]
+                "pruefen?", "boolean", "Kette nachrechnen"), 0, 'L', (a, c) -> {  // umlaut-ok: MCP-Namen nur [a-z_]
+                    Map<String, Object> m = new LinkedHashMap<>(lb().liste((int) Math.max(1, Math.min(200,
+                            a.n("anzahl", 50))), a.s("suche"), a.s("weg"), a.b("nur_auffaellig")));  // umlaut-ok
+                    if (a.b("pruefen")) {  // umlaut-ok: MCP-Namen nur [a-z_]
+                        m.put("kette", lb().prüfen());
+                    }
+                    return m;
+                }));
+        t.add(new Tool("wartung_status", "Wartungsmodus", "Ist der Minecraft-Server für Spieler geschlossen "
+                + "(Wartungsmodus des Baumeister-Plugins)? Grund, seit wann, von wem, wer trotzdem hinein darf, wie "
+                + "viele Verbindungen abgewiesen wurden.", schema(), 0, 'L', (a, c) -> dash.wartung().status()));
+        t.add(new Tool("wartung_setzen", "Wartungsmodus schalten", "Minecraft-Server für Spieler schließen, ohne ihn "
+                + "zu stoppen (an: trennt sofort alle ohne Zugang, weist neue Verbindungen mit dem Grund ab, übersteht "
+                + "einen Neustart) oder wieder öffnen (aus). erlauben/verbieten pflegt die Liste der Spieler, die "
+                + "während einer Wartung hinein dürfen (Operatoren immer).", schema("aktion", "string",
+                "an, aus, erlauben oder verbieten", "grund?", "string", "bei an: kurzer Grund, höchstens "
+                + Wartung.MAX_GRUND + " Zeichen", "name?", "string", "bei erlauben/verbieten: Spielername"), 1, 'D',
+                (a, c) -> dash.wartung().set(a.s("aktion"), a.s("grund"), a.s("name"), c.by())));
         // ------------------------------------------------ Spieler (lesen)
         t.add(new Tool("spieler_vergleich", "Zwei Spieler vergleichen", "Zwei Spieler aus dem Spielerbuch "
                 + "nebeneinander: je Kennzahl beide Werte und wer vorn liegt, dazu Spielertyp und Ränge.",
@@ -783,6 +822,14 @@ final class McpEndpoint {
         Map<String, Object> lg = map(teil(fehler, "leistung", () -> dash.leistung().status()));
         Map<String, Object> aussen = map(teil(fehler, "aussen", () -> dash.aussen().status(false)));
         List<Map<String, Object>> ampeln = Ampel.bewerten(rechner, mc, lg, alarme, aussen, autoCfg);
+        // Wartungsmodus (2026-12-16): als eigene Ampel, solange er an ist – ein Agent soll nicht „alles grün“ melden,
+        // während kein Spieler auf den Server kommt.
+        Map<String, Object> wartung = map(teil(fehler, "wartung", () -> dash.wartung().status()));
+        Map<String, Object> wartungAmpel = Ampel.wartung(wartung, clock.millis());
+        if (wartungAmpel != null) {
+            ampeln.add(wartungAmpel);
+            m.put("wartung", wartung);
+        }
         m.put("gesamt", Ampel.gesamt(ampeln));
         m.put("ampeln", ampeln);
         m.put("alarme", alarme.stream().map(k -> Ampel.alarmName(String.valueOf(k))).toList());
@@ -845,6 +892,7 @@ final class McpEndpoint {
             "rechner", "server_status, verlauf",
             "platte", "speicher, dann aufraeumen",  // umlaut-ok: MCP-Namen nur [a-z_]
             "alarme", "alarmverlauf, automatik",
+            "wartung", "wartung_status; beenden mit wartung_setzen aktion=aus (nach Rückfrage)",
             "aussen", "aussen_pruefen mit neu=true");
 
     /**
@@ -1306,9 +1354,14 @@ final class McpEndpoint {
             l.ereignisse.add("aktion", "MCP " + ctx.who() + ": " + tool.name, "aktion");
         }
         long t0 = System.nanoTime();
+        // Schreibende Aufrufe zusätzlich ins Logbuch (2026-12-16): Das Aufrufprotokoll oben lebt nur im Speicher.
+        Logbuch lb = tool.level > 0 ? logbuch : null;
         try {
             Object r = tool.handler.call(new Args(args), ctx);
             protokoll.merke(ctx.who(), tool.name, stufe, (System.nanoTime() - t0) / 1_000_000, true, null);
+            if (lb != null) {
+                lb.mcp(ctx.who(), tool.name, args, true, "", (System.nanoTime() - t0) / 1_000_000);
+            }
             Object structured = r instanceof Map<?, ?> ? r : r instanceof List<?> ? Map.of("einträge", r)
                     : r instanceof Boolean || r instanceof Number ? Map.of("ergebnis", r) : null;
             String text = r instanceof String s ? s : Json.write(r instanceof Boolean || r instanceof Number
@@ -1324,12 +1377,18 @@ final class McpEndpoint {
             return out;
         } catch (Dashboard.UserError | IOException e) {
             protokoll.merke(ctx.who(), tool.name, stufe, (System.nanoTime() - t0) / 1_000_000, false, e.getMessage());
+            if (lb != null) {
+                lb.mcp(ctx.who(), tool.name, args, false, e.getMessage(), (System.nanoTime() - t0) / 1_000_000);
+            }
             return fehler(e.getMessage() == null ? "Fehler" : e.getMessage());
         } catch (RuntimeException e) {
             // Werkzeuggrenze: ein Fehler in einem Werkzeug darf den MCP-Zugang nicht abreißen.
             LOG.warning("dashboard | mcp_werkzeug_fehler | werkzeug=" + tool.name + " grund=" + e);
             String text = "Interner Fehler: " + e.getClass().getSimpleName();
             protokoll.merke(ctx.who(), tool.name, stufe, (System.nanoTime() - t0) / 1_000_000, false, text);
+            if (lb != null) {
+                lb.mcp(ctx.who(), tool.name, args, false, text, (System.nanoTime() - t0) / 1_000_000);
+            }
             return fehler(text);
         }
     }

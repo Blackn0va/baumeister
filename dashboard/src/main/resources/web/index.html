@@ -19,6 +19,8 @@
 <script src="/ausbau.js" defer></script>
 <script src="/bilanz.js" defer></script>
 <script src="/downloads.js" defer></script>
+<script src="/logbuch.js" defer></script>
+<script src="/wartung.js" defer></script>
 </head>
 <body>
 
@@ -62,6 +64,10 @@
   <div id="planleiste" class="planleiste" hidden>
     <span id="plantext"></span>
     <button id="planabbrechen" class="gefahr klein">Abbrechen</button>
+  </div>
+  <div id="wartungsleiste" class="planleiste" hidden role="status">
+    <span id="wartungstext"></span>
+    <button id="wartung-beenden" class="ok klein">Wartung beenden</button>
   </div>
   <div id="meldung" class="meldung" hidden role="status"></div>
 
@@ -409,6 +415,24 @@
           <button id="mc-neustart" class="warnung">Neu starten</button>
           <button id="mc-stopp" class="gefahr">Stoppen</button>
         </div>
+      </article>
+      <article class="karte breit">
+        <h2>Wartungsmodus <small class="neben">Server für Spieler schließen, ohne ihn zu stoppen</small></h2>
+        <p id="wt-stand" class="neben">–</p>
+        <p id="wt-hinweis" class="hinweis" hidden></p>
+        <form id="wt-formular" class="zeile">
+          <input id="wt-grund" aria-label="Grund der Wartung" placeholder="Grund, den die Spieler lesen – z. B. Update, gegen 20 Uhr zurück" maxlength="80" class="lb-breit">
+          <button type="submit" id="wt-an" class="warnung">Wartung einschalten</button>
+          <button type="button" id="wt-aus" class="ok" hidden>Wartung beenden</button>
+        </form>
+        <p class="neben">Einschalten trennt sofort alle ohne Zugang und weist neue Verbindungen mit dem Grund ab; die Serverliste zeigt ihn.
+          Das bleibt auch über einen Neustart so, bis du die Wartung beendest. Hinein dürfen Operatoren und diese Spieler
+          (wer im Spiel einschaltet und Admins, die dabei online sind, kommen von selbst auf die Liste):</p>
+        <ul id="wt-erlaubt" class="namen"></ul>
+        <form id="wt-erlauben" class="zeile">
+          <input id="wt-name" aria-label="Spielername für die Wartungsliste" placeholder="Spielername" maxlength="17" required pattern=".?[A-Za-z0-9_]{1,16}">
+          <button type="submit" id="wt-erlauben-knopf" class="klein">Erlauben</button>
+        </form>
       </article>
       <article class="karte breit">
         <h2>Spieler online</h2>
@@ -1200,6 +1224,38 @@
           <thead><tr><th>Prüfung</th><th>Ergebnis</th><th>Einzelheiten</th></tr></thead>
           <tbody id="testtabelle"></tbody>
         </table>
+      </article>
+    </section>
+
+    <!-- ======================================================== Logbuch -->
+    <section data-seite="logbuch" class="raster" hidden>
+      <article class="karte breit">
+        <div class="zeile"><h2>Logbuch <small class="neben" id="lb-stand"></small></h2>
+          <button id="lb-prüfen" class="klein">Kette prüfen</button>
+          <button id="lb-neu" class="klein leise">Neu laden</button></div>
+        <p id="lb-warnung" class="hinweis" hidden role="alert"></p>
+        <p id="lb-kette" class="neben" hidden role="status"></p>
+        <div class="zeile">
+          <input id="lb-suche" aria-label="Im Logbuch suchen" placeholder="Suchen: Spieler, Adresse, Aktion, Befehl …" maxlength="100" class="lb-breit">
+          <select id="lb-weg" aria-label="Weg des Eingriffs">
+            <option value="">alle Wege</option>
+            <option value="web">Dashboard</option>
+            <option value="mcp">MCP</option>
+            <option value="automatik">Automatik</option>
+            <option value="system">System</option>
+          </select>
+          <label class="schalter"><input id="lb-auffällig" type="checkbox"> nur Abgelehntes und Fehler</label>
+        </div>
+        <table class="tabelle lb-tabelle">
+          <thead><tr><th>Zeit</th><th>Aktion</th><th>Ergebnis</th><th>Wer</th><th>Weg</th></tr></thead>
+          <tbody id="lb-tabelle"></tbody>
+        </table>
+        <p class="neben" id="lb-fuß"></p>
+        <p class="neben">Hier steht jeder Eingriff: Aktionen im Dashboard, schreibende MCP-Aufrufe, Anmeldungen, der tägliche Neustart der Automatik –
+          mit Ergebnis und über Neustarts hinweg. Feldinhalte stehen nur dort, wo sie unbedenklich sind (Spielername, Befehl, Dienst);
+          Passwörter, Schlüssel, Adressen und Texte nie, bei Einstellungen nur, welche geändert wurden. Notizen, Aufgaben und KI-Fragen
+          fehlen absichtlich. Jede Zeile trägt den Hash der Zeile davor: „Kette prüfen“ rechnet alle Dateien nach und findet,
+          wo jemand etwas geändert, gelöscht oder eingefügt hat.</p>
       </article>
     </section>
 

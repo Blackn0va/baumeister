@@ -63,6 +63,7 @@ final class Dashboard {
     private final ServerEigenschaften eigenschaften;
     private final Fehlerbild fehlerbild;
     private final BaumeisterLink baumeister;
+    private final Wartung wartung;
     private final Welt welt;
     private final Leistung leistung;
     private final Schutz schutz;
@@ -90,6 +91,7 @@ final class Dashboard {
         this.fehlerbild = new Fehlerbild(cfg.minecraftDir(),
                 cfg.accessFile().toAbsolutePath().getParent().resolve("fehlerbild-quittiert.txt"));
         this.baumeister = new BaumeisterLink(cfg.minecraftDir(), clock, this::rconCommand);
+        this.wartung = new Wartung(baumeister::status, clock, this::rconCommand);
         this.welt = new Welt(this::rconCommand);
         this.leistung = new Leistung(cfg.minecraftDir(), clock, this::rconCommand);
         this.schutz = new Schutz(cfg.minecraftDir(), clock, this::rconCommand);
@@ -150,6 +152,10 @@ final class Dashboard {
 
     BaumeisterLink baumeister() {
         return baumeister;
+    }
+
+    Wartung wartung() {
+        return wartung;
     }
 
     Welt welt() {
@@ -467,6 +473,9 @@ final class Dashboard {
         m.put("minecraft", minecraft.get());
         m.put("relay", relayStatus());
         m.put("plan", planner.describe());
+        // Wartungsmodus (2026-12-16) in jeder Übersicht: Die Seite zeigt ihn als Leiste auf allen Seiten, damit ein
+        // geschlossener Server nicht vergessen wird.
+        m.put("wartung", wartung.status());
         m.put("neustart_nötig", Files.exists(Path.of("/run/reboot-required")));
         m.put("zeit_ms", clock.millis());
         return m;
