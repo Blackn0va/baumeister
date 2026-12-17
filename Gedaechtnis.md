@@ -1638,7 +1638,6 @@ Stand: 2026-11-22
 
 Nur in der lokalen Fassung (Betriebsprotokoll des Servers).
 ## Offen
-- ModDownloadsTest.certificateAppearsAndThePortSwitchesToHttps wackelt auf GitHub (2026-12-17, Zeile 200 link() leer, Wiederholung grün, lokal 3/3 grün).
 - Ausbau (2026-12-13): läuft (Zeichen hinterlegt, drei Läufe, PR #1 und #2 gemergt und eingespielt). Der Schutz von
   main hängt an der GitHub-Regel (Code-Owner-Review); Agenten-PRs laufen unter dem Konto des Nutzers, deshalb Merge
   nur mit --admin auf sein ausdrückliches Wort. Plugin baut seit 8d638f7 in CI (plugin.yml, lib/holen.sh), der
