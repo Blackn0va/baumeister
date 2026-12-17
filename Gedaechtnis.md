@@ -453,6 +453,11 @@ Stand: 2026-11-22
   (ISCC bricht ohne ab, Gegenprobe 2026-11-09: ohne exit 2, mit exit 0).
 
 ## Gemessen (nicht geraten)
+- Weltkarte (2026-12-16): Der Vorab-Scan liest nur Chunks im aktuellen Format. Regionen von 2021 (alte Basis
+  r.29..33/-7..-5 bei x≈16 000, z≈-3 000, und Reste am 30-Mio-Rand) standen als „gescannt“ im Index, ergaben aber
+  0 Chunks → nie auf der Karte. Einmal laden (Vorgenerierung über das Gebiet) wandelt sie um, danach liest der Scan
+  sie sofort (9 Regionen nach 2 min). 579 der 829 Oberwelt-Regionsdateien sind 12-KB-Ränder ohne volle Chunks.
+  Kette auf dev01: karten-kette.service startet nach der alten Basis „bm vorgenerieren world 6000“.
 - Rechenknoten live, Relay-Seite (2026-12-06 13:08–13:11, dev01, GPU-PC offline): LiveNodeProbe als knoten.laptop-probe
   angemeldet (Status `klasse=knoten leistung_tps=5.5`). POST chat mit „X-Baumeister-Knoten: offen“ 3/3 beim Knoten (200,
   9–15 ms, zwei gleichzeitig); ohne Kopf, Kopf=zu, GET /v1/models, POST gehört und die Plugin-eigenen Abfragen (/health,
