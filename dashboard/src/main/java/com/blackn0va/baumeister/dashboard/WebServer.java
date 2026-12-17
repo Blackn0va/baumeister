@@ -705,6 +705,8 @@ final class WebServer {
                         "ja".equals(f.get("mitspielern")), by);
                 case "entfernen" -> dash.pregenQueue().remove(f.get("id"), by);
                 case "leeren" -> dash.pregenQueue().clear(by);
+                case "anhalten" -> dash.pregenQueue().pause(true, by);
+                case "fortsetzen" -> dash.pregenQueue().pause(false, by);
                 default -> throw new Dashboard.UserError(400, "Unbekannte Aktion.");
             }));
             case "leistung/gegenstände" -> json(ex, 200, Map.of("ok", true, "antwort", dash.leistung().clearItems(

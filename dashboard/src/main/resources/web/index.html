@@ -254,6 +254,7 @@
               <label><input type="checkbox" data-ebene="hitze"> Heatmap</label>
               <label><input type="checkbox" data-ebene="gitter"> Gitter</label>
               <label title="Hotspots (viele Objekte) und Bereich der Vorgenerierung"><input type="checkbox" data-ebene="last"> Last</label>
+              <label title="Laufende Vorgenerierung und Warteschlange als Rahmen"><input type="checkbox" data-ebene="vorab" checked> Vorab</label>
             </div>
             </details>
             <span id="karte-folgen" class="ls-glas ls-chip" hidden><span id="karte-folgen-text"></span><button id="karte-folgen-aus" class="klein leise" title="Nicht mehr verfolgen">×</button></span>
@@ -269,6 +270,19 @@
           <div id="karte-info" class="ls-meldung" hidden></div>
           <div id="karte-tipp" class="ls-tipp" hidden></div>
           <div id="karte-menu" class="ls-menu" role="menu" hidden></div>
+          <form id="karte-vorab" class="ls-vorab ls-glas stapel" hidden aria-label="Gebiet vorab erzeugen">
+            <strong>Gebiet vorab erzeugen</strong>
+            <span class="neben" id="kv-ort"></span>
+            <label class="zeile">Radius <input id="kv-radius" type="number" min="16" max="10000" step="1" value="1000" class="zahl"> Blöcke</label>
+            <small class="neben" id="kv-schätzung"></small>
+            <label class="schalter"><input type="checkbox" id="kv-mit"> auch mit Spielern</label>
+            <div class="zeile">
+              <button type="submit" class="primär" id="kv-einreihen" title="Startet von selbst, sobald der laufende Lauf fertig ist">Einreihen</button>
+              <button type="submit" id="kv-start" title="Ersetzt einen laufenden Lauf">Jetzt starten</button>
+              <button type="button" id="kv-abbrechen" class="leise">Abbrechen</button>
+            </div>
+            <small class="neben">Ort ändern: einfach woanders auf die Karte klicken.</small>
+          </form>
         </div>
         <aside class="ls-seite">
           <nav class="ls-reiter" role="tablist">
@@ -652,17 +666,18 @@
         </div>
         <form id="lg-vg-form" class="zeile lg-vg-form">
           <label>Welt <select id="lg-vg-welt"></select></label>
-          <label>Radius <input id="lg-vg-radius" type="number" min="16" max="10000" step="16" value="2000" class="zahl"> Blöcke</label>
+          <label>Radius <input id="lg-vg-radius" type="number" min="16" max="10000" step="1" value="2000" class="zahl"> Blöcke</label>
           <label>Mitte x <input id="lg-vg-x" type="number" class="zahl" placeholder="Spawn"></label>
           <label>z <input id="lg-vg-z" type="number" class="zahl" placeholder="Spawn"></label>
           <label class="schalter"><input type="checkbox" id="lg-vg-mit"> auch mit Spielern</label>
           <small id="lg-vg-schätzung" class="neben"></small>
           <button type="submit" class="primär" id="lg-vg-start">Jetzt starten</button>
           <button type="submit" id="lg-vg-einreihen" title="Startet von selbst, sobald der laufende Lauf fertig ist">Danach einreihen</button>
+          <button type="button" id="lg-vg-karte" title="Mitte und Radius im Leitstand auf der Karte wählen und das Gebiet sehen">Auf der Karte wählen …</button>
         </form>
         <div id="lg-vg-schlange" class="lg-vg-schlange" hidden>
           <div class="belegung-kopf"><span><strong>Warteschlange</strong> <small class="neben" id="lg-vg-schlange-stand"></small></span>
-            <button id="lg-vg-leeren" class="klein">Leeren</button></div>
+            <span class="zeile"><button id="lg-vg-pause" class="klein">Anhalten</button><button id="lg-vg-leeren" class="klein">Leeren</button></span></div>
           <ol id="lg-vg-liste" class="lg-vg-liste"></ol>
         </div>
       </article>

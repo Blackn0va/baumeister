@@ -27,7 +27,7 @@ const karte = {
   welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5,
   spieler: [], timer: null, folgen: '', spur: null, spurZeit: 0,
   bm: null, platzieren: false, ziel: null, hitze: null, hitzeZeit: 0,
-  ebenen: { spieler: true, vera: true, bauten: true, spur: true, hitze: false, gitter: false, last: false },
+  ebenen: { spieler: true, vera: true, bauten: true, spur: true, hitze: false, gitter: false, last: false, vorab: true },
   last: null, lastZeit: 0,
   marker: [], hover: null, zeiger: new Map(), geste: null, anim: null, geplant: false, maus: null,
   langdruck: null, reiter: 'spieler', markierung: null,
@@ -214,8 +214,8 @@ function zeichneKarte() {
       ctx.stroke();
     }
   }
-  // Ebene „Last“ (2026-12-09): Bereich einer laufenden Vorgenerierung als gestrichelter Rahmen mit Fortschritt.
-  const vg = karte.ebenen.last && karte.last && karte.last.vorgenerierung;
+  // Ebene „Last“ (2026-12-09), seit 2026-12-17 auch „Vorab“: Bereich der laufenden Vorgenerierung mit Fortschritt.
+  const vg = (karte.ebenen.last || karte.ebenen.vorab) && karte.last && karte.last.vorgenerierung;
   if (vg && vg.welt === karte.welt) {
     const r = vg['radius_blöcke'];
     ctx.strokeStyle = 'rgba(96,165,250,0.85)';
@@ -228,6 +228,7 @@ function zeichneKarte() {
     etikett(ctx, 'Vorgenerierung ' + Math.round(vg.fertig / Math.max(1, vg.gesamt) * 100) + ' %' + (vg['läuft'] ? '' : ' (aus)'),
       bx(vg.mitte_x - r) - 11 * dpr, bz(vg.mitte_z - r) + 12 * dpr, dpr, '#93c5fd');
   }
+  zeichneVorab(ctx, bx, bz, s, dpr);
   // Marker sammeln (für Treffer beim Überfahren/Klicken), dann zeichnen.
   const m = [];
   if (karte.ebenen.last && karte.last) {
@@ -360,6 +361,119 @@ function zeichneKarte() {
   // Die Baustelle pulsiert – dafür weiterzeichnen, solange eine sichtbar ist.
   if (m.some((k) => k.art === 'bau')) setTimeout(planeKarte, 60);
 }
+
+/**
+ * Vorab-Gebiete (2026-12-17, Nutzerwunsch „auf der Karte sehen und bestimmen, welcher Ort vorab gebaut wird“):
+ * Warteschlange gepunktet in Bernstein, der Entwurf aus dem Vorab-Feld grün gefüllt. Einträge ohne Mitte laufen um den
+ * Spawn der Welt – den kennt die Karte nicht, deshalb stehen sie nur in der Liste.
+ */
+function zeichneVorab(ctx, bx, bz, s, dpr) {
+  ctx.font = '600 ' + (12 * dpr) + 'px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  if (karte.ebenen.vorab && karte.schlange) {
+    karte.schlange['einträge'].forEach((j, i) => {
+      if (j.welt !== karte.welt || j.x === undefined) return;
+      ctx.strokeStyle = 'rgba(251,191,36,0.85)';
+      ctx.lineWidth = 2 * dpr;
+      ctx.setLineDash([3 * dpr, 5 * dpr]);
+      ctx.strokeRect(bx(j.x - j.radius), bz(j.z - j.radius), 2 * j.radius * s, 2 * j.radius * s);
+      ctx.setLineDash([]);
+      etikett(ctx, 'Warteschlange Nr. ' + (i + 1) + (karte.schlange.angehalten ? ' (angehalten)' : ''),
+        bx(j.x - j.radius) - 11 * dpr, bz(j.z - j.radius) + 12 * dpr, dpr, '#fcd34d');
+    });
+  }
+  const e = karte.vorab;
+  if (e && e.welt === karte.welt && e.x !== undefined) {
+    const r = e.radius;
+    ctx.fillStyle = 'rgba(74,222,128,0.12)';
+    ctx.fillRect(bx(e.x - r), bz(e.z - r), 2 * r * s, 2 * r * s);
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 2 * dpr;
+    ctx.strokeRect(bx(e.x - r), bz(e.z - r), 2 * r * s, 2 * r * s);
+    etikett(ctx, 'Neu: Radius ' + r.toLocaleString('de-DE'), bx(e.x - r) - 11 * dpr, bz(e.z - r) + 12 * dpr, dpr, '#86efac');
+  }
+}
+
+/** Vorab-Feld öffnen (Kontextmenü, Klick im Wählmodus oder „Auf der Karte wählen“ in Leistung). */
+function öffneVorab(x, z) {
+  const radius = karte.vorab ? karte.vorab.radius : 1000;
+  karte.vorab = { welt: karte.welt, x, z, radius, wählen: false };
+  $('karte').classList.remove('platzieren');
+  $('kv-radius').value = radius;
+  zeigeVorabText();
+  $('karte-vorab').hidden = false;
+  ladeLast(true);
+  planeKarte();
+}
+
+function zeigeVorabText() {
+  const e = karte.vorab;
+  if (!e) return;
+  const n = (2 * Math.ceil(e.radius / 16) + 1) ** 2;
+  $('kv-ort').textContent = e.x === undefined ? e.welt + ' · Mitte: auf die Karte klicken'
+    : e.welt + ' · Mitte x ' + e.x + ' · z ' + e.z;
+  $('kv-schätzung').textContent = n.toLocaleString('de-DE') + ' Chunks · ' + (2 * e.radius).toLocaleString('de-DE') + ' × '
+    + (2 * e.radius).toLocaleString('de-DE') + ' Blöcke';
+  for (const id of ['kv-einreihen', 'kv-start']) $(id).disabled = e.x === undefined;
+}
+
+function schließeVorab() {
+  karte.vorab = null;
+  $('karte-vorab').hidden = true;
+  $('karte').classList.remove('platzieren');
+  planeKarte();
+}
+
+/** Aus der Leistungsseite: Leitstand mit der Welt öffnen; der nächste Klick auf die Karte setzt die Mitte. */
+async function vorabAufKarte(welt, radius, mit) {
+  wechsle('leitstand');
+  if ($('karte-welt').options.length === 0) await ladeKarteWelten();  // Leitstand noch nie offen: Welten erst laden
+  const opt = $('karte-welt').querySelector('option[value="' + CSS.escape(welt) + '"]');
+  if (!opt) {
+    zeigeInfo('Für „' + welt + '“ gibt es noch keine Kartendaten – die Karte entsteht erst, wenn dort Chunks erzeugt sind. '
+      + 'Ohne Karte bitte Mitte und Radius im Formular eintragen.');
+    return;
+  }
+  if (welt !== karte.welt) { $('karte-welt').value = welt; wähleWelt(welt); }
+  karte.vorab = { welt, radius: Math.max(16, Math.min(10000, radius)), wählen: true };
+  $('kv-radius').value = karte.vorab.radius;
+  $('kv-mit').checked = mit;
+  zeigeVorabText();
+  $('karte-vorab').hidden = false;
+  $('karte').classList.add('platzieren');
+  zeigeInfo('Klick auf die Karte setzt die Mitte des Gebiets.');
+  ladeLast(true);
+  planeKarte();
+}
+
+(() => {
+  $('kv-radius').addEventListener('input', () => {
+    if (!karte.vorab) return;
+    const r = Number($('kv-radius').value);
+    if (!(r >= 16 && r <= 10000)) return;
+    karte.vorab.radius = Math.round(r);
+    zeigeVorabText();
+    planeKarte();
+  });
+  $('kv-abbrechen').addEventListener('click', () => schließeVorab());
+  $('karte-vorab').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const e = karte.vorab;
+    if (!e || e.x === undefined) return;
+    const teile = { welt: e.welt, radius: String(e.radius), x: String(e.x), z: String(e.z),
+      mitspielern: $('kv-mit').checked ? 'ja' : 'nein' };
+    const jetzt = ev.submitter && ev.submitter.id === 'kv-start';
+    if (jetzt && !await frage('Jetzt vorab erzeugen?', e.welt + ', Radius ' + e.radius.toLocaleString('de-DE') + ' Blöcke um '
+      + e.x + ' / ' + e.z + '. Ein laufender Lauf wird ersetzt.', 'Starten')) return;
+    aktion(ev.submitter, async () => {
+      const r = jetzt ? await api('leistung/vorgenerieren', { aktion: 'start', ...teile })
+        : await api('leistung/warteschlange', { aktion: 'hinzu', ...teile });
+      schließeVorab();
+      setTimeout(() => ladeLast(true), jetzt ? 5500 : 500);
+      return r.antwort;
+    });
+  });
+})();
 
 function etikett(ctx, text, px, pz, dpr, farbe) {
   const x = px + 11 * dpr;
@@ -556,6 +670,7 @@ function öffneMenü(cx, cy) {
       schließeMenü();
       aktion(null, async () => { const r = await api('baumeister/vera', { spieler: v.besitzer, aktion: 'geh', welt: karte.welt, x, y: 'boden', z }); setTimeout(ladeBaumeister, 800); return r.antwort; });
     } })),
+    el('button', { role: 'menuitem', text: '▦ Hier vorab erzeugen …', onclick: () => { schließeMenü(); öffneVorab(x, z); } }),
     el('button', { role: 'menuitem', text: '◎ Hier zentrieren', onclick: () => { schließeMenü(); setzeFolgen(''); fliegeZu(x, z); } }),
     karte.messen
       ? el('button', { role: 'menuitem', text: '📏 Messen beenden', onclick: () => { schließeMenü(); karte.messen = null; planeKarte(); } })
@@ -646,7 +761,7 @@ function setzeZiel(x, z) {
     // Nur überfahren: Hinweis zum Marker darunter – ohne Marker, aber mit Heatmap: wie viel Bewegung hier war.
     const k = trefferBei(e.clientX, e.clientY);
     const d = k ? k.d : null;
-    c.style.cursor = karte.platzieren || karte.messen ? 'crosshair' : k ? 'pointer' : 'grab';
+    c.style.cursor = karte.platzieren || karte.messen || karte.vorab ? 'crosshair' : k ? 'pointer' : 'grab';
     if (d !== karte.hover) { karte.hover = d; planeKarte(); }
     zeigeTipp(k || hitzeTreffer(wp), e.clientX, e.clientY);
   });
@@ -663,6 +778,12 @@ function setzeZiel(x, z) {
     if (karte.platzieren) {
       const wp = weltPunkt(e.clientX, e.clientY);
       setzeZiel(Math.round(wp.x), Math.round(wp.z));
+      return;
+    }
+    // Vorab-Feld offen: Klick setzt (oder verschiebt) die Mitte des Gebiets.
+    if (karte.vorab && karte.vorab.welt === karte.welt) {
+      const wp = weltPunkt(e.clientX, e.clientY);
+      öffneVorab(Math.round(wp.x), Math.round(wp.z));
       return;
     }
     const k = trefferBei(e.clientX, e.clientY);
@@ -705,6 +826,7 @@ function setzeZiel(x, z) {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!$('karte-menu').hidden) { schließeMenü(); return; }
+    if (karte.vorab && zustand.reiter === 'leitstand') { schließeVorab(); return; }
     if (karte.messen && zustand.reiter === 'leitstand') { karte.messen = null; planeKarte(); return; }
     if (karte.markierung && zustand.reiter === 'leitstand') { karte.markierung = null; planeKarte(); return; }
     if (karte.platzieren) { karte.platzieren = false; $('karte').classList.remove('platzieren'); $('bm-platzieren').textContent = 'Bauauftrag: Ort auf der Karte wählen …'; return; }
@@ -719,7 +841,7 @@ function setzeZiel(x, z) {
   $('karte-vollbild').addEventListener('click', () => vollbild());
   $('karte-folgen-aus').addEventListener('click', () => setzeFolgen(''));
   for (const cb of document.querySelectorAll('[data-ebene]')) {
-    cb.addEventListener('change', () => { karte.ebenen[cb.dataset.ebene] = cb.checked; if (cb.dataset.ebene === 'hitze') ladeHitze(); if (cb.dataset.ebene === 'last') { karte.lastZeit = 0; ladeLast(); } speichereAnsicht(); planeKarte(); });
+    cb.addEventListener('change', () => { karte.ebenen[cb.dataset.ebene] = cb.checked; if (cb.dataset.ebene === 'hitze') ladeHitze(); if (cb.dataset.ebene === 'last' || cb.dataset.ebene === 'vorab') ladeLast(true); speichereAnsicht(); planeKarte(); });
   }
   for (const b of document.querySelectorAll('[data-ls-reiter]')) b.addEventListener('click', () => zeigeReiter(b.dataset.lsReiter));
 })();
@@ -785,15 +907,20 @@ async function ladeSpur(name) {
   } catch (e) { karte.spur = null; }
 }
 
-/** Hotspots und Vorgenerierung für die Ebene „Last“ – höchstens alle 15 s (das Plugin zählt alle 30 s). */
-async function ladeLast() {
-  if (!karte.ebenen.last || Date.now() - karte.lastZeit < 15000) return;
+/**
+ * Hotspots, Vorgenerierung und Warteschlange für die Ebenen „Last“ und „Vorab“ – höchstens alle 15 s (das Plugin zählt
+ * alle 30 s); sofort mit sofort=true (nach Einreihen, beim Öffnen des Vorab-Felds).
+ */
+async function ladeLast(sofort) {
+  const nötig = karte.ebenen.last || karte.ebenen.vorab || karte.vorab;
+  if (!nötig || (!sofort && Date.now() - karte.lastZeit < 15000)) return;
   karte.lastZeit = Date.now();
   try {
     const d = await api('leistung');
     karte.last = d.aktuell || null;
+    karte.schlange = d.warteschlange || null;
     planeKarte();
-  } catch (e) { karte.last = null; }
+  } catch (e) { karte.last = null; karte.schlange = null; }
 }
 
 /**

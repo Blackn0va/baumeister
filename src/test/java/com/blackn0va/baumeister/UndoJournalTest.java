@@ -122,6 +122,44 @@ class UndoJournalTest {
     }
 
     @Test
+    void expiredEntryIsLoggedAsInfoButABrokenOneStaysAWarning() throws Exception {
+        // 2026-12-17: Das gewollte Verfallen („zu_alt“) stand als WARN offen im Fehlerbild des Dashboards.
+        Path root = root();
+        Path old = root.resolve("bau-" + (NOW - 8 * DAY) + "-1");
+        UndoJournal.writeCopy(old, house(10), manifest(NOW - 8 * DAY, 10));
+        Path broken = Files.createDirectories(root.resolve("bau-" + (NOW - 1000) + "-2"));
+        Files.writeString(broken.resolve("manifest.json"), "{kaputt");
+        List<java.util.logging.LogRecord> seen = new java.util.ArrayList<>();
+        java.util.logging.Handler h = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord r) {
+                seen.add(r);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger("Baumeister");
+        log.addHandler(h);
+        try {
+            assertEquals(List.of(), UndoJournal.validate(List.of(old, broken), LIMITS, NOW));
+        } finally {
+            log.removeHandler(h);
+        }
+        java.util.logging.LogRecord expired = seen.stream().filter(r -> r.getMessage().contains("grund=zu_alt"))
+                .findFirst().orElseThrow();
+        assertEquals(java.util.logging.Level.INFO, expired.getLevel());
+        java.util.logging.LogRecord other = seen.stream().filter(r -> r.getMessage().contains("eintrag_verworfen")
+                && !r.getMessage().contains("grund=zu_alt")).findFirst().orElseThrow(() -> new AssertionError(seen));
+        assertEquals(java.util.logging.Level.WARNING, other.getLevel());
+    }
+
+    @Test
     void tileEntrySurvivesARestartWithItsTileAndAForgedTileIsRejected() throws Exception {
         // 2026-11-14: Weltbau-Kacheln lagen ohne Zettel unter rückgängig/ und gingen bei jedem Start verloren.
         Path root = Files.createDirectories(tmp.resolve(UndoJournal.TILE_DIR));

@@ -231,6 +231,8 @@ final class UndoJournal {
      * Ist eine Grenze (Tiefe, Platz) erreicht, fallen alle älteren heraus – ein Stapel mit Lücken wäre für den Spieler
      * nicht mehr nachvollziehbar.
      */
+    static final String EXPIRED = "zu_alt";
+
     static List<Loaded> validate(List<Path> candidates, Limits limits, long nowMillis) {
         List<Loaded> ok = new ArrayList<>();
         for (Path dir : candidates) {
@@ -241,7 +243,11 @@ final class UndoJournal {
                 // JSON, Index außerhalb des Wörterbuchs – heißt „Eintrag unbrauchbar“, nie „Plugin startet nicht“.
                 // Bewusst fail-closed: kein Teil-Rückgängig aus einem beschädigten Eintrag.
                 String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                LOG.warning(() -> "rückgängig | eintrag_verworfen | ordner=" + safe(dir.getFileName().toString())
+                // „zu_alt“ ist das gewollte Verfallen nach der Höchstdauer, kein Schaden (2026-12-17: stand als WARN
+                // offen im Fehlerbild). Alles andere – kaputt, unlesbar – bleibt WARN.
+                java.util.logging.Level lvl = EXPIRED.equals(why) ? java.util.logging.Level.INFO
+                        : java.util.logging.Level.WARNING;
+                LOG.log(lvl, () -> "rückgängig | eintrag_verworfen | ordner=" + safe(dir.getFileName().toString())
                         + " grund=" + safe(why));
                 deleteEntry(dir);
             }
@@ -278,7 +284,7 @@ final class UndoJournal {
             throw new IOException("zeit_in_der_zukunft");
         }
         if (nowMillis - m.when() > maxAgeMillis) {
-            throw new IOException("zu_alt");
+            throw new IOException(EXPIRED);
         }
         List<Path> parts = new ArrayList<>();
         long bytes = 0;

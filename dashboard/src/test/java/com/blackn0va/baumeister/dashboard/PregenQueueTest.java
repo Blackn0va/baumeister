@@ -74,6 +74,25 @@ class PregenQueueTest {
     }
 
     @Test
+    void stoppedQueueStartsNothingAndStaysStoppedAfterRestart() throws Exception {
+        // 2026-12-17: „im Dashboard einstellen, ob vorab generiert wird“ – angehalten heißt: auch nach Neustart nichts.
+        PregenQueue q = queue();
+        q.add("plotwelt", "1000", "0", "0", false, "t");
+        q.pause(true, "t");
+        run = Optional.of(Map.of());  // Plugin frei
+        q.tick();
+        assertEquals(List.of(), sent);
+        assertEquals("pausiert", q.view().get("zustand"));
+        PregenQueue again = queue();
+        again.tick();
+        assertEquals(List.of(), sent, "Neustart des Dashboards setzt nicht von selbst fort");
+        assertEquals(true, again.view().get("angehalten"));
+        again.pause(false, "t");
+        again.tick();
+        assertEquals(List.of("bm vorgenerieren plotwelt 1000 0 0"), sent);
+    }
+
+    @Test
     void failedStartKeepsEntryAndReportsAnswer() throws Exception {
         PregenQueue q = queue();
         q.add("gibtsnicht", "512", "", "", false, "t");

@@ -251,6 +251,10 @@ dialog h2 { color: var(--text); font-size: 1.05rem; }
 .ls-oben.links { right: 4.2rem; }
 .ls-oben.rechts, .ls-unten.rechts { right: 0.7rem; }
 .ls-oben select.ls-glas { padding: 0.35rem 0.6rem; }
+/* Vorab-Feld auf der Karte (2026-12-17): unten mittig, über Koordinaten und Legende. */
+.ls-vorab { position: absolute; z-index: 3; left: 50%; bottom: 3.2rem; transform: translateX(-50%); padding: 0.7rem 0.9rem;
+  gap: 0.4rem; min-width: 18em; max-width: calc(100% - 2rem); }
+.ls-vorab .zeile { gap: 0.5rem; flex-wrap: wrap; align-items: center; }
 .ls-glas.ebenen { display: flex; gap: 0.15rem; padding: 0.2rem; flex-wrap: wrap; }
 .ebenen label { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; padding: 0.2rem 0.5rem;
                 border-radius: 0.4rem; cursor: pointer; user-select: none; color: var(--leise); transition: background 0.15s, color 0.15s; }

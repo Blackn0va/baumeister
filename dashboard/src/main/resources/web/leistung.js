@@ -180,10 +180,15 @@ for (const [id, a] of [['lg-vg-stopp', 'stopp'], ['lg-vg-weiter', 'weiter']]) {
 const LG_SCHLANGE = {
   bereit: 'startet gleich', startet: 'wird gestartet …', wartet_auf_lauf: 'wartet auf den laufenden Lauf',
   angehalten: 'angehalten – erst „Weiter“ drücken oder den Lauf ersetzen', stand_unbekannt: 'Plugin-Stand unbekannt – startet nichts',
+  pausiert: 'Warteschlange angehalten – startet nichts, bis du fortsetzt',
 };
 function zeichneLgSchlange(s) {
   const e = (s && s['einträge']) || [];
-  $('lg-vg-schlange').hidden = e.length === 0 && !(s && s.fehler);
+  $('lg-vg-schlange').hidden = e.length === 0 && !(s && s.fehler) && !(s && s.angehalten);
+  const p = $('lg-vg-pause');
+  p.textContent = s && s.angehalten ? 'Fortsetzen' : 'Anhalten';
+  p.classList.toggle('primär', !!(s && s.angehalten));
+  p.dataset.aktion = s && s.angehalten ? 'fortsetzen' : 'anhalten';
   $('lg-vg-schlange-stand').textContent = (LG_SCHLANGE[s && s.zustand] || '') + (s && s.fehler ? ' · ' + s.fehler : '');
   $('lg-vg-liste').replaceChildren(...e.map((j) => {
     const n = (2 * Math.ceil(j.radius / 16) + 1) ** 2;
@@ -199,6 +204,15 @@ function zeichneLgSchlange(s) {
         ' ', el('small', { class: 'neben', text: n.toLocaleString('de-DE') + ' Chunks' })), weg);
   }));
 }
+$('lg-vg-pause').addEventListener('click', (ev) => aktion(ev.target, async () => {
+  const r = await api('leistung/warteschlange', { aktion: ev.target.dataset.aktion || 'anhalten' });
+  setTimeout(ladeLeistung, 300);
+  return r.antwort;
+}));
+// Auf der Karte wählen (2026-12-17): Leitstand öffnen, gewählte Welt zeigen, nächster Klick setzt die Mitte.
+$('lg-vg-karte').addEventListener('click', () => {
+  vorabAufKarte($('lg-vg-welt').value, Number($('lg-vg-radius').value) || 1000, $('lg-vg-mit').checked);
+});
 $('lg-vg-leeren').addEventListener('click', async (ev) => {
   if (!await frage('Warteschlange leeren?', 'Alle eingereihten Läufe werden entfernt. Der laufende Lauf bleibt.', 'Leeren')) return;
   aktion(ev.target, async () => { const r = await api('leistung/warteschlange', { aktion: 'leeren' }); setTimeout(ladeLeistung, 300); return r.antwort; });

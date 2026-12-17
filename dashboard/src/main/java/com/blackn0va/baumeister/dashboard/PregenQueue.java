@@ -43,6 +43,12 @@ final class PregenQueue {
     private final List<Map<String, Object>> jobs = new ArrayList<>();
     private long lastStartMs = Long.MIN_VALUE / 2;
     private String lastError = "";
+    /**
+     * Angehalten (2026-12-17, Nutzerwunsch „im Dashboard einstellen, ob vorab generiert wird“): Die Schlange startet
+     * nichts, bis sie fortgesetzt wird. Merker ist eine eigene Datei neben der Schlange – so bleibt deren Format gleich,
+     * und ein Neustart des Dashboards setzt nicht stillschweigend wieder fort.
+     */
+    private boolean paused;
 
     PregenQueue(Path file, Clock clock, Supplier<Optional<Map<String, Object>>> run, BaumeisterLink.Console console) {
         this.file = file;
@@ -50,6 +56,25 @@ final class PregenQueue {
         this.run = run;
         this.console = console;
         load();
+        paused = file != null && Files.exists(pauseFile());
+    }
+
+    private Path pauseFile() {
+        return file.resolveSibling(file.getFileName() + ".angehalten");
+    }
+
+    synchronized String pause(boolean on, String by) throws IOException {
+        if (file != null) {
+            if (on) {
+                Files.writeString(pauseFile(), "von=" + by + "\n", StandardCharsets.UTF_8);
+            } else {
+                Files.deleteIfExists(pauseFile());
+            }
+        }
+        paused = on;
+        LOG.info("dashboard | vorgenerierung | warteschlange " + (on ? "angehalten" : "fortgesetzt") + " | von=" + by);
+        return on ? "Warteschlange angehalten – es startet nichts, bis du sie fortsetzt."
+                : "Warteschlange läuft wieder.";
     }
 
     private void load() {
@@ -109,6 +134,7 @@ final class PregenQueue {
         m.put("einträge", jobs.stream().map(LinkedHashMap::new).toList());
         m.put("max", MAX);
         m.put("zustand", state());
+        m.put("angehalten", paused);
         if (!lastError.isEmpty()) {
             m.put("fehler", lastError);
         }
@@ -119,6 +145,9 @@ final class PregenQueue {
     private String state() {
         if (jobs.isEmpty()) {
             return "leer";
+        }
+        if (paused) {
+            return "pausiert";
         }
         Optional<Map<String, Object>> r = run.get();
         if (r.isEmpty()) {

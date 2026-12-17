@@ -4,6 +4,15 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 
 ## [Unveröffentlicht]
 
+### Neu
+- Leitstand: Vorgenerierung auf der Karte bestimmen – Rechtsklick „Hier vorab erzeugen …“ oder in Leistung „Auf der Karte wählen …“; Radius mit Live-Vorschau, dann einreihen oder sofort starten. Für jede Welt mit Kartendaten (Plotwelt, Weltbau, Stadt …).
+- Leitstand-Ebene „Vorab“: laufender Lauf und alle Einträge der Warteschlange als Rahmen auf der Karte.
+- Warteschlange anhalten und fortsetzen; angehalten bleibt sie auch über einen Neustart des Dashboards.
+
+### Behoben (Bedienung)
+- Radiusfelder der Vorgenerierung lehnten Werte ab, die kein Vielfaches von 16 waren (z. B. 1000).
+- Plugin: Das gewollte Verfallen alter Rückgängig-Einträge („zu_alt“) steht als INFO im Log statt als Warnung.
+
 ### Behoben
 - Leitstand-Chronik: Gleiche Fehlermeldungen erscheinen höchstens einmal je Minute, die Wiederholungen werden gezählt. Vorher schoben 27 gleiche Zeilen je Vorfall Chat und Kommen/Gehen aus der Chronik.
 - Fehlerbild und Chronik: Papers Meldung „Detected unsafe terrain read during worldgen“ (Minecraft-Fehler MC-307918 im Deep Dark, behoben erst in 26.3) gilt als bekannt – eng gefasst auf Sculk-Flecken und Ancient City.
