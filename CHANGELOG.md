@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Leitstand-Chronik: Gleiche Fehlermeldungen erscheinen höchstens einmal je Minute, die Wiederholungen werden gezählt. Vorher schoben 27 gleiche Zeilen je Vorfall Chat und Kommen/Gehen aus der Chronik.
+- Fehlerbild und Chronik: Papers Meldung „Detected unsafe terrain read during worldgen“ (Minecraft-Fehler MC-307918 im Deep Dark, behoben erst in 26.3) gilt als bekannt – eng gefasst auf Sculk-Flecken und Ancient City.
+
 ### Neu
 - **Warteschlange für die Vorgenerierung (Dashboard):** Unter Leistung → „Welt vorab erzeugen“ reiht „Danach
   einreihen“ weitere Läufe ein; das Dashboard startet den nächsten, sobald der laufende fertig ist. Ein angehaltener

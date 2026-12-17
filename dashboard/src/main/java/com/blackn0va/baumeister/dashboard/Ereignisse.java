@@ -178,7 +178,40 @@ final class Ereignisse {
         } else if (msg.startsWith("Can't keep up!")) {
             add("last", "Server kommt nicht hinterher: " + msg.replaceAll("^Can't keep up! ", ""), "warnung");
         } else if ((level.equals("ERROR") || level.equals("FATAL")) && !msg.contains("PlotSquared")) {
-            add("fehler", "[" + thread + "] " + msg, "fehler");
+            String source = Fehlerbild.quelle(thread);
+            if (Fehlerbild.bekannt(level, source, null, msg) != null) {
+                return;  // bekannt (MC-307918 u. ä.): steht im Fehlerbild mit Grund, gehört nicht in die Chronik
+            }
+            String text = flood(level + "|" + source + "|" + Fehlerbild.normalize(msg));
+            if (text != null) {
+                add("fehler", "[" + thread + "] " + msg + text, "fehler");
+            }
         }
+    }
+
+    /**
+     * Flutbremse (2026-12-17): Vorher stand jede ERROR-Zeile einzeln in der Chronik – Paper schreibt manche 27-mal in
+     * derselben Sekunde, und 270 solche Zeilen an einem Tag schoben Chat und Kommen/Gehen aus dem Ringpuffer (500).
+     * Jetzt erscheint ein Muster höchstens einmal je {@link #FLOOD_MS}; die ausgeblendeten Wiederholungen werden gezählt
+     * und beim nächsten Erscheinen genannt. Liefert den Zusatztext ("" ohne Wiederholungen) oder null = ausblenden.
+     */
+    static final long FLOOD_MS = 60_000;
+    private final Map<String, long[]> floods = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, long[]> eldest) {
+            return size() > 200;
+        }
+    };
+
+    private synchronized String flood(String key) {
+        long now = clock.millis();
+        long[] f = floods.get(key);  // {zuletzt gezeigt, ausgeblendet seitdem}
+        if (f != null && now - f[0] < FLOOD_MS) {
+            f[1]++;
+            return null;
+        }
+        String extra = f != null && f[1] > 0 ? " (dazu " + f[1] + " gleiche Meldungen zuvor ausgeblendet)" : "";
+        floods.put(key, new long[] {now, 0});
+        return extra;
     }
 }

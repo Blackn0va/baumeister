@@ -95,10 +95,45 @@ final class Fehlerbild {
             new Bekannt("Paper Async Task Handler Thread - #", Pattern.compile("https://papermc\\.io/downloads/paper"),
                     GRUND_26_2));
 
+    /**
+     * Bekannte ERROR-Zeilen (2026-12-17) – die einzige Ausnahme von „ERROR ist nie gewollt“, deshalb eigene Liste und
+     * Abgleich gegen den VOLLEN Text (das Muster ist auf 200 Zeichen gekürzt, der Featurename stünde dahinter).
+     * Gemessen 2026-12-17: 270 ERROR-Zeilen an einem Tag, 27 gleiche je Vorfall, alle während der Vorgenerierung im
+     * Deep Dark. Ursache ist Mojangs Fehler MC-307918 (Paper #13995): Sculk-Flecken und die Ancient City lesen beim
+     * Erzeugen zwei Chunks weit, Paper meldet das nur – es bricht nichts ab. Behoben erst in 26.3, und wir bleiben
+     * bewusst auf 26.2. Wer auf 26.3 geht, nimmt diesen Eintrag heraus; taucht die Zeile dann noch auf, ist es neu.
+     */
+    static final String GRUND_MC_307918 = "Minecraft-Fehler MC-307918 im Deep Dark (Sculk/Ancient City): Paper meldet "
+            + "nur, die Welt entsteht trotzdem. Behoben erst in 26.3 – wir bleiben bewusst auf 26.2.";
+    static final List<Bekannt> BEKANNT_FEHLER = List.of(
+            new Bekannt("Paper Common Worker ##", Pattern.compile("Detected unsafe terrain read during worldgen: "
+                    + "reading from chunk \\[-?\\d+, -?\\d+] while generating chunk \\[-?\\d+, -?\\d+] "
+                    + "\\(distance: 2, write radius: 1\\), step: minecraft:features, currently generating: ResourceKey\\["
+                    + "minecraft:worldgen/(placed_feature / minecraft:sculk_patch_deep_dark|structure / minecraft:ancient_city)]"),
+                    GRUND_MC_307918));
+
+    /** Quelle wie im Fehlerbild: Ziffern im Threadnamen zu „#“ („Paper Common Worker #0“ → „… #“). */
+    static String quelle(String thread) {
+        return DIGITS.matcher(thread).replaceAll("#");
+    }
+
+    /** Grund für eine bekannte Zeile mit vollem Text (auch die eine ERROR-Ausnahme oben); sonst null. */
+    static String bekannt(String level, String source, String pattern, String fullMessage) {
+        if ("ERROR".equals(level) && fullMessage != null) {
+            for (Bekannt b : BEKANNT_FEHLER) {
+                if (b.quelle().equals(source) && b.muster().matcher(fullMessage).matches()) {
+                    return b.grund();
+                }
+            }
+            return null;
+        }
+        return bekannt(level, source, pattern);
+    }
+
     /** Grund, wenn das Muster bekannt und gewollt ist; sonst null. Rein, testbar. */
     static String bekannt(String level, String source, String pattern) {
         if (!"WARN".equals(level)) {
-            return null;  // ERROR und FATAL sind nie „gewollt“
+            return null;  // ERROR und FATAL sind nie „gewollt“ – bis auf BEKANNT_FEHLER, das nur über den vollen Text
         }
         for (Bekannt b : BEKANNT) {
             if (b.quelle().equals(source) && b.muster().matcher(pattern).matches()) {
@@ -289,7 +324,9 @@ final class Fehlerbild {
             String[] a = acks.get(k);
             // „letztes“ und Quittungszeit haben dasselbe Format JJJJ-MM-TT HH:MM:SS – als Text vergleichbar.
             boolean quiet = a != null && String.valueOf(g.get("letztes")).compareTo(a[1]) <= 0;
-            String known = bekannt((String) g.get("stufe"), (String) g.get("quelle"), (String) g.get("muster"));
+            String known = bekannt((String) g.get("stufe"), (String) g.get("quelle"), (String) g.get("muster"),
+                    (String) g.get("voll"));
+            g.remove("voll");
             if (known != null) {
                 quiet = true;
                 g.put("bekannt", known);
@@ -323,9 +360,12 @@ final class Fehlerbild {
             }
             lines[0]++;
             String level = m.group(3);
-            String thread = DIGITS.matcher(m.group(2)).replaceAll("#");
+            String thread = quelle(m.group(2));
             String msg = Rcon.stripColors(m.group(4));
-            String key = level + "|" + thread + "|" + normalize(msg);
+            // Bekannte ERROR-Zeilen bilden eine eigene Gruppe: Das Muster ist gekürzt, sonst könnte eine neue Zeile
+            // mit gleichem Anfang unter dem bekannten Eintrag verschwinden.
+            boolean knownLine = "ERROR".equals(level) && bekannt(level, thread, null, msg) != null;
+            String key = level + "|" + thread + "|" + normalize(msg) + (knownLine ? "|bekannt" : "");
             Map<String, Object> g = groups.get(key);
             String when = date + " " + m.group(1);
             if (g == null) {
@@ -337,6 +377,7 @@ final class Fehlerbild {
                 g.put("quelle", cut(thread, 60));
                 g.put("muster", normalize(msg));
                 g.put("beispiel", cut(msg, 300));
+                g.put("voll", cut(msg, 1000));  // nur für den Abgleich mit BEKANNT_FEHLER, geht nicht hinaus
                 g.put("anzahl", 0);
                 g.put("erstes", when);
                 groups.put(key, g);
