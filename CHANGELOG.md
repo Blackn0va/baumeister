@@ -15,6 +15,7 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 - Plugin: Das gewollte Verfallen alter Rückgängig-Einträge („zu_alt“) steht als INFO im Log statt als Warnung.
 
 ### Behoben
+- Mod-Download: Nach einer Zertifikatsverlängerung konnte der Download-Server dauerhaft ausfallen („Address already in use“ beim Neubinden unter Linux). Jetzt wird bis 3 s wiederholt und sonst jede Minute neu versucht.
 - Leitstand-Chronik: Gleiche Fehlermeldungen erscheinen höchstens einmal je Minute, die Wiederholungen werden gezählt. Vorher schoben 27 gleiche Zeilen je Vorfall Chat und Kommen/Gehen aus der Chronik.
 - Fehlerbild und Chronik: Papers Meldung „Detected unsafe terrain read during worldgen“ (Minecraft-Fehler MC-307918 im Deep Dark, behoben erst in 26.3) gilt als bekannt – eng gefasst auf Sculk-Flecken und Ancient City.
 

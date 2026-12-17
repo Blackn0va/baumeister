@@ -142,6 +142,17 @@ final class ModDownloads {
     private volatile boolean tls;
     /** Änderungszeit und Größe beider PEM-Dateien beim letzten Binden („“ = keine). */
     private String tlsStamp = "";
+    /**
+     * Neubinden nach Zertifikatswechsel steht noch aus (2026-12-17). Gemessen auf GitHub (Linux): direkt nach close()
+     * meldete bind „Address already in use“ – der JDK gibt den Port erst frei, wenn der Annahme-Thread aus accept()
+     * zurück ist. Vorher blieb der Download-Server danach für immer aus: server war null und tlsStamp schon neu, also
+     * versuchte watchCertificate es nie wieder. Jetzt: kurz wiederholen, sonst nächste Minute erneut.
+     */
+    private boolean rebindPending;
+    static final int REBIND_TRIES = 30;
+    static final long REBIND_WAIT_MS = 100;
+    /** Test-Naht: läuft nach dem Schließen und vor dem Neubinden (z. B. Port noch belegt nachstellen). */
+    Runnable afterCloseForTest = () -> { };
     private ThreadPoolExecutor pool;
     private ScheduledExecutorService reaper;
 
@@ -218,19 +229,42 @@ final class ModDownloads {
 
     /** Jede Minute: neues oder verlängertes Zertifikat → Port mit TLS neu binden. */
     synchronized void watchCertificate() {
-        if (server == null || stamp().equals(tlsStamp)) {
+        if (!rebindPending && (server == null || stamp().equals(tlsStamp))) {
             return;
         }
         javax.net.ssl.SSLContext ctx = tlsContext();
-        if (ctx == null && tls) {
+        if (ctx == null && tls && !rebindPending) {
             return;  // kaputtes neues Zertifikat: beim alten bleiben, Grund steht im Log
         }
-        try {
-            closeServer();
-            bind(ctx);
-            LOG.info(() -> "mods | zertifikat_neu | tls=" + tls);
-        } catch (IOException e) {
-            LOG.log(Level.WARNING, "mods | neu_binden_fehlgeschlagen | port=" + settings.port(), e);
+        closeServer();
+        afterCloseForTest.run();
+        for (int attempt = 1; ; attempt++) {
+            try {
+                bind(ctx);
+                rebindPending = false;
+                int tries = attempt;
+                LOG.info(() -> "mods | zertifikat_neu | tls=" + tls + " versuche=" + tries);
+                return;
+            } catch (java.net.BindException e) {
+                if (attempt >= REBIND_TRIES) {
+                    rebindPending = true;
+                    LOG.warning(() -> "mods | neu_binden_fehlgeschlagen | port=" + settings.port() + " versuche="
+                            + REBIND_TRIES + " grund=" + e.getMessage() + " – nächster Versuch in 60 s");
+                    return;
+                }
+                try {
+                    Thread.sleep(REBIND_WAIT_MS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    rebindPending = true;
+                    return;
+                }
+            } catch (IOException e) {
+                rebindPending = true;
+                LOG.log(Level.WARNING, "mods | neu_binden_fehlgeschlagen | port=" + settings.port()
+                        + " – nächster Versuch in 60 s", e);
+                return;
+            }
         }
     }
 

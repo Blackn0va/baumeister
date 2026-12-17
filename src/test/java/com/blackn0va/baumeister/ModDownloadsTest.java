@@ -220,6 +220,72 @@ class ModDownloadsTest {
         }
     }
 
+    /**
+     * 2026-12-17: Auf Linux war der Port direkt nach close() noch belegt („Address already in use“), und der Server
+     * blieb danach für immer aus. Hier hält ein fremder Socket den Port kurz (wird wiederholt) bzw. länger als alle
+     * Versuche (nächster Takt bindet neu).
+     */
+    @Test
+    void aPortStillBusyAfterTheCertificateChangeIsRetried() throws Exception {
+        Files.write(dir.resolve("Baumeisterland-26.2.mrpack"), "pack".getBytes(StandardCharsets.UTF_8));
+        Path pem = Files.createDirectories(dir.resolve("pem"));
+        Path chain = pem.resolve("fullchain.pem");
+        Path key = pem.resolve("privkey.pem");
+        d = new ModDownloads(new ModDownloads.Settings(true, "localhost", freePort(), "127.0.0.1", chain.toString(),
+                key.toString()), dir, System::currentTimeMillis);
+        assertTrue(d.start());
+        int port = d.boundPort();
+        writePem(pem, chain, key);
+        java.util.concurrent.atomic.AtomicReference<java.net.ServerSocket> blocker =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        // kurz belegt: wird innerhalb der Versuche frei
+        Thread release = new Thread(() -> {
+            try {
+                Thread.sleep(400);
+                blocker.get().close();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        d.afterCloseForTest = () -> {
+            blocker.set(occupy(port));
+            release.start();
+        };
+        d.watchCertificate();
+        release.join();
+        assertTrue(d.link(ALEX, "Alex").orElseThrow().startsWith("https://"), "nach kurzem Warten neu gebunden");
+
+        // länger belegt als alle Versuche: aus, aber der nächste Takt bindet neu – ohne neues Zertifikat
+        Files.setLastModifiedTime(chain, java.nio.file.attribute.FileTime.fromMillis(
+                Files.getLastModifiedTime(chain).toMillis() + 5000));  // „verlängert“: Stempel ändert sich
+        d.afterCloseForTest = () -> blocker.set(occupy(port));
+        d.watchCertificate();
+        assertTrue(d.link(ALEX, "Alex").isEmpty(), "Port fremd belegt");
+        blocker.get().close();
+        d.afterCloseForTest = () -> { };
+        d.watchCertificate();
+        assertTrue(d.link(ALEX, "Alex").orElseThrow().startsWith("https://"), "nächster Takt bindet neu");
+    }
+
+    /** Port belegen; der alte Socket kann ihn unter Linux selbst noch kurz halten – dann bis 5 s warten. */
+    private static java.net.ServerSocket occupy(int port) {
+        for (int i = 0; i < 100; i++) {
+            try {
+                java.net.ServerSocket s = new java.net.ServerSocket();
+                s.bind(new java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), port));
+                return s;
+            } catch (IOException e) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(ie);
+                }
+            }
+        }
+        throw new IllegalStateException("Port " + port + " ließ sich nicht belegen");
+    }
+
     /** Schlüssel und selbst signiertes Zertifikat mit keytool, als PEM wie certbot (PKCS#8, Kette). */
     private static java.security.cert.X509Certificate writePem(Path pem, Path chain, Path key) throws Exception {
         Path p12 = pem.resolve("k.p12");
