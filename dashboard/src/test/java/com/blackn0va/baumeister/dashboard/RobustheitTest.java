@@ -52,7 +52,7 @@ class RobustheitTest {
             "plugin/einstellungen", "eigenschaften", "fehlerbild/quittieren", "welt/zeit", "welt/wetter",
             "welt/regel", "baumeister/vera", "baumeister/bauen", "ausbau/start", "ausbau/zeichen",
             "ausbau/einspielen", "ausbau/zurück", "ausbau/stopp", "schutz/auswerten", "schutz/zurücksetzen",
-            "leistung/vorgenerieren", "leistung/warteschlange", "leistung/gegenstände", "speicher/aufräumen", "plugin/aktion", "knoten",
+            "leistung/vorgenerieren", "leistung/warteschlange", "leistung/stadt", "leistung/gegenstände", "speicher/aufräumen", "plugin/aktion", "knoten",
             "ki/frage", "ki/schlüssel", "mods/link", "pakete", "wartung", "gibt-es-nicht");
     /** Kaputte Werte für alle Felder, die irgendeine Route liest: Pfade, Überläufe, Steuerzeichen, Unsinn. */
     static final String MÜLL = "x=%ZZ&welt=..%2F..%2Fx&uuid=..%2F..%2Fetc&name=%3Cscript%3E&spieler=a%20b&q=a"

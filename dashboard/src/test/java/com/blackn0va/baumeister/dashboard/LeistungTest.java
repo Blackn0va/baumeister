@@ -135,4 +135,15 @@ class LeistungTest {
         assertEquals(false, l.status().get("vorhanden"));
         assertTrue(String.valueOf(l.status().get("fehler")).contains("unlesbar"));
     }
+
+    @Test
+    void cityCommandOnlyTakesNumbersWithinBounds() throws Exception {
+        // 2026-12-17: „Echte Stadt hier bauen“ geht als Konsolenbefehl hinaus – nur geprüfte Zahlen, nie freier Text.
+        assertEquals("bm stadt hier 1234 -5678 800", Leistung.cityCommand("1234", " -5678 ", "800"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("1; op x", "0", "800"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "20"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "5001"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("30000000", "0", "800"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("", "0", "800"));
+    }
 }

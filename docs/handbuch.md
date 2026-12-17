@@ -115,6 +115,7 @@ Ein Plan braucht 1–3 Minuten (gemessen: 42–102 s), das Bauen danach ~7 Blöc
 | `/bm selbsttest blöcke\|daten\|stabil [liste] [<welt> <x> <y> <z>]` | `baumeister.admin` | jeden Blockzustand über den Weg eines Baus setzen und zurücklesen (Liste im Plugin-Ordner, z. B. aus `src/test/resources/blockstates/`), Datenbeispiele, Angleichung durch Minecraft – nur auf Testservern |
 | `/bm stadt <Ort\|PLZ\|lat,lon> [radius]` | `baumeister.admin` | echten Ort aus OpenStreetMap laden und planen, auch per Postleitzahl (`71735`, `8001 ch`), siehe [Städte](#städte-und-dörfer-11) |
 | `/bm stadt los [echt \| <welt> <x> <y> <z>]` · `stadt abbrechen` | `baumeister.admin` | geplanten Ort bauen (Mitte unter dir; `echt` = an seiner echten Stelle in der Stadtwelt) · verwerfen |
+| `/bm stadt hier <x> <z> [radius]` | `baumeister.admin` | echte Stadt an dieser Stelle der Stadtwelt: Stelle → Erdkoordinaten (Projektion der Erdwelt), planen und sofort dort bauen; geht auch von der Konsole und aus dem Dashboard (Leitstand → Rechtsklick → „Hier vorab erzeugen“ → „Echte Stadt hier bauen“) |
 | `/bm pause` · `weiter` · `tempo <n>` | `baumeister.admin` | laufenden Stadtbau steuern |
 | `/bm helfer <0–16\|auto>` | `baumeister.bauen` (Stadtbau: `baumeister.admin`) | Helfer für den eigenen Bau – sofort und für die nächsten; auch „… mit 4 Helfern“ im Auftrag, „mehr helfer“ im Chat |
 | `/bm fortschritt` · `/bm komm` | `baumeister.bauen` | Stand mit Restzeit · Baumeister zu dir holen |

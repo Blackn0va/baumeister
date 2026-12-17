@@ -377,6 +377,23 @@ final class Leistung {
     }
 
     /**
+     * Echte Stadt an einer Stelle der Stadtwelt bauen (2026-12-17): Vorab erzeugen ergibt dort nur flachen Boden – die
+     * Stadtwelt ist absichtlich flach, Städte kommen aus OpenStreetMap über /bm stadt. Das Plugin rechnet die Stelle über
+     * die Projektion der Erdwelt in lat/lon um und baut an genau dieser Stelle; kein LLM nötig.
+     */
+    String city(String x, String z, String radius, String by) throws Dashboard.UserError {
+        String command = cityCommand(x, z, radius);
+        LOG.info("dashboard | stadt | von=" + by + " befehl=" + command);
+        return console.run(command);
+    }
+
+    static String cityCommand(String x, String z, String radius) throws Dashboard.UserError {
+        return "bm stadt hier " + number(x, -29_000_000, 29_000_000, "Ungültige Stelle.") + " "
+                + number(z, -29_000_000, 29_000_000, "Ungültige Stelle.") + " "
+                + number(radius, 30, 5_000, "Radius 30 bis 5 000 m.");
+    }
+
+    /**
      * Startbefehl aus geprüften Teilen. Eigene Methode seit der Warteschlange (2026-12-17): Sie prüft beim Einreihen
      * mit denselben Regeln wie der Sofortstart, damit nie ein Befehl in der Datei steht, den der Knopf abgelehnt hätte.
      */

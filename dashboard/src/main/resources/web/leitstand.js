@@ -414,7 +414,10 @@ function zeigeVorabText() {
     : e.welt + ' · Mitte x ' + e.x + ' · z ' + e.z;
   $('kv-schätzung').textContent = n.toLocaleString('de-DE') + ' Chunks · ' + (2 * e.radius).toLocaleString('de-DE') + ' × '
     + (2 * e.radius).toLocaleString('de-DE') + ' Blöcke';
-  for (const id of ['kv-einreihen', 'kv-start']) $(id).disabled = e.x === undefined;
+  for (const id of ['kv-einreihen', 'kv-start', 'kv-stadt-bauen']) $(id).disabled = e.x === undefined;
+  // Stadtwelt (2026-12-17): flach – dort will man die echte Stadt, nicht nur Boden (Nutzer: „alles nur grüne Fläche“).
+  $('kv-stadt').hidden = e.welt !== 'stadtwelt';
+  $('kv-stadt-bauen').textContent = 'Echte Stadt hier bauen (Radius ' + Math.min(e.radius, 5000).toLocaleString('de-DE') + ' m)';
 }
 
 function schließeVorab() {
@@ -456,6 +459,19 @@ async function vorabAufKarte(welt, radius, mit) {
     planeKarte();
   });
   $('kv-abbrechen').addEventListener('click', () => schließeVorab());
+  $('kv-stadt-bauen').addEventListener('click', async (ev) => {
+    const e = karte.vorab;
+    if (!e || e.x === undefined) return;
+    const r = Math.max(30, Math.min(5000, e.radius));
+    if (!await frage('Echte Stadt hier bauen?', 'Stadtwelt x ' + e.x + ' · z ' + e.z + ', Radius ' + r.toLocaleString('de-DE')
+      + ' m. Der Ort an dieser Stelle der Erde wird aus OpenStreetMap geladen und gebaut – alles auf der Fläche wird überbaut. '
+      + 'Rückgängig mit /bm rückgängig.', 'Bauen')) return;
+    aktion(ev.target, async () => {
+      const res = await api('leistung/stadt', { x: String(e.x), z: String(e.z), radius: String(r) });
+      schließeVorab();
+      return res.antwort;
+    });
+  });
   $('karte-vorab').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const e = karte.vorab;

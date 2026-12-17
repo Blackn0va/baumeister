@@ -1134,6 +1134,22 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             plugin.city().discard(sender);
             return;
         }
+        // /bm stadt hier <x> <z> [radius]: echte Stadt an dieser Stelle der Stadtwelt (Karte im Dashboard, 2026-12-17)
+        if (verb.equals("hier") && (args.length == 4 || args.length == 5)) {
+            try {
+                int x = Integer.parseInt(args[2]);
+                int z = Integer.parseInt(args[3]);
+                Integer r = args.length == 5 ? Integer.valueOf(Integer.parseInt(args[4])) : null;
+                if (Math.abs(x) > 29_000_000 || Math.abs(z) > 29_000_000 || r != null && (r < 30 || r > 20_000)) {
+                    Texts.info(sender, "Stelle oder Radius außerhalb der Grenzen (Radius 30–20000 m).");
+                    return;
+                }
+                plugin.city().prepareHere(sender, x, z, r);
+            } catch (NumberFormatException e) {
+                Texts.info(sender, "/" + label + " stadt hier <x> <z> [radius] – Zahlen erwartet.");
+            }
+            return;
+        }
         // Letztes Wort eine Zahl → Radius in Metern, außer bei „lat,lon“ ohne Leerzeichen-Radius.
         int end = args.length;
         Integer radius = null;

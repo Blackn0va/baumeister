@@ -227,6 +227,50 @@ final class CityService {
      * „los“ fest, dass die Kartendaten taugen, und der Bau beginnt sofort.
      */
     void prepare(CommandSender sender, String query, Integer radiusArg) {
+        prepare(sender, query, radiusArg, false);
+    }
+
+    /**
+     * /bm stadt hier &lt;x&gt; &lt;z&gt; [radius] (2026-12-17, Wunsch aus dem Dashboard): „Vorab erzeugen“ ergab in der
+     * Stadtwelt nur grüne Fläche – sie ist absichtlich flach, Städte entstehen nur über /bm stadt. Jetzt: Stelle der
+     * Stadtwelt über die Projektion der Erdwelt in lat/lon umrechnen, planen und sofort an genau dieser echten Stelle
+     * bauen. Kein LLM, nur OpenStreetMap. Geht von der Konsole aus (RCON/Dashboard), kein Spieler nötig.
+     */
+    void prepareHere(CommandSender sender, int x, int z, Integer radius) {
+        EarthProjection projection = projection(sender);
+        if (projection == null) {
+            return;
+        }
+        double[] g = projection.toGeo(x, z);
+        if (g == null || !Double.isFinite(g[0]) || !Double.isFinite(g[1])) {
+            Texts.info(sender, "An x " + x + " z " + z + " liegt kein Ort der Erde (Meer der Projektion oder Weltrand).");
+            return;
+        }
+        String query = geoQuery(g);
+        LOG.info(() -> "stadt | hier | x=" + x + " z=" + z + " geo=" + query + " radius=" + radius);
+        prepare(sender, query, radius, true);
+    }
+
+    /** „lat,lon“ mit 6 Nachkommastellen (~0,1 m) – genau genug, dass die Stadt im gewählten Rahmen landet. */
+    static String geoQuery(double[] latLon) {
+        return String.format(Locale.ROOT, "%.6f,%.6f", latLon[0], latLon[1]);
+    }
+
+    /** Projektion wie die Erdwelt; ohne Erd-Dienst die aus erde.projektion. null = Meldung ist schon raus. */
+    private EarthProjection projection(CommandSender sender) {
+        EarthProjection projection = plugin.earth() != null ? plugin.earth().projection() : null;
+        if (projection != null) {
+            return projection;
+        }
+        try {
+            return ProjectionChoice.byName(plugin.getConfig().getString("erde.projektion", ProjectionChoice.DEFAULT));
+        } catch (IllegalArgumentException e) {
+            Texts.info(sender, "Die echte Stelle lässt sich nicht berechnen: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private void prepare(CommandSender sender, String query, Integer radiusArg, boolean startRealWhenReady) {
         if (loading) {
             Texts.info(sender, "Ich lade gerade schon Kartendaten – einen Moment.");
             return;
@@ -291,6 +335,9 @@ final class CityService {
                     + "Verwerfen: /bm stadt abbrechen · Karte © OpenStreetMap-Mitwirkende");
             LOG.info(() -> String.format("stadt | geplant | ort=%s radius=%d etappen=%d kacheln=%d erste_blöcke=%d "
                     + "dauer_ms=%d", st.place(), st.radius(), st.count(), st.tiles(), p.first().blocks(), ms));
+            if (startRealWhenReady) {
+                startReal(sender);
+            }
         }));
     }
 
@@ -310,15 +357,9 @@ final class CityService {
             return;
         }
         CityStages st = pending.stages();
-        EarthProjection projection = plugin.earth() != null ? plugin.earth().projection() : null;
+        EarthProjection projection = projection(sender);
         if (projection == null) {
-            try {
-                projection = ProjectionChoice.byName(plugin.getConfig().getString("erde.projektion",
-                        ProjectionChoice.DEFAULT));
-            } catch (IllegalArgumentException e) {
-                Texts.info(sender, "Die echte Stelle lässt sich nicht berechnen: " + e.getMessage());
-                return;
-            }
+            return;
         }
         java.util.Optional<int[]> xz = CityPlacement.real(projection, st.lat(), st.lon(), st.radius());
         if (xz.isEmpty()) {

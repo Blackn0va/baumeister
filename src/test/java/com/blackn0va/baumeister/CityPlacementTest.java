@@ -24,6 +24,22 @@ class CityPlacementTest {
     }
 
     @Test
+    void aSpotPickedOnTheMapIsBuiltRightThere() {
+        // /bm stadt hier (2026-12-17): Kartenstelle → lat/lon (6 Nachkommastellen wie im Befehl) → echte Stelle.
+        // Weicht das mehr als zwei Blöcke ab, stünde die Stadt neben dem Rahmen, den man im Dashboard gesetzt hat.
+        double[] w = AIROCEAN.toWorld(49.8451, 7.8676);
+        int x = (int) Math.round(w[0]) + 137;
+        int z = (int) Math.round(w[1]) - 251;
+        double[] g = AIROCEAN.toGeo(x, z);
+        String query = CityService.geoQuery(g);
+        String[] parts = query.split(",");
+        int[] back = CityPlacement.real(AIROCEAN, Double.parseDouble(parts[0]), Double.parseDouble(parts[1]), 400)
+                .orElseThrow();
+        assertTrue(Math.abs(back[0] - x) <= 2 && Math.abs(back[1] - z) <= 2,
+                "gewählt " + x + "/" + z + ", gebaut " + back[0] + "/" + back[1]);
+    }
+
+    @Test
     void sameSpotAsInTheEarthWorld() {
         double[] earth = AIROCEAN.toWorld(49.8451, 7.8676);
         int[] city = CityPlacement.real(AIROCEAN, 49.8451, 7.8676, 400).orElseThrow();

@@ -5,6 +5,7 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- Stadtwelt: „Echte Stadt hier bauen“ im Vorab-Feld des Leitstands und `/bm stadt hier <x> <z> [radius]` – baut den Ort, der an dieser Stelle der Erde liegt, aus OpenStreetMap (ohne KI). Vorab erzeugen allein legt in der flachen Stadtwelt nur Boden an.
 - Leitstand: Vorgenerierung auf der Karte bestimmen – Rechtsklick „Hier vorab erzeugen …“ oder in Leistung „Auf der Karte wählen …“; Radius mit Live-Vorschau, dann einreihen oder sofort starten. Für jede Welt mit Kartendaten (Plotwelt, Weltbau, Stadt …).
 - Leitstand-Ebene „Vorab“: laufender Lauf und alle Einträge der Warteschlange als Rahmen auf der Karte.
 - Warteschlange anhalten und fortsetzen; angehalten bleibt sie auch über einen Neustart des Dashboards.
