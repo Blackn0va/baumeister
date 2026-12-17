@@ -369,28 +369,56 @@ final class Leistung {
         String command = switch (a) {
             case "stopp" -> "bm vorgenerieren stopp";
             case "weiter" -> "bm vorgenerieren weiter";
-            case "start" -> {
-                String w = world == null ? "" : world.strip();
-                if (!WORLD.matcher(w).matches()) {
-                    throw new Dashboard.UserError(400, "Ungültiger Weltname.");
-                }
-                long r = number(radius, 16, 10_000, "Radius 16 bis 10 000 Blöcke.");
-                String at = "";
-                boolean hasX = x != null && !x.isBlank();
-                boolean hasZ = z != null && !z.isBlank();
-                if (hasX != hasZ) {
-                    throw new Dashboard.UserError(400, "Mitte mit x und z angeben – oder beide leer (Weltspawn).");
-                }
-                if (hasX) {
-                    at = " " + number(x, -29_000_000, 29_000_000, "Ungültige Mitte.") + " "
-                            + number(z, -29_000_000, 29_000_000, "Ungültige Mitte.");
-                }
-                yield "bm vorgenerieren " + w + " " + r + at + (withPlayers ? " mitspielern" : "");
-            }
+            case "start" -> startCommand(world, radius, x, z, withPlayers);
             default -> throw new Dashboard.UserError(400, "Unbekannte Aktion.");
         };
         LOG.info("dashboard | vorgenerierung | von=" + by + " befehl=" + command);
         return console.run(command);
+    }
+
+    /**
+     * Startbefehl aus geprüften Teilen. Eigene Methode seit der Warteschlange (2026-12-17): Sie prüft beim Einreihen
+     * mit denselben Regeln wie der Sofortstart, damit nie ein Befehl in der Datei steht, den der Knopf abgelehnt hätte.
+     */
+    static String startCommand(String world, String radius, String x, String z, boolean withPlayers)
+            throws Dashboard.UserError {
+        String w = world == null ? "" : world.strip();
+        if (!WORLD.matcher(w).matches()) {
+            throw new Dashboard.UserError(400, "Ungültiger Weltname.");
+        }
+        long r = number(radius, 16, 10_000, "Radius 16 bis 10 000 Blöcke.");
+        String at = "";
+        boolean hasX = x != null && !x.isBlank();
+        boolean hasZ = z != null && !z.isBlank();
+        if (hasX != hasZ) {
+            throw new Dashboard.UserError(400, "Mitte mit x und z angeben – oder beide leer (Weltspawn).");
+        }
+        if (hasX) {
+            at = " " + number(x, -29_000_000, 29_000_000, "Ungültige Mitte.") + " "
+                    + number(z, -29_000_000, 29_000_000, "Ungültige Mitte.");
+        }
+        return "bm vorgenerieren " + w + " " + r + at + (withPlayers ? " mitspielern" : "");
+    }
+
+    /**
+     * Stand der Vorgenerierung für die Warteschlange. Leer = unbekannt (Plugin-Datei fehlt, ist kaputt oder älter als
+     * {@link #STALE_S} s) – dann darf nichts gestartet werden, sonst ersetzt ein blind gestarteter Lauf womöglich einen
+     * laufenden. Leere Map = Plugin meldet keinen Lauf.
+     */
+    synchronized java.util.Optional<Map<String, Object>> pregenRun() {
+        if (current == null || clock.millis() - num(current.get("zeit_ms"), 0) > STALE_S * 1000) {
+            return java.util.Optional.empty();
+        }
+        Object v = current.get("vorgenerierung");
+        if (v == null) {
+            return java.util.Optional.of(Map.of());
+        }
+        if (!(v instanceof Map<?, ?> m)) {
+            return java.util.Optional.empty();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        m.forEach((k, val) -> out.put(String.valueOf(k), val));
+        return java.util.Optional.of(out);
     }
 
     private static long number(String v, long min, long max, String message) throws Dashboard.UserError {

@@ -103,6 +103,7 @@ final class Logbuch {
             Map.entry("schutz/auswerten", List.of("stunden")),
             Map.entry("schutz/zurücksetzen", List.of("aktion", "spieler", "stunden")),
             Map.entry("leistung/vorgenerieren", List.of("aktion", "welt", "radius")),
+            Map.entry("leistung/warteschlange", List.of("aktion", "welt", "radius", "id")),
             Map.entry("leistung/gegenstände", List.of("welt", "cx", "cz")),
             Map.entry("fehlerbild/quittieren", List.of("an")),
             Map.entry("automatik/zeitplan", List.of("nr", "art", "modus", "zeit", "alle_min", "an")),

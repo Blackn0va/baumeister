@@ -5,6 +5,10 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 ## [Unveröffentlicht]
 
 ### Neu
+- **Warteschlange für die Vorgenerierung (Dashboard):** Unter Leistung → „Welt vorab erzeugen“ reiht „Danach
+  einreihen“ weitere Läufe ein; das Dashboard startet den nächsten, sobald der laufende fertig ist. Ein angehaltener
+  Lauf oder ein unbekannter Plugin-Stand hält die Schlange an, damit nie ein Lauf einen anderen stumm ersetzt. Vorher
+  ging eine Kette nur per Skript auf dem Server.
 - **Logbuch (Dashboard):** Unter System → Logbuch steht, wer wann was am Server getan hat – jede Aktion im Dashboard,
   jeder schreibende MCP-Aufruf, Anmeldungen, abgewiesene Zugänge, der Start des Dienstes und der tägliche Neustart der
   Automatik, je mit Ergebnis (ok, abgelehnt, Störung, Fehler). Vorher standen Aktionen nur im Journal des Dienstes und

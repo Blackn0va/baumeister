@@ -1,0 +1,111 @@
+package com.blackn0va.baumeister.dashboard;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Warteschlange der Vorgenerierung (2026-12-17): startet nur, wenn das Plugin frei ist, und nie blind. */
+class PregenQueueTest {
+
+    @TempDir
+    Path dir;
+
+    private final List<String> sent = new ArrayList<>();
+    private final TestClock clock = new TestClock(Instant.ofEpochMilli(10_000_000));
+    private Optional<Map<String, Object>> run = Optional.of(Map.of());
+    private String answer = "[Baumeister] Vorgenerierung gestartet: world …";
+
+    private PregenQueue queue() {
+        return new PregenQueue(dir.resolve("q.json"), clock, () -> run, c -> {
+            sent.add(c);
+            return answer;
+        });
+    }
+
+    private static Map<String, Object> lauf(boolean läuft, long fertig, long gesamt) {
+        return Map.of("läuft", läuft, "fertig", fertig, "gesamt", gesamt);
+    }
+
+    @Test
+    void startsNextOnlyWhenPreviousRunIsFinished() throws Exception {
+        PregenQueue q = queue();
+        q.add("world", "6000", "", "", false, "t");
+        q.add("world_nether", "2000", "-100", "200", true, "t");
+        run = Optional.of(lauf(true, 10, 100));
+        q.tick();
+        assertEquals(List.of(), sent);
+        run = Optional.of(lauf(false, 100, 100));
+        q.tick();
+        assertEquals(List.of("bm vorgenerieren world 6000"), sent);
+        // direkt danach steht der neue Lauf noch nicht im Stand: Wartezeit verhindert einen Doppelstart
+        q.tick();
+        assertEquals(1, sent.size());
+        clock.advance(Duration.ofMillis(PregenQueue.GRACE_MS + 1));
+        q.tick();
+        assertEquals(List.of("bm vorgenerieren world 6000", "bm vorgenerieren world_nether 2000 -100 200 mitspielern"),
+                sent);
+        @SuppressWarnings("unchecked")
+        List<Object> rest = (List<Object>) q.view().get("einträge");
+        assertTrue(rest.isEmpty());
+    }
+
+    @Test
+    void pausedOrUnknownStateStartsNothing() throws Exception {
+        PregenQueue q = queue();
+        q.add("world", "6000", "", "", false, "t");
+        run = Optional.of(lauf(false, 10, 100));  // angehalten
+        q.tick();
+        assertEquals("angehalten", q.view().get("zustand"));
+        run = Optional.empty();                    // Plugin-Datei veraltet
+        q.tick();
+        assertEquals("stand_unbekannt", q.view().get("zustand"));
+        assertEquals(List.of(), sent);
+    }
+
+    @Test
+    void failedStartKeepsEntryAndReportsAnswer() throws Exception {
+        PregenQueue q = queue();
+        q.add("gibtsnicht", "512", "", "", false, "t");
+        answer = "§cUnbekannte Welt: gibtsnicht";
+        q.tick();
+        assertEquals(1, sent.size());
+        assertEquals(1, ((List<?>) q.view().get("einträge")).size());
+        assertTrue(String.valueOf(q.view().get("fehler")).contains("Unbekannte Welt"));
+        q.tick();
+        assertEquals(1, sent.size()); // kein Dauerfeuer alle 30 s
+    }
+
+    @Test
+    void addValidatesLikeTheStartButton() {
+        PregenQueue q = queue();
+        assertThrows(Dashboard.UserError.class, () -> q.add("world stopp", "100", "", "", false, "t"));
+        assertThrows(Dashboard.UserError.class, () -> q.add("world", "20000", "", "", false, "t"));
+        assertThrows(Dashboard.UserError.class, () -> q.add("world", "100", "5", "", false, "t"));
+    }
+
+    @Test
+    void survivesRestartAndDropsTamperedEntries() throws Exception {
+        PregenQueue q = queue();
+        q.add("world", "6000", "", "", false, "t");
+        String id = (String) ((Map<?, ?>) ((List<?>) q.view().get("einträge")).get(0)).get("id");
+        Files.writeString(dir.resolve("q.json"), Files.readString(dir.resolve("q.json")).replace("]",
+                ",{\"id\":\"deadbeef\",\"welt\":\"world; stop\",\"radius\":100}]"));
+        PregenQueue neu = queue();
+        List<?> e = (List<?>) neu.view().get("einträge");
+        assertEquals(1, e.size());
+        assertEquals(id, ((Map<?, ?>) e.get(0)).get("id"));
+        neu.remove(id, "t");
+        assertEquals(0, ((List<?>) queue().view().get("einträge")).size());
+    }
+}

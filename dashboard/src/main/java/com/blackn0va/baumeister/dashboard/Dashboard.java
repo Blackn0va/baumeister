@@ -66,6 +66,7 @@ final class Dashboard {
     private final Wartung wartung;
     private final Welt welt;
     private final Leistung leistung;
+    private final PregenQueue pregenQueue;
     private final Schutz schutz;
     private final Aussen aussen;
     private final Downloads downloads;
@@ -94,6 +95,8 @@ final class Dashboard {
         this.wartung = new Wartung(baumeister::status, clock, this::rconCommand);
         this.welt = new Welt(this::rconCommand);
         this.leistung = new Leistung(cfg.minecraftDir(), clock, this::rconCommand);
+        this.pregenQueue = new PregenQueue(cfg.accessFile().toAbsolutePath().getParent()
+                .resolve("vorgenerierung-warteschlange.json"), clock, leistung::pregenRun, this::rconCommand);
         this.schutz = new Schutz(cfg.minecraftDir(), clock, this::rconCommand);
         this.aussen = new Aussen(clock, java.nio.file.Path.of("/proc/net/route"), cfg.minecraftPort(), () -> {
             try {
@@ -164,6 +167,10 @@ final class Dashboard {
 
     Leistung leistung() {
         return leistung;
+    }
+
+    PregenQueue pregenQueue() {
+        return pregenQueue;
     }
 
     Schutz schutz() {

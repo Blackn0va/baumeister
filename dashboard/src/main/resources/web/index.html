@@ -657,8 +657,14 @@
           <label>z <input id="lg-vg-z" type="number" class="zahl" placeholder="Spawn"></label>
           <label class="schalter"><input type="checkbox" id="lg-vg-mit"> auch mit Spielern</label>
           <small id="lg-vg-schätzung" class="neben"></small>
-          <button type="submit" class="primär">Starten</button>
+          <button type="submit" class="primär" id="lg-vg-start">Jetzt starten</button>
+          <button type="submit" id="lg-vg-einreihen" title="Startet von selbst, sobald der laufende Lauf fertig ist">Danach einreihen</button>
         </form>
+        <div id="lg-vg-schlange" class="lg-vg-schlange" hidden>
+          <div class="belegung-kopf"><span><strong>Warteschlange</strong> <small class="neben" id="lg-vg-schlange-stand"></small></span>
+            <button id="lg-vg-leeren" class="klein">Leeren</button></div>
+          <ol id="lg-vg-liste" class="lg-vg-liste"></ol>
+        </div>
       </article>
       <article class="karte">
         <h2>Verbindungen <small class="neben">Ping je Spieler</small></h2>

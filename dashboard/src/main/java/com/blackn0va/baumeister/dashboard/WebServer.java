@@ -450,7 +450,11 @@ final class WebServer {
                 case "fehlerbild/log" -> json(ex, 200, ok(dash.fehlerbild().patterns((int) longOf(q.get("tage"), 1),
                         java.time.LocalDate.now())));
                 case "baumeister" -> json(ex, 200, ok(dash.baumeister().status()));
-                case "leistung" -> json(ex, 200, ok(dash.leistung().status()));
+                case "leistung" -> {
+                    Map<String, Object> m = new LinkedHashMap<>(dash.leistung().status());
+                    m.put("warteschlange", dash.pregenQueue().view());
+                    json(ex, 200, ok(m));
+                }
                 case "schutz" -> json(ex, 200, ok(schutz()));
                 case "ausbau" -> json(ex, 200, ok(dash.ki().ausbau()));
                 case "ausbau/fassung" -> json(ex, 200, ok(dash.fassung()));
@@ -695,6 +699,14 @@ final class WebServer {
             case "leistung/vorgenerieren" -> json(ex, 200, Map.of("ok", true, "antwort", dash.leistung().pregen(
                     f.get("aktion"), f.get("welt"), f.get("radius"), f.get("x"), f.get("z"),
                     "ja".equals(f.get("mitspielern")), by)));
+            case "leistung/warteschlange" -> json(ex, 200, Map.of("ok", true, "antwort", switch (f.getOrDefault("aktion",
+                    "")) {
+                case "hinzu" -> dash.pregenQueue().add(f.get("welt"), f.get("radius"), f.get("x"), f.get("z"),
+                        "ja".equals(f.get("mitspielern")), by);
+                case "entfernen" -> dash.pregenQueue().remove(f.get("id"), by);
+                case "leeren" -> dash.pregenQueue().clear(by);
+                default -> throw new Dashboard.UserError(400, "Unbekannte Aktion.");
+            }));
             case "leistung/gegenstände" -> json(ex, 200, Map.of("ok", true, "antwort", dash.leistung().clearItems(
                     f.get("welt"), f.get("cx"), f.get("cz"), by)));
             case "speicher/aufräumen" -> json(ex, 200, Map.of("ok", true, "antwort", dash.speicher().cleanup(

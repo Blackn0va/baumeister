@@ -56,6 +56,7 @@ async function ladeLeistung() {
   zeichneLgTypen(a.typen || []);
   zeichneLgKurve();
   zeichneLgVorgenerierung(a.vorgenerierung, welten);
+  zeichneLgSchlange(d.warteschlange);
   zeichneLgPings(a.verbindungen || []);
   zeichneLgHinweise(d.hinweise || []);
   zeichneLgAuswertung(d.auswertung || {});
@@ -153,11 +154,20 @@ $('lg-vg-form').addEventListener('submit', async (ev) => {
   for (const f of ['lg-vg-radius', 'lg-vg-x', 'lg-vg-z']) if (!$(f).checkValidity()) { $(f).reportValidity(); return; }
   const r = Number($('lg-vg-radius').value);
   const n = (2 * Math.ceil(r / 16) + 1) ** 2;
+  const teile = { welt: $('lg-vg-welt').value, radius: String(r), x: $('lg-vg-x').value, z: $('lg-vg-z').value,
+    mitspielern: $('lg-vg-mit').checked ? 'ja' : 'nein' };
+  if (ev.submitter && ev.submitter.id === 'lg-vg-einreihen') {
+    aktion(ev.submitter, async () => {
+      const res = await api('leistung/warteschlange', { aktion: 'hinzu', ...teile });
+      setTimeout(ladeLeistung, 500);
+      return res.antwort;
+    });
+    return;
+  }
   if (!await frage('Welt vorab erzeugen?', $('lg-vg-welt').value + ', Radius ' + r.toLocaleString('de-DE') + ' Blöcke = ' + n.toLocaleString('de-DE')
     + ' Chunks. ' + ($('lg-vg-mit').checked ? 'Läuft auch, wenn jemand spielt.' : 'Läuft nur, solange niemand online ist.') + ' Ein laufender Vorgang wird ersetzt.', 'Starten')) return;
   aktion(ev.submitter, async () => {
-    const res = await api('leistung/vorgenerieren', { aktion: 'start', welt: $('lg-vg-welt').value, radius: String(r),
-      x: $('lg-vg-x').value, z: $('lg-vg-z').value, mitspielern: $('lg-vg-mit').checked ? 'ja' : 'nein' });
+    const res = await api('leistung/vorgenerieren', { aktion: 'start', ...teile });
     setTimeout(ladeLeistung, 5500);
     return res.antwort;
   });
@@ -165,6 +175,34 @@ $('lg-vg-form').addEventListener('submit', async (ev) => {
 for (const [id, a] of [['lg-vg-stopp', 'stopp'], ['lg-vg-weiter', 'weiter']]) {
   $(id).addEventListener('click', (e) => aktion(e.target, async () => { const r = await api('leistung/vorgenerieren', { aktion: a }); setTimeout(ladeLeistung, 1500); return r.antwort; }));
 }
+
+// Warteschlange (2026-12-17): Das Dashboard startet den nächsten Eintrag, sobald der laufende Lauf fertig ist.
+const LG_SCHLANGE = {
+  bereit: 'startet gleich', startet: 'wird gestartet …', wartet_auf_lauf: 'wartet auf den laufenden Lauf',
+  angehalten: 'angehalten – erst „Weiter“ drücken oder den Lauf ersetzen', stand_unbekannt: 'Plugin-Stand unbekannt – startet nichts',
+};
+function zeichneLgSchlange(s) {
+  const e = (s && s['einträge']) || [];
+  $('lg-vg-schlange').hidden = e.length === 0 && !(s && s.fehler);
+  $('lg-vg-schlange-stand').textContent = (LG_SCHLANGE[s && s.zustand] || '') + (s && s.fehler ? ' · ' + s.fehler : '');
+  $('lg-vg-liste').replaceChildren(...e.map((j) => {
+    const n = (2 * Math.ceil(j.radius / 16) + 1) ** 2;
+    const weg = el('button', { class: 'klein', text: '✕', title: 'Aus der Warteschlange nehmen', 'aria-label': 'Eintrag entfernen' });
+    weg.addEventListener('click', () => aktion(weg, async () => {
+      const r = await api('leistung/warteschlange', { aktion: 'entfernen', id: j.id });
+      setTimeout(ladeLeistung, 300);
+      return r.antwort;
+    }));
+    return el('li', { class: 'zeile' },
+      el('span', null, el('strong', { text: j.welt }), ' · Radius ' + j.radius.toLocaleString('de-DE') + ' Blöcke'
+        + (j.x !== undefined ? ' · Mitte ' + j.x + ' / ' + j.z : ' · Spawn') + (j.mit_spielern ? ' · auch mit Spielern' : ''),
+        ' ', el('small', { class: 'neben', text: n.toLocaleString('de-DE') + ' Chunks' })), weg);
+  }));
+}
+$('lg-vg-leeren').addEventListener('click', async (ev) => {
+  if (!await frage('Warteschlange leeren?', 'Alle eingereihten Läufe werden entfernt. Der laufende Lauf bleibt.', 'Leeren')) return;
+  aktion(ev.target, async () => { const r = await api('leistung/warteschlange', { aktion: 'leeren' }); setTimeout(ladeLeistung, 300); return r.antwort; });
+});
 
 function lgBalken(box, zeilen) {
   const max = Math.max(1, ...zeilen.map((z) => z.wert));

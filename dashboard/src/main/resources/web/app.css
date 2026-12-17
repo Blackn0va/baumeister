@@ -494,6 +494,9 @@ svg.tage { width: 100%; height: 4.5rem; margin-top: 0.4rem; }
 @keyframes lg-fluss { from { background-position: 0 0; } to { background-position: -200% 0; } }
 .lg-vg-zahlen { justify-content: space-between; }
 .lg-vg-form { gap: 0.6rem 0.9rem; align-items: center; }
+.lg-vg-schlange { margin-top: 0.8rem; border-top: 1px solid var(--linie); padding-top: 0.6rem; }
+.lg-vg-liste { margin: 0.4rem 0 0; padding-left: 1.4rem; }
+.lg-vg-liste li { justify-content: space-between; padding: 0.2rem 0; font-size: 0.9rem; }
 .lg-vg-form label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.88rem; color: var(--leise); }
 @media (prefers-reduced-motion: reduce) { .lg-vg-balken.läuft > div { animation: none; } }
 
