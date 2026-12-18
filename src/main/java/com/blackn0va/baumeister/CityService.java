@@ -53,6 +53,14 @@ final class CityService {
     private OsmClient osm;
     private Pending pending;
     private CityJob job;
+    /**
+     * Letzte Meldung zum Stadtbau fürs Dashboard (2026-12-18). Vorher gingen Ergebnisse wie „dort steht nichts“ nur an
+     * den Absender – beim Dashboard die RCON-Verbindung, die nach der ersten Antwort schon zu war. Der Nutzer sah nach
+     * „Echte Stadt hier bauen“ nur, dass nichts passierte. Hauptthread schreibt, der Status-Schreiber liest.
+     */
+    private volatile String lastNote;
+    private volatile long lastNoteMs;
+    private volatile Location buildAt;
     private boolean loading;
     /** Stand des laufenden Stadtbaus auf der Platte (Pause, Neustart) – siehe CityResume. */
     private final CityResume resume;
@@ -196,6 +204,33 @@ final class CityService {
         return job != null && job.running();
     }
 
+    private void note(String text) {
+        lastNote = text;
+        lastNoteMs = System.currentTimeMillis();
+    }
+
+    /** Für dashboard-status.json: laufender Bau mit Fortschritt und die letzte Meldung. Hauptthread. */
+    java.util.Map<String, Object> dashboard() {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        CityJob j = job;
+        boolean on = j != null && j.running();
+        m.put("läuft", on);
+        m.put("lädt", loading);
+        if (on) {
+            m.put("ort", j.place());
+            m.put("text", j.progress());
+            Location at = buildAt;
+            if (at != null && at.getWorld() != null) {
+                m.put("welt", at.getWorld().getName());
+                m.put("x", at.getBlockX());
+                m.put("z", at.getBlockZ());
+            }
+        }
+        m.put("meldung", lastNote);
+        m.put("meldung_ms", lastNoteMs);
+        return m;
+    }
+
     /** Laufender Bau oder null – für den Fortschrittsbalken (ProgressBarTask). */
     CityJob activeJob() {
         return running() ? job : null;
@@ -263,6 +298,8 @@ final class CityService {
                 pending = null;
                 p.stages().close();
                 LOG.info(() -> "stadt | hier_leer | x=" + x + " z=" + z + " geo=" + query);
+                note("An x " + x + " z " + z + " (" + geoText(g) + ") steht auf der Erde kein Ort – nichts gebaut. "
+                        + "Mit Ortsnamen baue ich eine echte Stadt hierher.");
                 Texts.info(sender, "An dieser Stelle (" + geoText(g) + ") steht in Wirklichkeit kein Ort – ich baue "
                         + "nichts. Mit Ortsnamen setze ich eine echte Stadt genau hierher: /bm stadt hier " + x + " " + z
                         + " <radius> <Ort>");
@@ -288,6 +325,7 @@ final class CityService {
         String place = pending != null ? pending.stages().place() : "?";
         start(sender, new Location(w, x, w.getHighestBlockYAt(x, z), z));
         if (running()) {
+            note(place + " entsteht in der Stadtwelt bei x " + x + " z " + z + ".");
             Texts.info(sender, place + " entsteht in der Stadtwelt bei x " + x + " z " + z + ".");
             LOG.info(() -> "stadt | hier_gebaut | ort=" + place + " x=" + x + " z=" + z);
         }
@@ -338,6 +376,7 @@ final class CityService {
             pending = null;
         }
         loading = true;
+        note("Suche „" + query + "“ und lade die Karte (OpenStreetMap) …");
         Texts.info(sender, "Suche „" + query + "“" + (fixedRadius != null ? " im Umkreis von " + fixedRadius + " m"
                 : " – den ganzen Ort") + " und lade die Karte (OpenStreetMap) …");
         long t0 = System.nanoTime();
@@ -353,6 +392,7 @@ final class CityService {
             if (err != null) {
                 Throwable cause = err.getCause() != null ? err.getCause() : err;
                 LOG.log(Level.WARNING, "stadt | laden_fehlgeschlagen | ort=" + query, cause);
+                note("„" + query + "“ ließ sich nicht laden: " + cause.getMessage());
                 Texts.info(sender, "Das ging nicht: " + cause.getMessage());
                 return;
             }
@@ -483,9 +523,12 @@ final class CityService {
                 ? new UndoSpool(plugin.getDataFolder().toPath().resolve("rückgängig")
                         .resolve(String.valueOf(System.currentTimeMillis())))
                 : null;
+        buildAt = base;
         CityJob j0 = new CityJob(plugin, npc, sender, owner, ownerName, base, st, first, startStage, budget, helpers,
                 chunks, ms, lagMs, spool, null, j -> {
                     plugin.service().pushUndo(j.undoRecord());
+                    note(j.place() + (j.completed() ? " ist fertig gebaut." : " – Bau beendet, nicht ganz fertig "
+                            + "(gestoppt oder Fehler, siehe Log)."));
                     // Fertig oder ausdrücklich gestoppt: nichts mehr fortzusetzen. Herunterfahren und Fehler lassen den
                     // Stand stehen (shutdown schreibt ihn vorher).
                     if (j.completed() || stoppedByUser) {

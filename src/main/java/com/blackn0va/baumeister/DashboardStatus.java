@@ -121,6 +121,7 @@ final class DashboardStatus {
         } else {
             m.put("bau", null);
         }
+        m.put("stadt", plugin.city() == null ? null : plugin.city().dashboard());
         m.put("claude", claude(plugin.claudeConfig()));
         m.put("chronik", BuildChronicle.list());
         // Wartungsmodus (2026-12-16): Das Dashboard zeigt ihn auf jeder Seite, damit er nicht vergessen wird. Der

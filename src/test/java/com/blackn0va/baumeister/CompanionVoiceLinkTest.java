@@ -256,4 +256,14 @@ class CompanionVoiceLinkTest {
             assertEquals(List.of("Blackkn0va"), heard, "ohne Kopf und von tablet kommt nichts durch");
         }
     }
+
+    @Test
+    void hostRunningAsRemoteNodeIsNamedInsteadOfABare403() {
+        // Antworttext von relay_link.cpp (Host-App), gemessen 2026-12-18: 34 Byte.
+        assertEquals(CompanionVoiceLink.REMOTE_NODE,
+                CompanionVoiceLink.reason(403, "Rechenknoten: nur Rechenaufträge\n"));
+        assertEquals("http_403", CompanionVoiceLink.reason(403, "Forbidden"));
+        assertEquals("http_403", CompanionVoiceLink.reason(403, null));
+        assertEquals("http_503", CompanionVoiceLink.reason(503, "Rechenknoten"));
+    }
 }

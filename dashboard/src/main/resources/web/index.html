@@ -284,7 +284,7 @@
             </div>
             <div id="kv-stadt" class="stapel" hidden>
               <small class="neben">Die Stadtwelt ist absichtlich flach – vorab erzeugen legt hier nur Boden an. Städte kommen aus OpenStreetMap (ohne KI); alles auf der Fläche wird überbaut.</small>
-              <label>Welche Stadt?<input id="kv-stadtname" type="text" maxlength="100" autocomplete="off" placeholder="z. B. Ingolstadt – leer: was an dieser Stelle der Erde wirklich steht" aria-label="Ortsname für die Stadt"></label>
+              <label>Welche Stadt?<input id="kv-stadtname" type="text" maxlength="100" autocomplete="off" placeholder="z. B. Ingolstadt" required aria-label="Ortsname für die Stadt"></label>
               <button type="button" id="kv-stadt-bauen" class="primär">Echte Stadt hier bauen</button>
             </div>
             <small class="neben">Ort ändern: einfach woanders auf die Karte klicken.</small>
@@ -305,6 +305,7 @@
           <div class="ls-panel" data-ls-panel="bau" hidden>
             <div class="zeile"><strong>Baumeister &amp; Vera</strong> <small id="bm-info" class="neben"></small></div>
             <div id="bm-bau-box" class="ls-fortschritt" hidden><div class="zeile"><span id="bm-bau"></span></div><div class="balken"><div id="bm-bau-balken"></div></div></div>
+            <p id="bm-stadt" class="ls-stadt" role="status" hidden></p>
             <ul id="bm-vera" class="ls-liste"></ul>
             <button id="bm-platzieren" class="primär">Bauauftrag: Ort auf der Karte wählen …</button>
             <form id="bm-auftrag" class="stapel ls-formular" hidden>

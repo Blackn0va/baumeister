@@ -528,10 +528,15 @@ function zeigeVorabText() {
     : e.welt + ' · Mitte x ' + e.x + ' · z ' + e.z;
   $('kv-schätzung').textContent = n.toLocaleString('de-DE') + ' Chunks · ' + (2 * e.radius).toLocaleString('de-DE') + ' × '
     + (2 * e.radius).toLocaleString('de-DE') + ' Blöcke';
-  for (const id of ['kv-einreihen', 'kv-start', 'kv-stadt-bauen']) $(id).disabled = e.x === undefined;
+  for (const id of ['kv-einreihen', 'kv-start']) $(id).disabled = e.x === undefined;
   // Stadtwelt (2026-12-17): flach – dort will man die echte Stadt, nicht nur Boden (Nutzer: „alles nur grüne Fläche“).
   $('kv-stadt').hidden = e.welt !== 'stadtwelt';
-  $('kv-stadt-bauen').textContent = 'Echte Stadt hier bauen (Radius ' + Math.min(e.radius, 5000).toLocaleString('de-DE') + ' m)';
+  // Ortsname Pflicht (2026-12-18): Ohne ihn lag die Stelle zweimal in der Wildnis von Manitoba, der Server baute
+  // richtig nichts – aber seine Meldung kam erst nach dem Kartenladen und damit nie im Dashboard an.
+  const ort = $('kv-stadtname').value.trim();
+  $('kv-stadt-bauen').disabled = e.x === undefined || !ort;
+  $('kv-stadt-bauen').textContent = (ort ? ort + ' hier bauen' : 'Erst Stadt eintragen') + ' (Radius '
+    + Math.min(e.radius, 5000).toLocaleString('de-DE') + ' m)';
 }
 
 function schließeVorab() {
@@ -573,19 +578,21 @@ async function vorabAufKarte(welt, radius, mit) {
     planeKarte();
   });
   $('kv-abbrechen').addEventListener('click', () => schließeVorab());
+  $('kv-stadtname').addEventListener('input', () => { if (karte.vorab) zeigeVorabText(); });
   $('kv-stadt-bauen').addEventListener('click', async (ev) => {
     const e = karte.vorab;
     if (!e || e.x === undefined) return;
     const r = Math.max(30, Math.min(5000, e.radius));
     // Ortsname (2026-12-18): Ohne ihn baut der Server, was an dieser Stelle der Erde steht – meist Wildnis oder Meer.
     const ort = $('kv-stadtname').value.trim();
-    if (!await frage((ort ? ort : 'Echte Stadt') + ' hier bauen?', 'Stadtwelt x ' + e.x + ' · z ' + e.z + ', Radius '
-      + r.toLocaleString('de-DE') + ' m. '
-      + (ort ? ort + ' wird aus OpenStreetMap geladen und mit seiner Mitte hierher gebaut'
-        : 'Der Ort an dieser Stelle der Erde wird aus OpenStreetMap geladen und gebaut – steht dort nichts, baut der Server nichts')
-      + '. Alles auf der Fläche wird überbaut. Rückgängig mit /bm rückgängig.', 'Bauen')) return;
+    if (!ort) return;
+    if (!await frage(ort + ' hier bauen?', 'Stadtwelt x ' + e.x + ' · z ' + e.z + ', Radius ' + r.toLocaleString('de-DE')
+      + ' m. ' + ort + ' wird aus OpenStreetMap geladen und mit seiner Mitte hierher gebaut. Alles auf der Fläche wird '
+      + 'überbaut. Rückgängig mit /bm rückgängig. Den Fortschritt zeigt die Chronik.', 'Bauen')) return;
     aktion(ev.target, async () => {
       const res = await api('leistung/stadt', { x: String(e.x), z: String(e.z), radius: String(r), ort });
+      zeigeReiter('bau');
+      ladeBaumeister();
       schließeVorab();
       return res.antwort;
     });
@@ -1067,7 +1074,7 @@ async function ladeLast(sofort) {
  */
 async function ladeSpielerPositionen() {
   karte.takt = (karte.takt || 0) + 1;
-  if (karte.takt % 3 === 1 || (karte.bm && karte.bm.bau)) ladeBaumeister();
+  if (karte.takt % 3 === 1 || (karte.bm && (karte.bm.bau || (karte.bm.stadt && (karte.bm.stadt['läuft'] || karte.bm.stadt['lädt']))))) ladeBaumeister();
   ladeLast();
   const mc = zustand.letzteÜbersicht && zustand.letzteÜbersicht.minecraft;
   if (mc && mc.erreichbar !== undefined && !mc.online && !karte.folgen && karte.takt % 5 !== 1) {
@@ -1173,6 +1180,14 @@ function zeigeBaumeister() {
     $('bm-bau').textContent = '🏗 ' + bau.besitzer + ' baut: ' + bau.gesetzt.toLocaleString('de-DE') + ' / ' + bau.gesamt.toLocaleString('de-DE') + ' Blöcke (' + p + ' %)';
     $('bm-bau-balken').style.width = p + '%';
   }
+  // Stadtbau (2026-12-18): Fortschritt und letztes Ergebnis. Vorher kam „dort steht nichts“ nur über RCON zurück,
+  // als die Antwort ans Dashboard schon vorbei war – nach „Echte Stadt hier bauen“ schien einfach nichts zu passieren.
+  const st = bm.stadt;
+  const frisch = st && st.meldung && Date.now() - st['meldung_ms'] < 3600000;
+  $('bm-stadt').hidden = !(st && (st['läuft'] || st['lädt'] || frisch));
+  if (st && st['läuft']) $('bm-stadt').textContent = '🏙 ' + st.text;
+  else if (st && st['lädt']) $('bm-stadt').textContent = '🏙 ' + (st.meldung || 'Lade Kartendaten …');
+  else if (frisch) $('bm-stadt').textContent = '🏙 ' + st.meldung + ' (' + zeit(st['meldung_ms']) + ')';
   const chronik = bm.chronik || [];
   $('ls-zahl-chronik').textContent = chronik.length || '';
   $('bm-chronik-anzahl').textContent = chronik.length ? chronik.length + ' Aufträge' : 'noch leer';

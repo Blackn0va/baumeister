@@ -393,13 +393,18 @@ final class Leistung {
         // Er geht als Teil eines Konsolenbefehls hinaus – deshalb nur Buchstaben, Ziffern, Leerzeichen und . , ' ( ) -,
         // kein Zeilenumbruch, kein „;“ oder „/“. Wer das lockert, lässt über das Ortsfeld beliebige Befehle zu
         // (OWASP A03 Injection).
-        if (!p.isEmpty() && !CITY_NAME.matcher(p).matches()) {
+        // Pflicht seit 2026-12-18: Ohne Namen baute der Server, was auf der Erde an der Stelle liegt – in der Stadtwelt
+        // fast immer Wildnis. Er baute dann richtig nichts, nur kam seine Meldung nie im Dashboard an.
+        if (p.isEmpty()) {
+            throw new Dashboard.UserError(400, "Welche Stadt? Bitte einen Ortsnamen angeben.");
+        }
+        if (!CITY_NAME.matcher(p).matches()) {
             throw new Dashboard.UserError(400, "Ortsname: nur Buchstaben, Ziffern, Leerzeichen und . , ' ( ) -, "
                     + "höchstens 100 Zeichen.");
         }
         return "bm stadt hier " + number(x, -29_000_000, 29_000_000, "Ungültige Stelle.") + " "
                 + number(z, -29_000_000, 29_000_000, "Ungültige Stelle.") + " "
-                + number(radius, 30, 5_000, "Radius 30 bis 5 000 m.") + (p.isEmpty() ? "" : " " + p);
+                + number(radius, 30, 5_000, "Radius 30 bis 5 000 m.") + " " + p;
     }
 
     private static final Pattern CITY_NAME = Pattern.compile("[\\p{L}\\p{M}\\p{N}][\\p{L}\\p{M}\\p{N} .,'()-]{0,99}");

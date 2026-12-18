@@ -774,3 +774,12 @@ kbd { font: 0.82em ui-monospace, Consolas, monospace; background: var(--panel2);
 .lb-kette-ok { color: var(--ok); }
 #lb-kette, #lb-warnung { margin: 0.2rem 0 0.6rem; }
 #wartungsleiste { margin-top: 0.5rem; }
+
+/* Stadtbau-Meldung im Reiter „Vera & Bau“ (2026-12-18). */
+.ls-stadt {
+  margin: 0.4em 0;
+  padding: 0.5em 0.7em;
+  border-radius: 0.5em;
+  background: rgba(139, 92, 246, 0.12);
+  font-size: 0.9em;
+}

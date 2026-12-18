@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Dashboard „Echte Stadt hier bauen“: Ortsname ist jetzt Pflicht. Ohne ihn lag die gewählte Stelle der Stadtwelt auf der Erde in der Wildnis, der Server baute richtig nichts – nur kam seine Meldung nie im Dashboard an.
+- Stadtbau meldet Fortschritt und Ergebnis („fertig“, „dort steht nichts“, „ließ sich nicht laden“) ins Dashboard (Leitstand → Vera & Bau).
+
+### Behoben
+- Läuft die Host-App als „Rechenknoten“ (Einstellung „Meine Grafikkarte diesem Server zur Verfügung stellen“), sagt das Plugin das jetzt alle 15 min als Warnung samt Abhilfe, statt jede Minute nur „http_403“ zu loggen.
+
 ### Neu
 - Leitstand-Karte: bis 1:1024 herauszoomen und Knopf „◱ Ganze Karte“ (Taste W). Beim Herauszoomen zeigt die Karte eine Gesamtübersicht der Welt (je Region ein Kleinbild, 1 Punkt = 32 Blöcke) aus einer einzigen Anfrage statt über tausend Einzelregionen; „Ganze Karte“ zeigt das größte zusammenhängende Gebiet, entlegene Regionen am Weltrand bleiben erreichbar.
 

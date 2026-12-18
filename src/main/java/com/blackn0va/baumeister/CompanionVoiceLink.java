@@ -256,7 +256,8 @@ final class CompanionVoiceLink {
                     if (ok) {
                         accept(r.body(), r.headers().allValues(VoiceAppBinding.HEADER), heard);
                     } else {
-                        noteError("gehört", err != null ? err.getClass().getSimpleName() : "http_" + r.statusCode());
+                        noteError("gehört", err != null ? err.getClass().getSimpleName()
+                                : reason(r.statusCode(), r.body()));
                     }
                     if (ok) {
                         poll(heard);
@@ -336,7 +337,34 @@ final class CompanionVoiceLink {
      * einem Fehlercode („http_503“: Erkennung belegt), bleibt es beim Minutentakt – das ist kein Ausfall, und es soll
      * den Zustand von OutageLog nicht zwischen „weg“ und „da“ springen lassen.
      */
+    /**
+     * Grund einer Fehlantwort. „rechenknoten“: Die Host-App ist als Rechenknoten für einen FREMDEN Server eingestellt
+     * (grafik_teilen) und beantwortet alles außer KI-Text selbst mit 403 „Rechenknoten: nur Rechenaufträge“.
+     * Gemessen 2026-12-18 auf dev01: so seit mindestens 12.12., im Log stand jede Minute nur „http_403“ – Sprache,
+     * Stadt-Anzeige und Modulbericht fielen still aus.
+     */
+    static String reason(int status, String body) {
+        if (status == 403 && body != null && body.startsWith("Rechenknoten")) {
+            return REMOTE_NODE;
+        }
+        return "http_" + status;
+    }
+
+    static final String REMOTE_NODE = "rechenknoten";
+    private static final long REMOTE_NODE_LOG_NANOS = 15 * 60_000_000_000L;
+    private long lastRemoteNodeLog = Long.MIN_VALUE / 2;
+
     private void noteError(String what, String why) {
+        if (why.equals(REMOTE_NODE)) {
+            long now = clock.getAsLong();
+            if (now - lastRemoteNodeLog >= REMOTE_NODE_LOG_NANOS) {
+                lastRemoteNodeLog = now;
+                LOG.warning(() -> "begleiter | host_ist_rechenknoten | weg=" + what + " – In der Host-App ist "
+                        + "„Meine Grafikkarte diesem Server zur Verfügung stellen (Rechenknoten)“ an. Für den eigenen "
+                        + "Server ausschalten, sonst gibt es keine Sprache, keine Stadt-Anzeige und keinen Modulbericht.");
+            }
+            return;
+        }
         if (!why.startsWith("http_") && !why.equals("antwort_unlesbar")) {
             long minutes = outage.failure();
             if (minutes != OutageLog.UP) {
