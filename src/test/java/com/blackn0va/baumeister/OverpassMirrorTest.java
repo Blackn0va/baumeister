@@ -173,6 +173,75 @@ class OverpassMirrorTest {
         }
     }
 
+    /** Gemessen 2026-12-18 auf dev01: so antwortete overpass.kumi.systems auf jede Kachel – mit HTTP 200. */
+    private static final String HTML_ERROR = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"
+                "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+            <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
+            <head>
+              <meta http-equiv="content-type" content="text/html; charset=utf-8" lang="en"/>
+              <title>OSM3S Response</title>
+            </head>
+            <body>
+            <p><strong style="color:#FF0000">Error</strong>: runtime error: open64: 2 No such file or directory \
+            /opt/osm/db//osm3s_osm_base Unix_Socket::7 </p>
+            </body>
+            </html>
+            """;
+
+    /** HTML-Fehlerseite mit HTTP 200: nächste Instanz, nichts davon im Zwischenspeicher. */
+    @Test
+    void htmlErrorPageWithStatus200FallsThroughAndIsNotCached(@TempDir Path cache) throws Exception {
+        AtomicInteger badCalls = new AtomicInteger();
+        AtomicInteger okCalls = new AtomicInteger();
+        HttpServer bad = server(200, HTML_ERROR.getBytes(StandardCharsets.UTF_8), badCalls);
+        HttpServer ok = server(200, town(), okCalls);
+        try {
+            OsmClient osm = new OsmClient(List.of(url(bad), url(ok)), "http://127.0.0.1:1/unused");
+            CityStages stages = new CityStages(osm, cache, "Test", 49.8451, 7.8676, 120, 5_000_000);
+            CityPlanner.Plan p = stages.plan(0).get(20, TimeUnit.SECONDS);
+            assertEquals(TOWN_BUILDINGS, p.buildings(), "Kachel der zweiten Instanz");
+            assertEquals(1, badCalls.get());
+            stages.close();
+            for (Path f : cacheFiles(cache)) {
+                assertTrue(!CityStages.readCache(f).contains("OSM3S"), "HTML im Zwischenspeicher: " + f);
+            }
+        } finally {
+            bad.stop(0);
+            ok.stop(0);
+        }
+    }
+
+    /** Eine schon gespeicherte HTML-Kachel (Bestand vor dem Fix) wird verworfen und neu geholt. */
+    @Test
+    void poisonedCacheTileIsDiscardedAndFetchedAgain(@TempDir Path cache) throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        HttpServer ok = server(200, town(), calls);
+        try {
+            OsmClient osm = new OsmClient(List.of(url(ok)), "http://127.0.0.1:1/unused");
+            CityStages first = new CityStages(osm, cache, "Test", 49.8451, 7.8676, 120, 5_000_000);
+            first.plan(0).get(20, TimeUnit.SECONDS);
+            first.close();
+            List<Path> tiles = cacheFiles(cache);
+            assertTrue(!tiles.isEmpty(), "erster Lauf legt Kacheln an");
+            for (Path f : tiles) {
+                CityStages.writeCache(f, HTML_ERROR);
+            }
+            int before = calls.get();
+            CityStages again = new CityStages(osm, cache, "Test", 49.8451, 7.8676, 120, 5_000_000);
+            CityPlanner.Plan p = again.plan(0).get(20, TimeUnit.SECONDS);
+            again.close();
+            assertEquals(TOWN_BUILDINGS, p.buildings(), "Stadt aus frisch geholten Kacheln");
+            assertTrue(calls.get() > before, "vergiftete Kachel neu geholt");
+            for (Path f : cacheFiles(cache)) {
+                assertTrue(CityStages.startsLikeJson(f), "wieder JSON: " + f);
+            }
+        } finally {
+            ok.stop(0);
+        }
+    }
+
     /** Neu geschrieben wird nur .json.gz; ein zweiter Lauf liest sie, eine alte Klartext-Kachel bleibt lesbar. */
     @Test
     void tileIsCachedAsGzipAndOldPlainTileIsStillRead(@TempDir Path root) throws Exception {

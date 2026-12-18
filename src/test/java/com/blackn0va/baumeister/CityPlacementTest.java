@@ -40,6 +40,13 @@ class CityPlacementTest {
     }
 
     @Test
+    void emptySpotIsNamedInPlainWords() {
+        // dev01 2026-12-18: x -128 z -4919 der Stadtwelt lag in der Wildnis von Manitoba.
+        assertEquals("61,40° N, 97,84° W", CityService.geoText(new double[] {61.40177, -97.84425}));
+        assertEquals("33,87° S, 151,21° O", CityService.geoText(new double[] {-33.8688, 151.2093}));
+    }
+
+    @Test
     void sameSpotAsInTheEarthWorld() {
         double[] earth = AIROCEAN.toWorld(49.8451, 7.8676);
         int[] city = CityPlacement.real(AIROCEAN, 49.8451, 7.8676, 400).orElseThrow();

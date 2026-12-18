@@ -227,7 +227,7 @@ final class CityService {
      * „los“ fest, dass die Kartendaten taugen, und der Bau beginnt sofort.
      */
     void prepare(CommandSender sender, String query, Integer radiusArg) {
-        prepare(sender, query, radiusArg, false);
+        prepare(sender, query, radiusArg, null);
     }
 
     /**
@@ -236,7 +236,15 @@ final class CityService {
      * Stadtwelt über die Projektion der Erdwelt in lat/lon umrechnen, planen und sofort an genau dieser echten Stelle
      * bauen. Kein LLM, nur OpenStreetMap. Geht von der Konsole aus (RCON/Dashboard), kein Spieler nötig.
      */
-    void prepareHere(CommandSender sender, int x, int z, Integer radius) {
+    void prepareHere(CommandSender sender, int x, int z, Integer radius, String place) {
+        if (place != null && !place.isBlank()) {
+            // 2026-12-18 (Nutzer: „die Stadt wird nicht gebaut, nur grüne Fläche“): Die Stadtwelt hat keine echte
+            // Erde unter sich – x -128 z -4919 lag laut Projektion in der Wildnis von Manitoba, dort steht nichts.
+            // Mit Ortsnamen baut /bm stadt hier jetzt diesen Ort mit seiner Mitte genau an die gewählte Stelle.
+            LOG.info(() -> "stadt | hier | x=" + x + " z=" + z + " ort=" + place + " radius=" + radius);
+            prepare(sender, place.strip(), radius, p -> startAt(sender, x, z));
+            return;
+        }
         EarthProjection projection = projection(sender);
         if (projection == null) {
             return;
@@ -248,7 +256,41 @@ final class CityService {
         }
         String query = geoQuery(g);
         LOG.info(() -> "stadt | hier | x=" + x + " z=" + z + " geo=" + query + " radius=" + radius);
-        prepare(sender, query, radius, true);
+        prepare(sender, query, radius, p -> {
+            if (p.first().buildings() == 0) {
+                // Vorher wurde trotzdem „gebaut“: 69 Etappen ohne ein Gebäude, übrig blieb grüne Fläche ohne jede
+                // Erklärung. Jetzt sagt der Server, wo die Stelle auf der Erde liegt, und wie es mit Ortsnamen geht.
+                pending = null;
+                p.stages().close();
+                LOG.info(() -> "stadt | hier_leer | x=" + x + " z=" + z + " geo=" + query);
+                Texts.info(sender, "An dieser Stelle (" + geoText(g) + ") steht in Wirklichkeit kein Ort – ich baue "
+                        + "nichts. Mit Ortsnamen setze ich eine echte Stadt genau hierher: /bm stadt hier " + x + " " + z
+                        + " <radius> <Ort>");
+                return;
+            }
+            startReal(sender);
+        });
+    }
+
+    /** „61,40° N, 97,84° W“ – für Meldungen, nicht zum Rechnen. */
+    static String geoText(double[] latLon) {
+        return String.format(Locale.GERMAN, "%.2f° %s, %.2f° %s", Math.abs(latLon[0]), latLon[0] >= 0 ? "N" : "S",
+                Math.abs(latLon[1]), latLon[1] >= 0 ? "O" : "W");
+    }
+
+    /** Geplante Stadt mit ihrer Mitte an x/z der Stadtwelt bauen (Boden der Säule, die Welt ist flach). */
+    private void startAt(CommandSender sender, int x, int z) {
+        org.bukkit.World w = BaumeisterPlugin.loadCityWorld(true);
+        if (w == null) {
+            Texts.info(sender, "Die Stadtwelt ließ sich nicht laden.");
+            return;
+        }
+        String place = pending != null ? pending.stages().place() : "?";
+        start(sender, new Location(w, x, w.getHighestBlockYAt(x, z), z));
+        if (running()) {
+            Texts.info(sender, place + " entsteht in der Stadtwelt bei x " + x + " z " + z + ".");
+            LOG.info(() -> "stadt | hier_gebaut | ort=" + place + " x=" + x + " z=" + z);
+        }
     }
 
     /** „lat,lon“ mit 6 Nachkommastellen (~0,1 m) – genau genug, dass die Stadt im gewählten Rahmen landet. */
@@ -270,7 +312,8 @@ final class CityService {
         }
     }
 
-    private void prepare(CommandSender sender, String query, Integer radiusArg, boolean startRealWhenReady) {
+    private void prepare(CommandSender sender, String query, Integer radiusArg,
+            java.util.function.Consumer<Pending> afterPlan) {
         if (loading) {
             Texts.info(sender, "Ich lade gerade schon Kartendaten – einen Moment.");
             return;
@@ -335,8 +378,8 @@ final class CityService {
                     + "Verwerfen: /bm stadt abbrechen · Karte © OpenStreetMap-Mitwirkende");
             LOG.info(() -> String.format("stadt | geplant | ort=%s radius=%d etappen=%d kacheln=%d erste_blöcke=%d "
                     + "dauer_ms=%d", st.place(), st.radius(), st.count(), st.tiles(), p.first().blocks(), ms));
-            if (startRealWhenReady) {
-                startReal(sender);
+            if (afterPlan != null) {
+                afterPlan.accept(p);
             }
         }));
     }

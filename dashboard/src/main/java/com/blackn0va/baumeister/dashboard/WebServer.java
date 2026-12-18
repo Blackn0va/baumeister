@@ -700,7 +700,7 @@ final class WebServer {
                     f.get("aktion"), f.get("welt"), f.get("radius"), f.get("x"), f.get("z"),
                     "ja".equals(f.get("mitspielern")), by)));
             case "leistung/stadt" -> json(ex, 200, Map.of("ok", true, "antwort", dash.leistung().city(f.get("x"),
-                    f.get("z"), f.get("radius"), by)));
+                    f.get("z"), f.get("radius"), f.get("ort"), by)));
             case "leistung/warteschlange" -> json(ex, 200, Map.of("ok", true, "antwort", switch (f.getOrDefault("aktion",
                     "")) {
                 case "hinzu" -> dash.pregenQueue().add(f.get("welt"), f.get("radius"), f.get("x"), f.get("z"),

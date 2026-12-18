@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Stadtbau: Antwortet ein Overpass-Dienst mit HTTP 200, aber einer HTML-Fehlerseite (gemessen 2026-12-18 bei overpass.kumi.systems), gilt das jetzt als Ausfall – der nächste Dienst wird gefragt und nichts gespeichert. Vorher landete die Seite 30 Tage als Kachel im Zwischenspeicher und die Stadt blieb grüne Fläche. Schon gespeicherte HTML-Kacheln werden verworfen und neu geholt.
+- `/bm stadt hier` baut an einer Stelle, an der auf der Erde nichts steht (Wildnis, Meer), nichts mehr, sondern nennt die Stelle (z. B. „61,40° N, 97,84° W“) und wie es mit Ortsnamen geht.
+
+### Neu
+- `/bm stadt hier <x> <z> <radius> <Ort>` und im Dashboard das Feld „Welche Stadt?“: setzt den genannten Ort mit seiner Mitte genau an die gewählte Stelle der Stadtwelt.
+
 ### Neu
 - Stadtwelt: „Echte Stadt hier bauen“ im Vorab-Feld des Leitstands und `/bm stadt hier <x> <z> [radius]` – baut den Ort, der an dieser Stelle der Erde liegt, aus OpenStreetMap (ohne KI). Vorab erzeugen allein legt in der flachen Stadtwelt nur Boden an.
 - Leitstand: Vorgenerierung auf der Karte bestimmen – Rechtsklick „Hier vorab erzeugen …“ oder in Leistung „Auf der Karte wählen …“; Radius mit Live-Vorschau, dann einreihen oder sofort starten. Für jede Welt mit Kartendaten (Plotwelt, Weltbau, Stadt …).

@@ -469,10 +469,34 @@ final class CityStages implements StageSource {
      */
     static boolean fresh(Path c) {
         try {
-            return Files.isRegularFile(c)
-                    && Files.getLastModifiedTime(c).toInstant().isAfter(Instant.now().minus(CACHE_MAX_AGE));
+            if (!Files.isRegularFile(c)
+                    || !Files.getLastModifiedTime(c).toInstant().isAfter(Instant.now().minus(CACHE_MAX_AGE))) {
+                return false;
+            }
+            // Seit 2026-12-18: Bis dahin konnte eine HTML-Fehlerseite als Kachel gespeichert sein (OsmClient.notJson).
+            // Sie galt 30 Tage als frisch, jede Stadt dort blieb leer. Jetzt wird sie verworfen und neu geholt.
+            if (!startsLikeJson(c)) {
+                LOG.warning(() -> "stadt | zwischenspeicher_verworfen | datei=" + c.getFileName() + " grund=kein_json");
+                Files.deleteIfExists(c);
+                return false;
+            }
+            return true;
         } catch (IOException ex) {
             LOG.log(Level.WARNING, "stadt | zwischenspeicher_unlesbar | datei=" + c.getFileName(), ex);
+            return false;
+        }
+    }
+
+    /** Erstes Zeichen nach Leerraum ist „{“ – liest dafür nur den Anfang, auch bei „.gz“. */
+    static boolean startsLikeJson(Path p) throws IOException {
+        try (InputStream raw = Files.newInputStream(p);
+                InputStream in = p.getFileName().toString().endsWith(".gz") ? new GZIPInputStream(raw) : raw) {
+            int b;
+            while ((b = in.read()) != -1) {
+                if (!Character.isWhitespace(b)) {
+                    return b == '{';
+                }
+            }
             return false;
         }
     }

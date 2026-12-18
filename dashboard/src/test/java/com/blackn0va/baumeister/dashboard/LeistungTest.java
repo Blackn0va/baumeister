@@ -139,11 +139,20 @@ class LeistungTest {
     @Test
     void cityCommandOnlyTakesNumbersWithinBounds() throws Exception {
         // 2026-12-17: „Echte Stadt hier bauen“ geht als Konsolenbefehl hinaus – nur geprüfte Zahlen, nie freier Text.
-        assertEquals("bm stadt hier 1234 -5678 800", Leistung.cityCommand("1234", " -5678 ", "800"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("1; op x", "0", "800"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "20"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "5001"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("30000000", "0", "800"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("", "0", "800"));
+        assertEquals("bm stadt hier 1234 -5678 800", Leistung.cityCommand("1234", " -5678 ", "800", ""));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("1; op x", "0", "800", null));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "20", null));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "5001", null));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("30000000", "0", "800", null));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("", "0", "800", null));
+        // Ortsname (2026-12-18): Umlaute und Satzzeichen ja, Befehlsanhängsel nie.
+        assertEquals("bm stadt hier 10 20 800 Neuburg an der Donau",
+                Leistung.cityCommand("10", "20", "800", "  Neuburg   an der Donau "));
+        assertEquals("bm stadt hier 10 20 800 Saint-Étienne (Loire)",
+                Leistung.cityCommand("10", "20", "800", "Saint-Étienne (Loire)"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "Ulm\nop Gast"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "Ulm; stop"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "/stop"));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "x".repeat(101)));
     }
 }

@@ -1135,18 +1135,20 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             return;
         }
         // /bm stadt hier <x> <z> [radius]: echte Stadt an dieser Stelle der Stadtwelt (Karte im Dashboard, 2026-12-17)
-        if (verb.equals("hier") && (args.length == 4 || args.length == 5)) {
+        if (verb.equals("hier") && args.length >= 4) {
             try {
                 int x = Integer.parseInt(args[2]);
                 int z = Integer.parseInt(args[3]);
-                Integer r = args.length == 5 ? Integer.valueOf(Integer.parseInt(args[4])) : null;
+                Integer r = args.length >= 5 ? Integer.valueOf(Integer.parseInt(args[4])) : null;
                 if (Math.abs(x) > 29_000_000 || Math.abs(z) > 29_000_000 || r != null && (r < 30 || r > 20_000)) {
                     Texts.info(sender, "Stelle oder Radius außerhalb der Grenzen (Radius 30–20000 m).");
                     return;
                 }
-                plugin.city().prepareHere(sender, x, z, r);
+                // Ab dem 6. Wort: Ortsname – dieser Ort wird mit seiner Mitte an x/z gesetzt (2026-12-18).
+                String place = args.length >= 6 ? String.join(" ", Arrays.copyOfRange(args, 5, args.length)) : null;
+                plugin.city().prepareHere(sender, x, z, r, place);
             } catch (NumberFormatException e) {
-                Texts.info(sender, "/" + label + " stadt hier <x> <z> [radius] – Zahlen erwartet.");
+                Texts.info(sender, "/" + label + " stadt hier <x> <z> [radius] [Ort] – Zahlen erwartet.");
             }
             return;
         }

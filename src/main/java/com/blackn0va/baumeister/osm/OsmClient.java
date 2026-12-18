@@ -294,6 +294,15 @@ public final class OsmClient {
                 // Abgeschnittener gzip-Strom = Übertragung abgerissen, kein Fehler der Abfrage: nächste Instanz.
                 throw new BusyException("gzip unvollständig von " + req.uri().getHost() + ": " + e.getMessage());
             }
+            String bad = notJson(body);
+            if (bad != null) {
+                // Gemessen 2026-12-18: overpass.kumi.systems antwortete auf jede Kachel mit HTTP 200 und einer
+                // HTML-Seite „runtime error: open64 … osm3s_osm_base“ (Datenbank des Dienstes kaputt). Vorher galt das
+                // als Erfolg: 634 Byte HTML landeten 30 Tage im Zwischenspeicher, OsmImport scheiterte daran, und die
+                // Stadt blieb grüne Fläche. Jetzt: nächster Dienst, nichts gespeichert. Wer das entfernt, holt sich
+                // genau diesen Vorfall zurück.
+                throw new BusyException("Keine Kartendaten von " + req.uri().getHost() + ": " + bad);
+            }
             String remark = runtimeError(body);
             if (remark != null) {
                 // Overpass antwortet bei Zeit- oder Speicherüberschreitung mit HTTP 200, leeren (oder halben)
@@ -346,6 +355,28 @@ public final class OsmClient {
         } catch (IOException | IllegalStateException e) {
             return null;  // fail-open bewusst, siehe Methodenkommentar: der Parser danach scheitert laut
         }
+    }
+
+    /**
+     * null, wenn der Körper wie ein JSON-Objekt beginnt (erstes Zeichen nach Leerraum „{“), sonst ein kurzer Grund für
+     * das Log – bei der HTML-Fehlerseite von Overpass der Text hinter „Error:“. Nur das erste Zeichen wird geprüft:
+     * Die Antwort kann hunderte MB groß sein; ob der Rest taugt, entscheidet OsmImport.
+     */
+    static String notJson(String body) {
+        int i = 0;
+        while (i < body.length() && Character.isWhitespace(body.charAt(i))) {
+            i++;
+        }
+        if (i < body.length() && body.charAt(i) == '{') {
+            return null;
+        }
+        if (i >= body.length()) {
+            return "leere Antwort";
+        }
+        int err = body.indexOf("Error</strong>:");
+        String text = err >= 0 ? body.substring(err + "Error</strong>:".length()) : body.substring(i);
+        text = text.replaceAll("<[^>]*>", " ").replaceAll("\\s+", " ").strip();
+        return "kein JSON (" + (text.length() > 120 ? text.substring(0, 120) + " …" : text) + ")";
     }
 
     /** Overpass hat gerade keinen Platz (429/504) – später erneut versuchen lohnt sich. */

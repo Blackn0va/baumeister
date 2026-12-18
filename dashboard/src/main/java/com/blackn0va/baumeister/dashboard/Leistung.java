@@ -381,17 +381,28 @@ final class Leistung {
      * Stadtwelt ist absichtlich flach, Städte kommen aus OpenStreetMap über /bm stadt. Das Plugin rechnet die Stelle über
      * die Projektion der Erdwelt in lat/lon um und baut an genau dieser Stelle; kein LLM nötig.
      */
-    String city(String x, String z, String radius, String by) throws Dashboard.UserError {
-        String command = cityCommand(x, z, radius);
+    String city(String x, String z, String radius, String place, String by) throws Dashboard.UserError {
+        String command = cityCommand(x, z, radius, place);
         LOG.info("dashboard | stadt | von=" + by + " befehl=" + command);
         return console.run(command);
     }
 
-    static String cityCommand(String x, String z, String radius) throws Dashboard.UserError {
+    static String cityCommand(String x, String z, String radius, String place) throws Dashboard.UserError {
+        String p = place == null ? "" : place.strip().replaceAll(" {2,}", " ");
+        // Ortsname seit 2026-12-18 („die Stadt wird nicht gebaut, nur grüne Fläche“: die Stelle lag in der Wildnis).
+        // Er geht als Teil eines Konsolenbefehls hinaus – deshalb nur Buchstaben, Ziffern, Leerzeichen und . , ' ( ) -,
+        // kein Zeilenumbruch, kein „;“ oder „/“. Wer das lockert, lässt über das Ortsfeld beliebige Befehle zu
+        // (OWASP A03 Injection).
+        if (!p.isEmpty() && !CITY_NAME.matcher(p).matches()) {
+            throw new Dashboard.UserError(400, "Ortsname: nur Buchstaben, Ziffern, Leerzeichen und . , ' ( ) -, "
+                    + "höchstens 100 Zeichen.");
+        }
         return "bm stadt hier " + number(x, -29_000_000, 29_000_000, "Ungültige Stelle.") + " "
                 + number(z, -29_000_000, 29_000_000, "Ungültige Stelle.") + " "
-                + number(radius, 30, 5_000, "Radius 30 bis 5 000 m.");
+                + number(radius, 30, 5_000, "Radius 30 bis 5 000 m.") + (p.isEmpty() ? "" : " " + p);
     }
+
+    private static final Pattern CITY_NAME = Pattern.compile("[\\p{L}\\p{M}\\p{N}][\\p{L}\\p{M}\\p{N} .,'()-]{0,99}");
 
     /**
      * Startbefehl aus geprüften Teilen. Eigene Methode seit der Warteschlange (2026-12-17): Sie prüft beim Einreihen

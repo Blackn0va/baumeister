@@ -463,11 +463,15 @@ async function vorabAufKarte(welt, radius, mit) {
     const e = karte.vorab;
     if (!e || e.x === undefined) return;
     const r = Math.max(30, Math.min(5000, e.radius));
-    if (!await frage('Echte Stadt hier bauen?', 'Stadtwelt x ' + e.x + ' · z ' + e.z + ', Radius ' + r.toLocaleString('de-DE')
-      + ' m. Der Ort an dieser Stelle der Erde wird aus OpenStreetMap geladen und gebaut – alles auf der Fläche wird überbaut. '
-      + 'Rückgängig mit /bm rückgängig.', 'Bauen')) return;
+    // Ortsname (2026-12-18): Ohne ihn baut der Server, was an dieser Stelle der Erde steht – meist Wildnis oder Meer.
+    const ort = $('kv-stadtname').value.trim();
+    if (!await frage((ort ? ort : 'Echte Stadt') + ' hier bauen?', 'Stadtwelt x ' + e.x + ' · z ' + e.z + ', Radius '
+      + r.toLocaleString('de-DE') + ' m. '
+      + (ort ? ort + ' wird aus OpenStreetMap geladen und mit seiner Mitte hierher gebaut'
+        : 'Der Ort an dieser Stelle der Erde wird aus OpenStreetMap geladen und gebaut – steht dort nichts, baut der Server nichts')
+      + '. Alles auf der Fläche wird überbaut. Rückgängig mit /bm rückgängig.', 'Bauen')) return;
     aktion(ev.target, async () => {
-      const res = await api('leistung/stadt', { x: String(e.x), z: String(e.z), radius: String(r) });
+      const res = await api('leistung/stadt', { x: String(e.x), z: String(e.z), radius: String(r), ort });
       schließeVorab();
       return res.antwort;
     });
