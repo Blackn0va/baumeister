@@ -82,6 +82,12 @@ class LeitstandTest {
         assertArrayEquals(new double[] {12.5, 64.0, -3.25},
                 Weltkarte.parsePos("Alex has the following entity data: [12.5d, 64.0d, -3.25d]"));
         assertNull(Weltkarte.parsePos("No entity was found"));
+        // Am Weltrand, so gemessen auf dev01 am 2026-12-18:
+        assertArrayEquals(new double[] {2.999987746371664E7, 76.76803258049618, 2.9999762705394674E7},
+                Weltkarte.parsePos("Blackkn0va has the following entity data: [2.999987746371664E7d, "
+                        + "76.76803258049618d, 2.9999762705394674E7d]"));
+        assertArrayEquals(new double[] {-2.5E7, 5.0E-4, 1.0},
+                Weltkarte.parsePos("x: [-2.5E7d, 5.0E-4d, 1.0d]"));
         assertEquals("world", Weltkarte.parseDimension("Alex has the following entity data: \"minecraft:overworld\""));
         assertEquals("stadtwelt", Weltkarte.parseDimension("x: \"minecraft:stadtwelt\""));
         assertEquals("world_nether", Weltkarte.parseDimension("x: \"minecraft:the_nether\""));

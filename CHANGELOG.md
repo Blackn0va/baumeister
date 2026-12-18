@@ -9,6 +9,8 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 - Stadtbau meldet Fortschritt und Ergebnis („fertig“, „dort steht nichts“, „ließ sich nicht laden“) ins Dashboard (Leitstand → Vera & Bau).
 
 ### Behoben
+- Minikarte: Beim Betreten entstand die Region nur aus den geladenen Chunks, galt dann als vorhanden und überschrieb beim Speichern die vorab erzeugte Datei – die Karte war danach teilweise schwarz. Jetzt wird die Datei nachgeladen und beim Speichern immer eingemischt.
+- Dashboard-Karte: Spieler mit Koordinaten ab 10 Mio. (Minecraft schreibt dann „2.99E7“) erschienen nicht und ließen sich nicht verfolgen.
 - Läuft die Host-App als „Rechenknoten“ (Einstellung „Meine Grafikkarte diesem Server zur Verfügung stellen“), sagt das Plugin das jetzt alle 15 min als Warnung samt Abhilfe, statt jede Minute nur „http_403“ zu loggen.
 
 ### Neu

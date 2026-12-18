@@ -380,7 +380,7 @@ final class Minimap implements Listener {
         Set<Long> need = visibleChunks(x, z, reach, 32);
         String wn0 = w.getName();
         for (long rk : visibleRegions(view)) {
-            if (!overview.hasRegion(wn0, rk)) {
+            if (overview.needsDisk(wn0, rk)) {
                 int[] d = readRegion(wn0, rk);
                 if (d != null) {
                     overview.putRegion(wn0, rk, d);
@@ -1049,7 +1049,10 @@ final class Minimap implements Listener {
         try {
             Files.createDirectories(f.getParent());
             Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
-            Files.write(tmp, OverviewStore.encode(s.data()));
+            // Alten Dateistand einmischen (2026-12-18): Der Speicher kennt oft nur die Chunks um den Spieler – ohne
+            // das überschrieb er die vorab erzeugte Karte, und nach dem Betreten war sie teilweise schwarz.
+            Files.write(tmp, OverviewStore.encode(OverviewStore.mergeForSave(s.data(), readRegion(s.world(),
+                    s.regionKey()))));
             Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             LOG.log(Level.WARNING, "karte | übersicht_nicht_gespeichert | datei=" + f, e);
@@ -1077,7 +1080,9 @@ final class Minimap implements Listener {
             if (loadingRegions.size() >= MAX_LOADING) {
                 return;
             }
-            if (overview.hasRegion(world, rk) || loadingRegions.contains(id) || absentRegions.contains(id)) {
+            // needsDisk statt hasRegion (2026-12-18): Eine Region, die beim Betreten nur aus geladenen Chunks entstand,
+            // braucht trotzdem ihre Datei – sonst bleibt der vorab erzeugte Rest schwarz.
+            if (!overview.needsDisk(world, rk) || loadingRegions.contains(id) || absentRegions.contains(id)) {
                 continue;
             }
             loadingRegions.add(id);
@@ -1092,6 +1097,7 @@ final class Minimap implements Listener {
                         loadingRegions.remove(id);
                         if (d == null) {
                             absentRegions.add(id);
+                            overview.markDiskMerged(world, rk);
                         } else {
                             overview.putRegion(world, rk, d);
                         }

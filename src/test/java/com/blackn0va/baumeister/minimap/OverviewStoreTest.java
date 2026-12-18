@@ -91,4 +91,28 @@ class OverviewStoreTest {
         assertEquals(11, (img[64 * MinimapImage.SIZE + 64] & 0xFF) / 4, "Mitte 104/104 liegt in Chunk 6/6");
         assertEquals(0, img[0], "Ecke außerhalb: unbekannt");
     }
+
+    /**
+     * Nutzer 2026-12-18: Vorab erzeugte Karte, nach dem Betreten teilweise schwarz. Beim Betreten entstand die Region
+     * nur aus den geladenen Chunks, galt dann als vorhanden (Datei nie gelesen) und überschrieb beim Speichern die Datei.
+     */
+    @Test
+    void regionStartedByJoiningStillNeedsItsFileAndSavingKeepsTheFile() {
+        OverviewStore store = new OverviewStore(16, s -> { });
+        long rk = OverviewStore.regionKey(0, 0);
+        int[] disk = new int[OverviewStore.REGION * OverviewStore.REGION * OverviewStore.PER_CHUNK];
+        java.util.Arrays.fill(disk, OverviewStore.pack(1, 64));  // ganze Region vorab gescannt
+        int[] near = new int[OverviewStore.PER_CHUNK];
+        java.util.Arrays.fill(near, OverviewStore.pack(12, 70));
+        store.putChunk("world", 3, 4, near);  // Spieler betritt: nur ein Chunk live
+        assertTrue(store.needsDisk("world", rk), "Datei noch nicht eingemischt");
+        int[] saved = store.takeDirty().get(0).data();
+        int[] written = OverviewStore.mergeForSave(saved, disk);
+        assertEquals(OverviewStore.pack(1, 64), written[0] & 0x1FFFFFF, "fremder Chunk bleibt aus der Datei");
+        int live = (4 * OverviewStore.REGION + 3) * OverviewStore.PER_CHUNK;
+        assertEquals(OverviewStore.pack(12, 70), written[live] & 0x1FFFFFF, "live Gelesenes gewinnt");
+        store.putRegion("world", rk, disk);
+        assertTrue(!store.needsDisk("world", rk), "nach dem Einlesen vollständig");
+        assertEquals(OverviewStore.pack(1, 64), store.sample("world", 100, 100) & 0x1FFFFFF);
+    }
 }

@@ -48,6 +48,12 @@ public final class OverviewStore {
     public static final class Region {
         final int[] data;
         boolean dirty;
+        /**
+         * Plattenstand schon eingemischt (putRegion). Seit 2026-12-18: Vorher legte putChunk beim Betreten eine leere
+         * Region an, danach galt sie als „im Speicher“ und die Datei wurde nie mehr gelesen – die vorab erzeugte Karte
+         * blieb außerhalb der geladenen Chunks schwarz (Meldung des Nutzers).
+         */
+        boolean diskMerged;
 
         Region(int[] data) {
             this.data = data;
@@ -155,12 +161,48 @@ public final class OverviewStore {
         return m != null && m.containsKey(regionKey);
     }
 
+    /** Region fehlt im Speicher oder ihre Datei ist noch nicht eingemischt – dann von der Platte lesen. */
+    public boolean needsDisk(String world, long regionKey) {
+        LinkedHashMap<Long, Region> m = worlds.get(world);
+        Region r = m == null ? null : m.get(regionKey);
+        return r == null || !r.diskMerged;
+    }
+
+    /** Datei gibt es nicht: Die Region gilt trotzdem als eingemischt, sonst fragt die Karte immer wieder nach. */
+    public void markDiskMerged(String world, long regionKey) {
+        LinkedHashMap<Long, Region> m = worlds.get(world);
+        Region r = m == null ? null : m.get(regionKey);
+        if (r != null) {
+            r.diskMerged = true;
+        }
+    }
+
+    /**
+     * Zu speichernde Daten mit dem bisherigen Dateistand zusammenführen: Neu Bekanntes gewinnt, Unbekanntes (0) nimmt
+     * den alten Wert. Seit 2026-12-18 die letzte Sicherung gegen Datenverlust: Vorher überschrieb ein Teilstand im
+     * Speicher (nur die Chunks um den Spieler) die vorab gescannte Datei – wer das entfernt, verliert die Karte wieder,
+     * sobald jemand den Server betritt.
+     */
+    public static int[] mergeForSave(int[] fresh, int[] old) {
+        if (old == null || old.length != fresh.length) {
+            return fresh;
+        }
+        int[] out = fresh.clone();
+        for (int i = 0; i < out.length; i++) {
+            if (!present(out[i]) && present(old[i])) {
+                out[i] = old[i];
+            }
+        }
+        return out;
+    }
+
     /**
      * Von der Platte gelesene Region einsetzen. Was im Speicher schon bekannt ist, ist neuer (seit dem Start gelesen) und
      * bleibt; die Platte füllt nur Lücken.
      */
     public void putRegion(String world, long regionKey, int[] fromDisk) {
         Region r = region(world, regionKey, true);
+        r.diskMerged = true;
         for (int i = 0; i < r.data.length && i < fromDisk.length; i++) {
             if (!present(r.data[i]) && present(fromDisk[i])) {
                 r.data[i] = fromDisk[i];

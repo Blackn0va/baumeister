@@ -277,7 +277,11 @@ final class Weltkarte {
 
     /** Antwort von „data get entity &lt;name&gt; Pos“: „… entity data: [12.5d, 64.0d, -3.2d]“ → {x, y, z}. */
     static double[] parsePos(String answer) {
-        Matcher m = Pattern.compile("\\[(-?[0-9.]+)d, (-?[0-9.]+)d, (-?[0-9.]+)d\\]").matcher(answer);
+        // Mit Exponent (2026-12-18): Ab 10 Mio. schreibt Minecraft „2.999987746371664E7d“. Vorher passte das Muster
+        // nicht, und ein Spieler am Weltrand verschwand von der Karte und ließ sich nicht verfolgen (Nutzer bei
+        // x/z ≈ 30 Mio.). Wer den Exponenten wieder streicht, verliert genau diese Spieler.
+        String n = "(-?[0-9.]+(?:E-?[0-9]+)?)d";
+        Matcher m = Pattern.compile("\\[" + n + ", " + n + ", " + n + "\\]").matcher(answer);
         if (!m.find()) {
             return null;
         }
