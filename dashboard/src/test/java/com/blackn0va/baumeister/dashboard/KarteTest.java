@@ -17,6 +17,7 @@ import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPOutputStream;
@@ -106,6 +107,63 @@ class KarteTest {
         assertEquals(200, changed.statusCode(), "Plugin hat neu geschrieben");
         assertNotEquals(tag, changed.headers().firstValue("ETag").orElseThrow());
         assertEquals(12 * 4 + 1, changed.body()[0], "Wasser statt Gras");
+    }
+
+    /** Kleinbilder der Gesamtübersicht als „rx,rz“ → Palettenbytes. */
+    private static Map<String, byte[]> overviewTiles(byte[] b, int[] pOut) {
+        java.nio.ByteBuffer in = java.nio.ByteBuffer.wrap(b);
+        int n = in.getInt();
+        int p = in.getInt();
+        pOut[0] = p;
+        Map<String, byte[]> out = new java.util.HashMap<>();
+        for (int i = 0; i < n; i++) {
+            String k = in.getInt() + "," + in.getInt();
+            byte[] px = new byte[p * p];
+            in.get(px);
+            out.put(k, px);
+        }
+        assertEquals(0, in.remaining(), "nichts übrig");
+        return out;
+    }
+
+    @Test
+    void wholeWorldComesAtOnceAndFollowsChangedRegions() throws Exception {
+        // 2026-12-18: ganze Karte in einer Antwort statt 1 500 Einzelregionen – auch mit Regionen am Weltrand.
+        Path w = dir.resolve("plugins/Baumeister/minikarte/world");
+        writeRegion(w.resolve("r.0.0.bin.gz"), 1);
+        writeRegion(w.resolve("r.58594.58594.bin.gz"), 12);
+        HttpResponse<byte[]> r = get("/api/karte/gesamt?welt=world");
+        assertEquals(200, r.statusCode());
+        int[] p = new int[1];
+        Map<String, byte[]> tiles = overviewTiles(r.body(), p);
+        assertEquals(Weltkarte.THUMB, p[0]);
+        assertEquals(2, tiles.size());
+        assertEquals(1 * 4 + 1, tiles.get("0,0")[3], "Gras");
+        assertEquals(12 * 4 + 1, tiles.get("58594,58594")[3], "Wasser am Weltrand, ohne riesiges Rechteck");
+        assertTrue(r.body().length < 1_000, "zwei Regionen = zwei Kleinbilder: " + r.body().length + " Bytes");
+        Path f = w.resolve("r.0.0.bin.gz");
+        writeRegion(f, 12);
+        Files.setLastModifiedTime(f, FileTime.fromMillis(Files.getLastModifiedTime(f).toMillis() + 5_000));
+        assertEquals(12 * 4 + 1, overviewTiles(get("/api/karte/gesamt?welt=world").body(), p).get("0,0")[3],
+                "neu geschriebene Region erscheint");
+        assertEquals(400, get("/api/karte/gesamt?welt=..").statusCode());
+        assertEquals(8, get("/api/karte/gesamt?welt=leer").body().length, "Welt ohne Regionen: nur Kopf");
+    }
+
+    @Test
+    void manyRegionsAreSampledCoarserInsteadOfBlowingUpMemory() throws Exception {
+        Path w = dir.resolve("plugins/Baumeister/minikarte/gross");
+        for (int i = 0; i < 40; i++) {
+            writeRegion(w.resolve("r." + i + ".0.bin.gz"), 1);
+        }
+        Weltkarte k = new Weltkarte(dir);
+        int[] p = new int[1];
+        assertEquals(40, overviewTiles(k.overview("gross"), p).size());
+        assertEquals(Weltkarte.THUMB, p[0], "40 Regionen passen in voller Größe");
+        Map<String, byte[]> coarse = overviewTiles(k.overview("gross", 40L * 16 * 16 - 1), p);
+        assertEquals(8, p[0], "ein Punkt zu viel für 16 × 16 → 8 × 8");
+        assertEquals(40, coarse.size(), "keine Region fällt weg");
+        assertEquals(1 * 4 + 1, coarse.get("7,0")[0]);
     }
 
     @Test

@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 
 ## [Unveröffentlicht]
 
+### Neu
+- Leitstand-Karte: bis 1:1024 herauszoomen und Knopf „◱ Ganze Karte“ (Taste W). Beim Herauszoomen zeigt die Karte eine Gesamtübersicht der Welt (je Region ein Kleinbild, 1 Punkt = 32 Blöcke) aus einer einzigen Anfrage statt über tausend Einzelregionen; „Ganze Karte“ zeigt das größte zusammenhängende Gebiet, entlegene Regionen am Weltrand bleiben erreichbar.
+
 ### Behoben
 - Stadtbau: Antwortet ein Overpass-Dienst mit HTTP 200, aber einer HTML-Fehlerseite (gemessen 2026-12-18 bei overpass.kumi.systems), gilt das jetzt als Ausfall – der nächste Dienst wird gefragt und nichts gespeichert. Vorher landete die Seite 30 Tage als Kachel im Zwischenspeicher und die Stadt blieb grüne Fläche. Schon gespeicherte HTML-Kacheln werden verworfen und neu geholt.
 - `/bm stadt hier` baut an einer Stelle, an der auf der Erde nichts steht (Wildnis, Meer), nichts mehr, sondern nennt die Stelle (z. B. „61,40° N, 97,84° W“) und wie es mit Ortsnamen geht.

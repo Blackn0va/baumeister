@@ -241,7 +241,7 @@
     <section data-seite="leitstand" hidden>
       <div class="leitstand" id="leitstand">
         <div class="ls-bühne">
-          <canvas id="karte" class="weltkarte" tabindex="0" aria-label="Weltkarte – Ziehen verschiebt, Mausrad zoomt, Rechtsklick öffnet das Menü. Tastatur: Pfeile verschieben, Plus und Minus zoomen, 0 zum Spawn, F Vollbild, G Gitter, H Heatmap, M Menü in der Mitte"></canvas>
+          <canvas id="karte" class="weltkarte" tabindex="0" aria-label="Weltkarte – Ziehen verschiebt, Mausrad zoomt, Rechtsklick öffnet das Menü. Tastatur: Pfeile verschieben, Plus und Minus zoomen, 0 zum Spawn, W ganze Karte, F Vollbild, G Gitter, H Heatmap, M Menü in der Mitte"></canvas>
           <div class="ls-oben links">
             <select id="karte-welt" class="ls-glas" aria-label="Welt"></select>
             <details id="karte-ebenen-wahl" class="ls-ebenen-wahl" open>
@@ -263,6 +263,7 @@
             <button id="karte-plus" title="Hineinzoomen (+)">+</button>
             <button id="karte-minus" title="Herauszoomen (−)">−</button>
             <button id="karte-mitte" title="Zum Spawn (0)">⌂</button>
+            <button id="karte-ganz" title="Ganze Karte (W)" aria-label="Ganze Karte zeigen">◱</button>
             <button id="karte-vollbild" title="Vollbild (F)">⛶</button>
           </div>
           <div class="ls-unten links ls-glas"><span id="karte-koord">–</span><span class="ls-massstab"><i id="karte-massstab-balken"></i><span id="karte-massstab">–</span></span></div>
@@ -1365,7 +1366,7 @@
     <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>in einer Reiterleiste: vorheriger/nächster Reiter</dd>
     <dt><kbd>?</kbd></dt><dd>diese Hilfe</dd>
     <dt><kbd>Esc</kbd></dt><dd>Dialog, Menü, Messen oder Vollbild schließen</dd>
-    <dt>Karte</dt><dd>Pfeile verschieben, <kbd>+</kbd>/<kbd>−</kbd> zoomen, <kbd>0</kbd> Spawn, <kbd>F</kbd> Vollbild, <kbd>G</kbd> Gitter, <kbd>H</kbd> Heatmap, <kbd>M</kbd> Menü</dd>
+    <dt>Karte</dt><dd>Pfeile verschieben, <kbd>+</kbd>/<kbd>−</kbd> zoomen, <kbd>0</kbd> Spawn, <kbd>W</kbd> ganze Karte, <kbd>F</kbd> Vollbild, <kbd>G</kbd> Gitter, <kbd>H</kbd> Heatmap, <kbd>M</kbd> Menü</dd>
     <dt>Notizen</dt><dd><kbd>Strg</kbd>+<kbd>S</kbd> speichert</dd>
     <dt>KI</dt><dd><kbd>Enter</kbd> sendet, <kbd>Umschalt</kbd>+<kbd>Enter</kbd> neue Zeile</dd>
     <dt>Konsole</dt><dd><kbd>↑</kbd>/<kbd>↓</kbd> blättern durch frühere Befehle</dd>

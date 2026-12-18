@@ -19,12 +19,16 @@ const KARTENFARBEN = [null, [127, 178, 56], [247, 233, 163], [199, 199, 199], [2
   [142, 60, 46], [37, 22, 16], [189, 48, 49], [148, 63, 97], [92, 25, 29], [22, 126, 134], [58, 142, 140],
   [86, 44, 62], [20, 180, 133], [100, 100, 100], [216, 175, 147], [127, 167, 150]];
 const HELLIGKEIT = [180, 220, 255, 135];
-const ZOOM_MIN = 1 / 32;
+// 1/1024 statt 1/32 (2026-12-18, Nutzer: „soweit raus zoomen, dass ich die gesamte Minecraft-Karte sehe“). Unter
+// REGION_AB zeichnet die Seite nur noch die Gesamtübersicht (karte/gesamt) statt einzelner Regionen.
+const ZOOM_MIN = 1 / 1024;
+const REGION_AB = 1 / 16;
 const ZOOM_MAX = 8;
 const ANSICHT = 'leitstand.ansicht';
 
 const karte = {
-  welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5,
+  welt: '', regionen: new Set(), bilder: new Map(), laden: new Set(), x: 0, z: 0, zoom: 0.5, gesamt: null,
+  gesamtLädt: false,
   spieler: [], timer: null, folgen: '', spur: null, spurZeit: 0,
   bm: null, platzieren: false, ziel: null, hitze: null, hitzeZeit: 0,
   ebenen: { spieler: true, vera: true, bauten: true, spur: true, hitze: false, gitter: false, last: false, vorab: true },
@@ -106,6 +110,8 @@ async function wähleWelt(welt) {
   karte.bilder.clear();
   karte.regionen.clear();
   karte.hitze = null;
+  karte.gesamt = null;
+  ladeGesamt();
   try {
     const d = await api('karte/regionen?welt=' + encodeURIComponent(welt));
     for (const [x, z] of d.regionen) karte.regionen.add(x + ',' + z);
@@ -113,6 +119,98 @@ async function wähleWelt(welt) {
   speichereAnsicht();
   ladeHitze();
   planeKarte();
+}
+
+/**
+ * Gesamtübersicht der Welt (2026-12-18): je Region ein Kleinbild (1 Punkt = 32 Blöcke, bei sehr vielen Regionen
+ * gröber). Antwort: int32 Anzahl, int32 p, dann je Region int32 rx, int32 rz und p × p Palettenbytes – Gegenstück
+ * Weltkarte.overview. Die Seite fasst je 16 × 16 Regionen zu einer Großkachel (Canvas) zusammen: wenige drawImage-
+ * Aufrufe je Bild statt über tausend.
+ */
+async function ladeGesamt() {
+  if (karte.gesamtLädt || !karte.welt) return;
+  karte.gesamtLädt = true;
+  const welt = karte.welt;
+  try {
+    const r = await fetch('/api/karte/gesamt?welt=' + encodeURIComponent(welt), { credentials: 'same-origin' });
+    if (!r.ok || welt !== karte.welt) return;
+    const buf = await r.arrayBuffer();
+    const dv = new DataView(buf);
+    const n = dv.getInt32(0);
+    const p = dv.getInt32(4);
+    const kacheln = new Map();
+    const regionen = [];
+    let o = 8;
+    for (let i = 0; i < n; i++) {
+      const rx = dv.getInt32(o);
+      const rz = dv.getInt32(o + 4);
+      o += 8;
+      const gx = Math.floor(rx / 16);
+      const gz = Math.floor(rz / 16);
+      const k = gx + ',' + gz;
+      let t = kacheln.get(k);
+      if (!t) {
+        const c = document.createElement('canvas');
+        c.width = 16 * p;
+        c.height = 16 * p;
+        t = { gx, gz, c, ctx: c.getContext('2d'), img: null };
+        t.img = t.ctx.createImageData(c.width, c.height);
+        kacheln.set(k, t);
+      }
+      const px = new Uint32Array(t.img.data.buffer);
+      const ox = (rx - gx * 16) * p;
+      const oz = (rz - gz * 16) * p;
+      for (let z = 0; z < p; z++) for (let x = 0; x < p; x++) px[(oz + z) * 16 * p + ox + x] = KARTEN_LUT[dv.getUint8(o + z * p + x)];
+      o += p * p;
+      regionen.push([rx, rz]);
+    }
+    for (const t of kacheln.values()) { t.ctx.putImageData(t.img, 0, 0); t.img = null; t.ctx = null; }
+    karte.gesamt = { welt, p, kacheln, haupt: hauptgebiet(regionen), anzahl: n, zeit: Date.now() };
+  } catch (e) {
+    /* Übersicht ist nur Beiwerk: ohne sie bleiben die einzelnen Regionen */
+  } finally {
+    karte.gesamtLädt = false;
+    planeKarte();
+  }
+}
+
+/**
+ * Größtes zusammenhängendes Gebiet (Regionen mit höchstens einer Region Lücke). Auf dev01 lagen 2026-12-18 17
+ * Regionen am Weltrand, 30 Mio. Blöcke vom Spawn – „Ganze Karte“ über alles hätte zwei Punkte gezeigt.
+ */
+function hauptgebiet(regionen) {
+  const frei = new Set(regionen.map(([x, z]) => x + ',' + z));
+  let best = null;
+  for (const [sx, sz] of regionen) {
+    if (!frei.has(sx + ',' + sz)) continue;
+    frei.delete(sx + ',' + sz);
+    const g = { minX: sx, maxX: sx, minZ: sz, maxZ: sz, n: 0 };
+    const offen = [[sx, sz]];
+    while (offen.length) {
+      const [x, z] = offen.pop();
+      g.n++;
+      g.minX = Math.min(g.minX, x); g.maxX = Math.max(g.maxX, x);
+      g.minZ = Math.min(g.minZ, z); g.maxZ = Math.max(g.maxZ, z);
+      for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+        const k = (x + dx) + ',' + (z + dz);
+        if (frei.has(k)) { frei.delete(k); offen.push([x + dx, z + dz]); }
+      }
+    }
+    if (!best || g.n > best.n) best = g;
+  }
+  return best;
+}
+
+/** Hauptgebiet der Welt ins Bild holen. */
+function zeigeGanzeKarte() {
+  const g = karte.gesamt;
+  if (!g || g.welt !== karte.welt) { ladeGesamt().then(() => karte.gesamt && karte.gesamt.haupt && zeigeGanzeKarte()); return; }
+  if (!g.haupt) { zeigeInfo('Für diese Welt gibt es noch keine Kartendaten.'); return; }
+  const r = $('karte').getBoundingClientRect();
+  const h = g.haupt;
+  const breite = (h.maxX - h.minX + 1) * 512;
+  const höhe = (h.maxZ - h.minZ + 1) * 512;
+  animiere(h.minX * 512 + breite / 2, h.minZ * 512 + höhe / 2, Math.min(r.width / breite, r.height / höhe) * 0.92, 420);
 }
 
 async function ladeRegion(rx, rz) {
@@ -173,15 +271,31 @@ function zeichneKarte() {
   const oben = karte.z - h / 2 / s;
   const bx = (x) => (x - links) * s;
   const bz = (z) => (z - oben) * s;
-  for (let rx = Math.floor(links / 512); rx <= Math.floor((links + w / s) / 512); rx++) {
+  const g = karte.gesamt && karte.gesamt.welt === karte.welt ? karte.gesamt : null;
+  if (g) {
+    // Erst die Übersicht als Grund, darüber (nah genug) die scharfen Regionen – so ist beim Herauszoomen und
+    // Verschieben sofort Gelände da statt dunkler Kacheln, die erst laden.
+    const groß = 16 * 512;
+    for (let gx = Math.floor(links / groß); gx <= Math.floor((links + w / s) / groß); gx++) {
+      for (let gz = Math.floor(oben / groß); gz <= Math.floor((oben + h / s) / groß); gz++) {
+        const t = g.kacheln.get(gx + ',' + gz);
+        if (t) ctx.drawImage(t.c, bx(gx * groß), bz(gz * groß), groß * s, groß * s);
+      }
+    }
+  }
+  const fern = karte.zoom < REGION_AB;
+  if (fern && (!g || Date.now() - g.zeit > 120000)) ladeGesamt();  // weit draußen: Übersicht alle 2 min auffrischen
+  if (!fern) for (let rx = Math.floor(links / 512); rx <= Math.floor((links + w / s) / 512); rx++) {
     for (let rz = Math.floor(oben / 512); rz <= Math.floor((oben + h / s) / 512); rz++) {
       const k = rx + ',' + rz;
       if (!karte.regionen.has(k)) continue;
       const bild = karte.bilder.get(k);
       if (bild) ctx.drawImage(bild, bx(rx * 512), bz(rz * 512), 512 * s, 512 * s);
       else {
-        ctx.fillStyle = '#16141f';
-        ctx.fillRect(bx(rx * 512), bz(rz * 512), 512 * s, 512 * s);
+        if (!g) {
+          ctx.fillStyle = '#16141f';
+          ctx.fillRect(bx(rx * 512), bz(rz * 512), 512 * s, 512 * s);
+        }
         ladeRegion(rx, rz);
       }
     }
@@ -526,8 +640,8 @@ function zeichneGitter(ctx, links, oben, s, w, h, dpr) {
 /** Maßstab unten links: runde Blockzahl, die etwa 80 px breit ist. */
 function zeigeMassstab() {
   const ziel = 80 / karte.zoom;
-  const stufen = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
-  const b = stufen.find((x) => x >= ziel) || 10000;
+  const stufen = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000];
+  const b = stufen.find((x) => x >= ziel) || 500000;
   $('karte-massstab-balken').style.width = Math.round(b * karte.zoom) + 'px';
   $('karte-massstab').textContent = b.toLocaleString('de-DE') + ' Blöcke';
 }
@@ -837,6 +951,7 @@ function setzeZiel(x, z) {
       ArrowLeft: () => fliegeZu(karte.x - schritt, karte.z), ArrowRight: () => fliegeZu(karte.x + schritt, karte.z),
       ArrowUp: () => fliegeZu(karte.x, karte.z - schritt), ArrowDown: () => fliegeZu(karte.x, karte.z + schritt),
       '+': () => zoomUm(1.6), '=': () => zoomUm(1.6), '-': () => zoomUm(1 / 1.6), '0': () => fliegeZu(0, 0),
+      w: () => zeigeGanzeKarte(), W: () => zeigeGanzeKarte(),
       f: () => vollbild(), F: () => vollbild(), g: () => schalteEbene('gitter'), h: () => schalteEbene('hitze'),
       // Menü ohne Maus (2026-12-13): bauen, Vera schicken, messen gingen vorher nur per Rechtsklick oder Langdruck.
       m: () => { const r = c.getBoundingClientRect(); öffneMenü(r.left + r.width / 2, r.top + r.height / 2); },
@@ -859,6 +974,7 @@ function setzeZiel(x, z) {
   $('karte-plus').addEventListener('click', () => zoomUm(1.6));
   $('karte-minus').addEventListener('click', () => zoomUm(1 / 1.6));
   $('karte-vollbild').addEventListener('click', () => vollbild());
+  $('karte-ganz').addEventListener('click', () => { setzeFolgen(''); zeigeGanzeKarte(); });
   $('karte-folgen-aus').addEventListener('click', () => setzeFolgen(''));
   for (const cb of document.querySelectorAll('[data-ebene]')) {
     cb.addEventListener('change', () => { karte.ebenen[cb.dataset.ebene] = cb.checked; if (cb.dataset.ebene === 'hitze') ladeHitze(); if (cb.dataset.ebene === 'last' || cb.dataset.ebene === 'vorab') ladeLast(true); speichereAnsicht(); planeKarte(); });

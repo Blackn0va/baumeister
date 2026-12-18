@@ -34,7 +34,7 @@ class RobustheitTest {
     static final List<String> GET = List.of("status", "log", "journal", "sicherungen", "plugin/einstellungen",
             "automatik", "automatik/verlauf", "plugins", "bericht", "mcp/werkzeuge", "mcp/protokoll", "konto", "test/sicherheit",
             "werkstatt/notizen", "werkstatt/notiz", "werkstatt/suche", "werkstatt/aufgaben", "ablage",
-            "erreichbarkeit", "karte/welten", "karte/regionen", "karte/region", "karte/spieler", "karte/spur",
+            "erreichbarkeit", "karte/welten", "karte/regionen", "karte/region", "karte/gesamt", "karte/spieler", "karte/spur",
             "spielerbuch", "spielerbuch/profil", "spielerbuch/vergleich", "spielerbuch/ranglisten", "ereignisse",
             "metriken", "test/datenbanken", "knoten", "mods", "ki", "pakete", "sicherheit", "speicher",
             "eigenschaften", "fehlerbild/abstürze", "fehlerbild/absturz", "fehlerbild/log", "baumeister",
@@ -143,7 +143,7 @@ class RobustheitTest {
             if (r.statusCode() == 500) {
                 fünfhundert.add("GET " + route + " → " + r.body());
             }
-            assertTrue(r.body().isEmpty() || r.body().startsWith("{") || route.equals("karte/region"), route + ": JSON");
+            assertTrue(r.body().isEmpty() || r.body().startsWith("{") || route.equals("karte/region") || route.equals("karte/gesamt"), route + ": JSON");
         }
         for (String route : POST) {
             // Einmal mit Müll in jedem Feld, einmal ganz ohne Felder (fehlende Werte dürfen kein NullPointer werden).

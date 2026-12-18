@@ -403,6 +403,10 @@ final class WebServer {
                     }
                     send(ex, 200, "application/octet-stream", ls().karte.regionImage(q.get("welt"), rx, rz));
                 }
+                case "karte/gesamt" -> {
+                    ex.getResponseHeaders().set("Cache-Control", "private, no-cache");
+                    send(ex, 200, "application/octet-stream", ls().karte.overview(q.get("welt")));
+                }
                 case "karte/spieler" -> json(ex, 200, ok(Map.of("spieler", ls().positions())));
                 case "karte/spur" -> json(ex, 200, ok(ls().spuren.query(q.get("name"), System.currentTimeMillis(),
                         Math.max(1, Math.min(24, longOf(q.get("stunden"), 2))) * 3_600_000L)));
