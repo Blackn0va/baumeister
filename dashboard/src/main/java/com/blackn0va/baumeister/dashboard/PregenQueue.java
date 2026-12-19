@@ -45,8 +45,10 @@ final class PregenQueue {
     private String lastError = "";
     /**
      * Angehalten (2026-12-17, Nutzerwunsch „im Dashboard einstellen, ob vorab generiert wird“): Die Schlange startet
-     * nichts, bis sie fortgesetzt wird. Merker ist eine eigene Datei neben der Schlange – so bleibt deren Format gleich,
-     * und ein Neustart des Dashboards setzt nicht stillschweigend wieder fort.
+     * nichts, bis sie fortgesetzt wird. Seit 2026-12-19 ist das die Vorgabe (Nutzer: „automatische Weltgenerierung für
+     * alle Welten standardmäßig aus“): Merker ist jetzt „.an“ neben der Schlange, nur mit ihm startet sie von selbst.
+     * Vorher hieß der Merker „.angehalten“, und ohne Datei lief die Schlange. Wer das zurückdreht, lässt nach jedem
+     * frischen Zustandsordner wieder automatisch erzeugen.
      */
     private boolean paused;
 
@@ -56,25 +58,32 @@ final class PregenQueue {
         this.run = run;
         this.console = console;
         load();
-        paused = file != null && Files.exists(pauseFile());
+        paused = file == null || !Files.exists(runFile());
+        if (file != null) {
+            try {
+                Files.deleteIfExists(file.resolveSibling(file.getFileName() + ".angehalten"));  // alter Merker
+            } catch (IOException e) {
+                LOG.warning("dashboard | vorgenerierung | alter_merker_bleibt | grund=" + e.getMessage());
+            }
+        }
     }
 
-    private Path pauseFile() {
-        return file.resolveSibling(file.getFileName() + ".angehalten");
+    private Path runFile() {
+        return file.resolveSibling(file.getFileName() + ".an");
     }
 
     synchronized String pause(boolean on, String by) throws IOException {
         if (file != null) {
             if (on) {
-                Files.writeString(pauseFile(), "von=" + by + "\n", StandardCharsets.UTF_8);
+                Files.deleteIfExists(runFile());
             } else {
-                Files.deleteIfExists(pauseFile());
+                Files.writeString(runFile(), "von=" + by + "\n", StandardCharsets.UTF_8);
             }
         }
         paused = on;
         LOG.info("dashboard | vorgenerierung | warteschlange " + (on ? "angehalten" : "fortgesetzt") + " | von=" + by);
-        return on ? "Warteschlange angehalten – es startet nichts, bis du sie fortsetzt."
-                : "Warteschlange läuft wieder.";
+        return on ? "Automatik aus – die Warteschlange startet nichts von selbst."
+                : "Automatik an – die Warteschlange startet den nächsten Eintrag, sobald frei ist.";
     }
 
     private void load() {

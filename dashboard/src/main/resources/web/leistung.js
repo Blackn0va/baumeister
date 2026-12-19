@@ -180,13 +180,13 @@ for (const [id, a] of [['lg-vg-stopp', 'stopp'], ['lg-vg-weiter', 'weiter']]) {
 const LG_SCHLANGE = {
   bereit: 'startet gleich', startet: 'wird gestartet …', wartet_auf_lauf: 'wartet auf den laufenden Lauf',
   angehalten: 'angehalten – erst „Weiter“ drücken oder den Lauf ersetzen', stand_unbekannt: 'Plugin-Stand unbekannt – startet nichts',
-  pausiert: 'Warteschlange angehalten – startet nichts, bis du fortsetzt',
+  pausiert: 'Automatik aus (Vorgabe) – die Warteschlange startet nichts von selbst',
 };
 function zeichneLgSchlange(s) {
   const e = (s && s['einträge']) || [];
   $('lg-vg-schlange').hidden = e.length === 0 && !(s && s.fehler) && !(s && s.angehalten);
   const p = $('lg-vg-pause');
-  p.textContent = s && s.angehalten ? 'Fortsetzen' : 'Anhalten';
+  p.textContent = s && s.angehalten ? 'Automatik an' : 'Automatik aus';
   p.classList.toggle('primär', !!(s && s.angehalten));
   p.dataset.aktion = s && s.angehalten ? 'fortsetzen' : 'anhalten';
   $('lg-vg-schlange-stand').textContent = (LG_SCHLANGE[s && s.zustand] || '') + (s && s.fehler ? ' · ' + s.fehler : '');

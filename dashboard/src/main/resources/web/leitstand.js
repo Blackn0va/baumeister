@@ -1291,10 +1291,13 @@ function zeigeBaumeister() {
   // als die Antwort ans Dashboard schon vorbei war – nach „Echte Stadt hier bauen“ schien einfach nichts zu passieren.
   const st = bm.stadt;
   const frisch = st && st.meldung && Date.now() - st['meldung_ms'] < 3600000;
-  $('bm-stadt').hidden = !(st && (st['läuft'] || st['lädt'] || frisch));
-  if (st && st['läuft']) $('bm-stadt').textContent = '🏙 ' + st.text;
-  else if (st && st['lädt']) $('bm-stadt').textContent = '🏙 ' + (st.meldung || 'Lade Kartendaten …');
-  else if (frisch) $('bm-stadt').textContent = '🏙 ' + st.meldung + ' (' + zeit(st['meldung_ms']) + ')';
+  // „Stadt wächst“ (2026-12-19): Zustand der Automatik, damit man sieht, warum gerade nichts gebaut wird.
+  const wachsen = st && st.wachsen ? ' · Stadt wächst: ' + (st.wachsen.an ? st.wachsen.zustand : 'aus') : '';
+  $('bm-stadt').hidden = !(st && (st['läuft'] || st['lädt'] || frisch || st.wachsen));
+  if (st && st['läuft']) $('bm-stadt').textContent = '🏙 ' + st.text + wachsen;
+  else if (st && st['lädt']) $('bm-stadt').textContent = '🏙 ' + (st.meldung || 'Lade Kartendaten …') + wachsen;
+  else if (frisch) $('bm-stadt').textContent = '🏙 ' + st.meldung + ' (' + zeit(st['meldung_ms']) + ')' + wachsen;
+  else if (st && st.wachsen) $('bm-stadt').textContent = '🏙' + wachsen.slice(2);
   const chronik = bm.chronik || [];
   $('ls-zahl-chronik').textContent = chronik.length || '';
   $('bm-chronik-anzahl').textContent = chronik.length ? chronik.length + ' Aufträge' : 'noch leer';

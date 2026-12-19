@@ -1134,6 +1134,11 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             plugin.city().discard(sender);
             return;
         }
+        // /bm stadt wachsen [an|aus|zurücksetzen] (2026-12-19): Stadtwelt wächst bei leerem, ruhigem Server von selbst.
+        if (verb.equals("wachsen")) {
+            plugin.city().growth().command(sender, args.length > 2 ? args[2] : null);
+            return;
+        }
         // /bm stadt hier <x> <z> [radius]: echte Stadt an dieser Stelle der Stadtwelt (Karte im Dashboard, 2026-12-17);
         // ohne Ort seit 2026-12-19 als Anschluss an die nächste gebaute Stadt, wenn eine anschließt (CityNeighbour).
         if (verb.equals("hier") && args.length >= 4) {

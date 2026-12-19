@@ -112,6 +112,13 @@ stadt:
   # Leer = jedes Land (dann trifft eine PLZ, was Nominatim zuerst findet).
   plz-land: de
   radius-standard: 150
+  # Stadtwelt wächst von selbst (/bm stadt wachsen an|aus): Ist der Server leer und ruhig, baut der Baumeister die
+  # nächste freie Kachel am Rand der gebauten Städte als echten Anschluss – Ring für Ring bis zum Weltrand. Kommt
+  # jemand online, pausiert der Bau.
+  wachsen:
+    an: true
+    kachel: 2048
+    mindest-tps: 19.0
   # Große Orte baut der Baumeister in Etappen (256 × 256 m), die Karte kommt in Kacheln (1 km²) –
   # der Speicher hält nur zwei davon. 5000 m = eine Großstadt wie München (dauert Stunden).
   radius-max: 5000

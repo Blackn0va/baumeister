@@ -53,6 +53,9 @@ final class CityService {
     private OsmClient osm;
     private Pending pending;
     private CityJob job;
+    private final CityGrowth growth;
+    private volatile String lastEndPlace;
+    private volatile boolean lastEndCompleted;
     /**
      * Letzte Meldung zum Stadtbau fürs Dashboard (2026-12-18). Vorher gingen Ergebnisse wie „dort steht nichts“ nur an
      * den Absender – beim Dashboard die RCON-Verbindung, die nach der ersten Antwort schon zu war. Der Nutzer sah nach
@@ -76,6 +79,55 @@ final class CityService {
         this.resume = new CityResume(plugin.getDataFolder().toPath().resolve("stadt").resolve("fortsetzen.json"));
         this.cities = new CityIndex(plugin.getDataFolder().toPath().resolve("stadt").resolve("staedte.json"));
         reload();
+        this.growth = new CityGrowth(plugin, this, plugin.getDataFolder().toPath().resolve("stadt")
+                .resolve("wachstum.json"));
+        growth.start();
+    }
+
+    /** Stadt wächst von selbst (CityGrowth, 2026-12-19). */
+    CityGrowth growth() {
+        return growth;
+    }
+
+    /** Name des laufenden Baus oder null. */
+    String runningPlace() {
+        return running() ? job.place() : null;
+    }
+
+    boolean paused() {
+        return job != null && job.paused();
+    }
+
+    /** Ein fertig geplanter Bau wartet auf „los“. */
+    boolean planned() {
+        return pending != null;
+    }
+
+    /** Der zuletzt beendete Bau hieß place und wurde nicht fertig (gestoppt, Fehler). */
+    boolean endedIncomplete(String place) {
+        return place != null && place.equals(lastEndPlace) && !lastEndCompleted;
+    }
+
+    /** Eintrag im Städteverzeichnis löschen – für einen selbst gestarteten Anschluss, der nicht fertig wurde. */
+    boolean forgetCity(String place) {
+        return cities.remove(place);
+    }
+
+    /**
+     * Anschluss für CityGrowth planen und danach von selbst bauen: Quadrat um x/z mit halber Seite half. Name des
+     * Anschlusses oder null, wenn dort nichts anschließt oder gerade nicht geplant werden kann.
+     */
+    String prepareGrowth(CommandSender sender, int x, int z, int half) {
+        java.util.Optional<CityNeighbour.Match> m = CityNeighbour.find(cities.all(), BaumeisterPlugin.CITY_WORLD, x,
+                z, half);
+        if (m.isEmpty()) {
+            return null;
+        }
+        CityResume.State ref = m.get().city();
+        String name = CityNeighbour.name(ref, x - ref.x(), z - ref.z(), cities.all().stream()
+                .map(CityResume.State::place).toList());
+        prepareExtension(sender, m.get(), x, z, half);
+        return loading || pending != null || running() ? name : null;
     }
 
     /**
@@ -229,6 +281,10 @@ final class CityService {
         }
         m.put("meldung", lastNote);
         m.put("meldung_ms", lastNoteMs);
+        java.util.Map<String, Object> g = new java.util.LinkedHashMap<>();
+        g.put("an", growth.enabled());
+        g.put("zustand", growth.status());
+        m.put("wachsen", g);
         m.put("städte", builtForDashboard(cities.all()));
         return m;
     }
@@ -647,6 +703,8 @@ final class CityService {
         CityJob j0 = new CityJob(plugin, npc, sender, owner, ownerName, base, st, first, startStage, budget, helpers,
                 chunks, ms, lagMs, spool, null, j -> {
                     plugin.service().pushUndo(j.undoRecord());
+                    lastEndPlace = j.place();
+                    lastEndCompleted = j.completed();
                     note(j.place() + (j.completed() ? " ist fertig gebaut." : " – Bau beendet, nicht ganz fertig "
                             + "(gestoppt oder Fehler, siehe Log)."));
                     // Fertig oder ausdrücklich gestoppt: nichts mehr fortzusetzen. Herunterfahren und Fehler lassen den
@@ -907,6 +965,7 @@ final class CityService {
     }
 
     void shutdown() {
+        growth.stop();  // vor dem Abbruch: sonst hielte der Takt den gesicherten Bau für gescheitert
         if (job != null && job.running() && state != null) {
             // Stand zuerst: cancel räumt die Warteschlange, danach wäre der Fortsetzungspunkt verloren.
             int k = job.resumeStage();

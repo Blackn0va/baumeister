@@ -235,6 +235,11 @@ final class WorldPregen {
         this.ticks = ticks;
     }
 
+    /** Ein Lauf ist gerade aktiv (CityGrowth wartet dann). Hauptthread. */
+    boolean running() {
+        return run != null && run.running;
+    }
+
     void start() {
         load();
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 200L, 1L);

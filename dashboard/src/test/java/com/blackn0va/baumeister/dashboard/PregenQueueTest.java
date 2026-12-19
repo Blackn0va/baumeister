@@ -26,7 +26,14 @@ class PregenQueueTest {
     private Optional<Map<String, Object>> run = Optional.of(Map.of());
     private String answer = "[Baumeister] Vorgenerierung gestartet: world …";
 
-    private PregenQueue queue() {
+    /** Schlange mit eingeschalteter Automatik – so liefen die Tests vor der neuen Vorgabe „aus“ (2026-12-19). */
+    private PregenQueue queue() throws java.io.IOException {
+        PregenQueue q = fresh();
+        q.pause(false, "test");
+        return q;
+    }
+
+    private PregenQueue fresh() {
         return new PregenQueue(dir.resolve("q.json"), clock, () -> run, c -> {
             sent.add(c);
             return answer;
@@ -83,7 +90,7 @@ class PregenQueueTest {
         q.tick();
         assertEquals(List.of(), sent);
         assertEquals("pausiert", q.view().get("zustand"));
-        PregenQueue again = queue();
+        PregenQueue again = fresh();
         again.tick();
         assertEquals(List.of(), sent, "Neustart des Dashboards setzt nicht von selbst fort");
         assertEquals(true, again.view().get("angehalten"));
@@ -106,7 +113,7 @@ class PregenQueueTest {
     }
 
     @Test
-    void addValidatesLikeTheStartButton() {
+    void addValidatesLikeTheStartButton() throws Exception {
         PregenQueue q = queue();
         assertThrows(Dashboard.UserError.class, () -> q.add("world stopp", "100", "", "", false, "t"));
         assertThrows(Dashboard.UserError.class, () -> q.add("world", "20000", "", "", false, "t"));
@@ -126,5 +133,22 @@ class PregenQueueTest {
         assertEquals(id, ((Map<?, ?>) e.get(0)).get("id"));
         neu.remove(id, "t");
         assertEquals(0, ((List<?>) queue().view().get("einträge")).size());
+    }
+
+    @Test
+    void freshQueueStartsNothingUntilAutomaticIsSwitchedOn() throws Exception {
+        // 2026-12-19, Nutzer: „automatische Weltgenerierung für alle Welten standardmäßig aus“.
+        java.nio.file.Files.writeString(dir.resolve("q.json.angehalten"), "alt");
+        PregenQueue q = fresh();
+        assertTrue(!java.nio.file.Files.exists(dir.resolve("q.json.angehalten")), "alter Merker aufgeräumt");
+        q.add("world", "1000", "0", "0", false, "t");
+        run = Optional.of(Map.of());
+        q.tick();
+        assertEquals(List.of(), sent, "ohne Einschalten startet nichts");
+        assertEquals(true, q.view().get("angehalten"));
+        q.pause(false, "t");
+        q.tick();
+        assertEquals(List.of("bm vorgenerieren world 1000 0 0"), sent);
+        assertEquals(false, fresh().view().get("angehalten"), "eingeschaltet bleibt es nach einem Neustart");
     }
 }
