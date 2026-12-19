@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen. Format nach [Keep a Changelog](https://keepachan
 
 ## [Unveröffentlicht]
 
+### Neu
+- Stadtwelt: Anschluss an gebaute Städte wird automatisch erkannt. Wählt man im Leitstand (Rechtsklick → „Hier vorab erzeugen …“) eine Fläche neben einer gebauten Stadt, zeigt das Vorab-Feld, woran sie anschließt und wo ihre Mitte auf der Erde liegt („Schließt an Ingolstadt an, Richtung Ost … Mitte 48,7630° N, 11,4449° O“); „Anschluss an Ingolstadt bauen“ baut ohne Ortsnamen die echte Umgebung dieser Stadt. Geplant wird im Rahmen der Stadt – gleiche Mitte, gleiche Projektion, gleiches 256-m-Raster –, also nahtlos und im selben Maßstab 1 Block = 1 m. Mit eigener Mitte an der gewählten Stelle wichen im selben Quadrat schon bei 1,4 km Abstand 9 021 von 206 650 Blöcken ab. Gilt bis 5 km Lücke; die gebauten Städte erscheinen dabei als Umriss auf der Karte, ein Ortsname setzt wie bisher einen anderen Ort hierher.
+- Plugin: `/bm stadt hier <x> <z> [radius]` ohne Ort baut zuerst den Anschluss an die nächste gebaute Stadt (Fläche 2·radius × 2·radius in ganzen Etappen), erst ohne Nachbarn die Stelle der Erdwelt. Der Anschluss heißt „<Stadt> Anschluss <Richtung>“, steht mit eigenem Eintrag im Städteverzeichnis und setzt nach einem Neustart an derselben Stelle fort. Die Statusdatei fürs Dashboard enthält dafür die gebauten Städte (höchstens 200).
+
+### Behoben
+- Leitstand: Das Pflichtfeld „Welche Stadt?“ (seit 2026-12-18) blockierte im Vorab-Feld auch „Einreihen“ und „Jetzt starten“, und zwar in jeder Welt – auch dort, wo der Stadt-Teil gar nicht zu sehen ist. Ohne Ortsnamen schickte der Browser keine Anfrage (in Chromium nachgeprüft: mit Pflichtfeld 0 Anfragen, ohne 1). Der Name wird jetzt nur noch am Knopf „… hier bauen“ verlangt, und nur, wenn kein Anschluss erkannt ist.
+
 ### Geändert
 - Dashboard „Echte Stadt hier bauen“: Ortsname ist jetzt Pflicht. Ohne ihn lag die gewählte Stelle der Stadtwelt auf der Erde in der Wildnis, der Server baute richtig nichts – nur kam seine Meldung nie im Dashboard an.
 - Stadtbau meldet Fortschritt und Ergebnis („fertig“, „dort steht nichts“, „ließ sich nicht laden“) ins Dashboard (Leitstand → Vera & Bau).

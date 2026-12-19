@@ -497,6 +497,35 @@ function zeichneVorab(ctx, bx, bz, s, dpr) {
     });
   }
   const e = karte.vorab;
+  // Gebaute Städte (2026-12-19), solange das Vorab-Feld in der Stadtwelt offen ist: Man sieht, woran die Fläche
+  // anschließt. Die erkannte Stadt kräftig, die übrigen blass.
+  const städte = karte.bm && karte.bm.stadt && karte.bm.stadt['städte'];
+  if (e && e.welt === karte.welt && karte.welt === 'stadtwelt' && Array.isArray(städte)) {
+    const treffer = e.anschluss && e.anschluss.gefunden ? e.anschluss.ort : null;
+    for (const c of städte) {
+      if (c.welt !== karte.welt) continue;
+      const an = c.ort === treffer;
+      ctx.strokeStyle = an ? 'rgba(196,181,253,0.95)' : 'rgba(139,92,246,0.45)';
+      ctx.lineWidth = (an ? 2 : 1) * dpr;
+      ctx.setLineDash([6 * dpr, 4 * dpr]);
+      ctx.beginPath();
+      let lx;
+      let lz;
+      if (c.anschluss) {
+        const h = c.anschluss.halb;
+        lx = c.x + c.anschluss.x - h;
+        lz = c.z + c.anschluss.z - h;
+        ctx.rect(bx(lx), bz(lz), 2 * h * s, 2 * h * s);
+      } else {
+        ctx.arc(bx(c.x), bz(c.z), c.radius * s, 0, Math.PI * 2);
+        lx = c.x - c.radius * Math.SQRT1_2;
+        lz = c.z - c.radius * Math.SQRT1_2;
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (an || c.radius * s > 40 * dpr) etikett(ctx, c.ort, bx(lx) - 11 * dpr, bz(lz), dpr, an ? '#ddd6fe' : '#a78bfa');
+    }
+  }
   if (e && e.welt === karte.welt && e.x !== undefined) {
     const r = e.radius;
     ctx.fillStyle = 'rgba(74,222,128,0.12)';
@@ -531,12 +560,82 @@ function zeigeVorabText() {
   for (const id of ['kv-einreihen', 'kv-start']) $(id).disabled = e.x === undefined;
   // Stadtwelt (2026-12-17): flach – dort will man die echte Stadt, nicht nur Boden (Nutzer: „alles nur grüne Fläche“).
   $('kv-stadt').hidden = e.welt !== 'stadtwelt';
-  // Ortsname Pflicht (2026-12-18): Ohne ihn lag die Stelle zweimal in der Wildnis von Manitoba, der Server baute
-  // richtig nichts – aber seine Meldung kam erst nach dem Kartenladen und damit nie im Dashboard an.
+  if (e.welt === 'stadtwelt') prüfeAnschluss();
+  zeigeStadtKnopf();
+}
+
+/** Radius des Stadtbaus: wie die Route leistung/stadt (30–5 000 m). */
+function stadtRadius(e) {
+  return Math.max(30, Math.min(5000, e.radius));
+}
+
+let anschlussTakt = null;
+let anschlussNr = 0;
+
+/**
+ * Anschluss (2026-12-19, Nutzer: „es muss hier automatisch erkannt werden in der stadtwelt, was anschließt, das muss ja
+ * die korrekte karte sein, maßstabgetreu“): Woran schließt die gewählte Fläche an? Der Server rechnet es aus den gebauten
+ * Städten (StadtAnschluss, dieselbe Regel wie das Plugin). Entprellt, weil Radiusfeld und Klicks schnell hintereinander
+ * kommen; eine spätere Anfrage gewinnt immer, damit nie die Antwort für die vorige Stelle stehen bleibt.
+ */
+function prüfeAnschluss() {
+  const e = karte.vorab;
+  clearTimeout(anschlussTakt);
+  if (!e || e.x === undefined) return;
+  const r = stadtRadius(e);
+  const schlüssel = e.x + '/' + e.z + '/' + r;
+  if (e.anschluss && e.anschluss.schlüssel === schlüssel) return;
+  e.anschluss = { schlüssel, lädt: true };
+  const nr = ++anschlussNr;
+  anschlussTakt = setTimeout(async () => {
+    let a;
+    try {
+      a = await api('leistung/stadt-anschluss?x=' + e.x + '&z=' + e.z + '&radius=' + r);
+    } catch (err) {
+      a = { fehler: err.message };
+    }
+    if (nr !== anschlussNr || karte.vorab !== e) return;
+    e.anschluss = { ...a, schlüssel };
+    zeigeStadtKnopf();
+    planeKarte();
+  }, 250);
+}
+
+/** „48,7630° N“ – nur zum Lesen. */
+function grad(v, plus, minus) {
+  return Math.abs(v).toLocaleString('de-DE', { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + '° '
+    + (v >= 0 ? plus : minus);
+}
+
+/**
+ * Text und Knopf im Stadt-Teil: mit Ortsnamen wie bisher (dieser Ort mit seiner Mitte hierher), ohne Namen der Anschluss,
+ * wenn einer erkannt ist; sonst bleibt der Name Pflicht (2026-12-18: ohne Anschluss lag die Stelle in der Wildnis).
+ */
+function zeigeStadtKnopf() {
+  const e = karte.vorab;
+  if (!e || e.welt !== 'stadtwelt') return;
   const ort = $('kv-stadtname').value.trim();
-  $('kv-stadt-bauen').disabled = e.x === undefined || !ort;
-  $('kv-stadt-bauen').textContent = (ort ? ort + ' hier bauen' : 'Erst Stadt eintragen') + ' (Radius '
-    + Math.min(e.radius, 5000).toLocaleString('de-DE') + ' m)';
+  const a = e.x === undefined ? null : e.anschluss;
+  const seite = (2 * stadtRadius(e)).toLocaleString('de-DE');
+  let text;
+  if (e.x === undefined) text = 'Mitte auf die Karte klicken – dann zeige ich, woran die Fläche anschließt.';
+  else if (!a || a['lädt']) text = 'Prüfe, woran die Fläche anschließt …';
+  else if (a.fehler) text = 'Anschluss unbekannt: ' + a.fehler;
+  else if (a.gefunden) {
+    text = 'Schließt an ' + a.ort + ' an' + (a['lücke_m'] > 0 ? ' (Lücke ' + a['lücke_m'].toLocaleString('de-DE') + ' m)' : '')
+      + ', Richtung ' + a.richtung + '. Gebaut wird die echte Umgebung – dieselbe Karte, maßstabgetreu 1:1, Mitte '
+      + grad(a.lat, 'N', 'S') + ', ' + grad(a.lon, 'O', 'W') + '.';
+  } else {
+    text = (a['städte'] ? 'Hier schließt keine gebaute Stadt an (bis ' + (a['max_lücke_m'] / 1000).toLocaleString('de-DE')
+      + ' km).' : 'In der Stadtwelt steht noch keine Stadt.') + ' Bitte eine Stadt eintragen.';
+  }
+  $('kv-anschluss').textContent = text;
+  const anschluss = !ort && a && a.gefunden;
+  $('kv-stadtname-titel').textContent = a && a.gefunden ? 'Oder andere Stadt hierher setzen (optional)' : 'Welche Stadt?';
+  $('kv-stadt-bauen').disabled = e.x === undefined || (!ort && !anschluss);
+  $('kv-stadt-bauen').textContent = ort ? ort + ' hier bauen (Radius ' + stadtRadius(e).toLocaleString('de-DE') + ' m)'
+    : anschluss ? 'Anschluss an ' + a.ort + ' bauen (' + seite + ' × ' + seite + ' m)'
+      : 'Erst Stadt eintragen (Radius ' + stadtRadius(e).toLocaleString('de-DE') + ' m)';
 }
 
 function schließeVorab() {
@@ -578,17 +677,25 @@ async function vorabAufKarte(welt, radius, mit) {
     planeKarte();
   });
   $('kv-abbrechen').addEventListener('click', () => schließeVorab());
-  $('kv-stadtname').addEventListener('input', () => { if (karte.vorab) zeigeVorabText(); });
+  $('kv-stadtname').addEventListener('input', () => zeigeStadtKnopf());
   $('kv-stadt-bauen').addEventListener('click', async (ev) => {
     const e = karte.vorab;
     if (!e || e.x === undefined) return;
-    const r = Math.max(30, Math.min(5000, e.radius));
+    const r = stadtRadius(e);
     // Ortsname (2026-12-18): Ohne ihn baut der Server, was an dieser Stelle der Erde steht – meist Wildnis oder Meer.
+    // Ausnahme seit 2026-12-19: Die Fläche schließt an eine gebaute Stadt an – dann deren echte Umgebung.
     const ort = $('kv-stadtname').value.trim();
-    if (!ort) return;
-    if (!await frage(ort + ' hier bauen?', 'Stadtwelt x ' + e.x + ' · z ' + e.z + ', Radius ' + r.toLocaleString('de-DE')
+    const a = e.anschluss;
+    if (!ort && !(a && a.gefunden)) return;
+    const seite = (2 * r).toLocaleString('de-DE');
+    if (ort && !await frage(ort + ' hier bauen?', 'Stadtwelt x ' + e.x + ' · z ' + e.z + ', Radius ' + r.toLocaleString('de-DE')
       + ' m. ' + ort + ' wird aus OpenStreetMap geladen und mit seiner Mitte hierher gebaut. Alles auf der Fläche wird '
       + 'überbaut. Rückgängig mit /bm rückgängig. Den Fortschritt zeigt die Chronik.', 'Bauen')) return;
+    if (!ort && !await frage('Anschluss an ' + a.ort + ' bauen?', 'Stadtwelt x ' + e.x + ' · z ' + e.z + ', ' + seite
+      + ' × ' + seite + ' m. Gebaut wird, was an ' + a.ort + ' wirklich anschließt – dieselbe Karte, maßstabgetreu 1:1, '
+      + 'Mitte ' + grad(a.lat, 'N', 'S') + ', ' + grad(a.lon, 'O', 'W') + '. Der Baumeister arbeitet in ganzen Etappen von '
+      + '256 m; was davon schon steht, entsteht blockgleich neu. Alles auf der Fläche wird überbaut. Rückgängig mit /bm rückgängig. '
+      + 'Den Fortschritt zeigt „Vera & Bau“.', 'Bauen')) return;
     aktion(ev.target, async () => {
       const res = await api('leistung/stadt', { x: String(e.x), z: String(e.z), radius: String(r), ort });
       zeigeReiter('bau');

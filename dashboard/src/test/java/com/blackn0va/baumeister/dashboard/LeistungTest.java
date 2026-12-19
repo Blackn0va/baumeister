@@ -139,24 +139,44 @@ class LeistungTest {
     @Test
     void cityCommandOnlyTakesNumbersWithinBounds() throws Exception {
         // 2026-12-17: „Echte Stadt hier bauen“ geht als Konsolenbefehl hinaus – nur geprüfte Zahlen, nie freier Text.
-        assertEquals("bm stadt hier 1234 -5678 800 Ulm", Leistung.cityCommand("1234", " -5678 ", "800", "Ulm"));
-        // Ohne Ortsnamen nicht mehr (2026-12-18): die Stelle lag zweimal in der Wildnis, gebaut wurde nichts.
-        assertEquals("Welche Stadt? Bitte einen Ortsnamen angeben.", assertThrows(Dashboard.UserError.class,
-                () -> Leistung.cityCommand("1234", "-5678", "800", "")).getMessage());
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("1234", "-5678", "800", "   "));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("1; op x", "0", "800", "Ulm"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "20", "Ulm"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "5001", "Ulm"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("30000000", "0", "800", "Ulm"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("", "0", "800", "Ulm"));
+        List<StadtAnschluss.Stadt> none = List.of();
+        assertEquals("bm stadt hier 1234 -5678 800 Ulm", Leistung.cityCommand("1234", " -5678 ", "800", "Ulm", none));
+        // Ohne Ortsnamen und ohne Anschluss nicht (2026-12-18): die Stelle lag zweimal in der Wildnis, gebaut wurde nichts.
+        assertEquals("Welche Stadt? Hier schließt keine gebaute Stadt an (bis 5 km) – bitte einen Ortsnamen angeben.",
+                assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("1234", "-5678", "800", "", none))
+                        .getMessage());
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("1234", "-5678", "800", "   ", none));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("1; op x", "0", "800", "Ulm", none));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "20", "Ulm", none));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "5001", "Ulm", none));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("30000000", "0", "800", "Ulm", none));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("", "0", "800", "Ulm", none));
         // Ortsname (2026-12-18): Umlaute und Satzzeichen ja, Befehlsanhängsel nie.
         assertEquals("bm stadt hier 10 20 800 Neuburg an der Donau",
-                Leistung.cityCommand("10", "20", "800", "  Neuburg   an der Donau "));
+                Leistung.cityCommand("10", "20", "800", "  Neuburg   an der Donau ", none));
         assertEquals("bm stadt hier 10 20 800 Saint-Étienne (Loire)",
-                Leistung.cityCommand("10", "20", "800", "Saint-Étienne (Loire)"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "Ulm\nop Gast"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "Ulm; stop"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "/stop"));
-        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "x".repeat(101)));
+                Leistung.cityCommand("10", "20", "800", "Saint-Étienne (Loire)", none));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "Ulm\nop Gast", none));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "Ulm; stop", none));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "/stop", none));
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("0", "0", "800", "x".repeat(101), none));
+    }
+
+    /**
+     * Anschluss (2026-12-19, Wunsch: „automatisch erkennen, was anschließt … maßstabgetreu“): Schließt die Fläche an eine
+     * gebaute Stadt an, geht der Befehl ohne Namen hinaus – das Plugin baut dann die echte Umgebung dieser Stadt.
+     */
+    @Test
+    void withoutANameOnlyWhenTheAreaJoinsABuiltCity() throws Exception {
+        List<StadtAnschluss.Stadt> built = List.of(new StadtAnschluss.Stadt("Ingolstadt", "stadtwelt", 4000, 0, 1500,
+                48.7665, 11.4258, false, 0, 0, 0));
+        assertEquals("bm stadt hier 5402 387 1000", Leistung.cityCommand("5402", "387", "1000", " ", built));
+        // Mit Namen bleibt es der genannte Ort, auch neben einer Stadt.
+        assertEquals("bm stadt hier 5402 387 1000 Ulm", Leistung.cityCommand("5402", "387", "1000", "Ulm", built));
+        // 5 km Lücke und mehr: kein Anschluss mehr.
+        assertThrows(Dashboard.UserError.class, () -> Leistung.cityCommand("11502", "0", "1000", "", built));
+        Leistung l = leistung();
+        l.city("5402", "387", "1000", "", built, "t");
+        assertEquals(List.of("bm stadt hier 5402 387 1000"), sent);
     }
 }

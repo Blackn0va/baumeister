@@ -38,7 +38,8 @@ class RobustheitTest {
             "spielerbuch", "spielerbuch/profil", "spielerbuch/vergleich", "spielerbuch/ranglisten", "ereignisse",
             "metriken", "test/datenbanken", "knoten", "mods", "ki", "pakete", "sicherheit", "speicher",
             "eigenschaften", "fehlerbild/abstürze", "fehlerbild/absturz", "fehlerbild/log", "baumeister",
-            "leistung", "schutz", "ausbau", "ausbau/fassung", "welt/regeln", "karte/heatmap", "aktivität",
+            "leistung", "leistung/stadt-anschluss", "schutz", "ausbau", "ausbau/fassung", "welt/regeln",
+            "karte/heatmap", "aktivität",
             "wochenbilanz", "logbuch", "logbuch/prüfen", "wartung", "gibt-es-nicht");
     /** Alle POST-Routen außer „abmelden“ (beendete die Sitzung des Tests). */
     static final List<String> POST = List.of("konto/gerät-entfernen", "konto/mcp-neu", "werkstatt/notiz",

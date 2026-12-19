@@ -105,7 +105,8 @@ final class CityService {
         Path cache = plugin.getDataFolder().toPath().resolve("karten");
         Texts.info(sender, "Suche " + street + (nr == null ? "" : " " + nr) + " in " + c.place() + " …");
         java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-            CityStages st = new CityStages(osm, cache, c.place(), c.lat(), c.lon(), c.radius(), c.maxStageBlocks());
+            CityStages st = new CityStages(osm, cache, c.place(), c.lat(), c.lon(), c.radius(), c.maxStageBlocks(),
+                    c.extension());
             try {
                 // Kachel für Kachel: Vorher lagen alle entpackten Kacheln der Stadt zugleich in einer Liste (25 km,
                 // über tausend Kacheln) – gegen die Speicherregel aus CityStages. Jetzt hält die Suche nur die
@@ -228,7 +229,36 @@ final class CityService {
         }
         m.put("meldung", lastNote);
         m.put("meldung_ms", lastNoteMs);
+        m.put("städte", builtForDashboard(cities.all()));
         return m;
+    }
+
+    /** Höchstens so viele gebaute Städte in der Statusdatei (die neuesten) – die Datei darf 256 KiB nicht reißen. */
+    static final int DASHBOARD_CITIES = 200;
+
+    /**
+     * Gebaute Städte für das Dashboard (2026-12-19): Daraus zeigt es vorab, woran eine gewählte Stelle der Stadtwelt
+     * anschließt (StadtAnschluss, gleiche Regel wie CityNeighbour), und lässt „ohne Ortsnamen bauen“ nur dann zu. Nur
+     * Lage und Mitte, kein Besitzer. Rein, testbar.
+     */
+    static java.util.List<java.util.Map<String, Object>> builtForDashboard(java.util.List<CityResume.State> all) {
+        java.util.List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        for (CityResume.State c : all.subList(Math.max(0, all.size() - DASHBOARD_CITIES), all.size())) {
+            java.util.Map<String, Object> e = new java.util.LinkedHashMap<>();
+            e.put("ort", c.place());
+            e.put("welt", c.world());
+            e.put("x", c.x());
+            e.put("z", c.z());
+            e.put("radius", c.radius());
+            e.put("lat", c.lat());
+            e.put("lon", c.lon());
+            if (c.extension() != null) {
+                e.put("anschluss", java.util.Map.of("x", c.extension().x(), "z", c.extension().z(), "halb",
+                        c.extension().half()));
+            }
+            out.add(e);
+        }
+        return out;
     }
 
     /** Laufender Bau oder null – für den Fortschrittsbalken (ProgressBarTask). */
@@ -270,6 +300,9 @@ final class CityService {
      * Stadtwelt nur grüne Fläche – sie ist absichtlich flach, Städte entstehen nur über /bm stadt. Jetzt: Stelle der
      * Stadtwelt über die Projektion der Erdwelt in lat/lon umrechnen, planen und sofort an genau dieser echten Stelle
      * bauen. Kein LLM, nur OpenStreetMap. Geht von der Konsole aus (RCON/Dashboard), kein Spieler nötig.
+     *
+     * Reihenfolge seit 2026-12-19: Ortsname → dieser Ort mit seiner Mitte hier; sonst Anschluss an die nächste gebaute
+     * Stadt (CityNeighbour, Fläche = Quadrat mit 2·radius Seite); erst ohne Nachbarn die Projektion der Erdwelt.
      */
     void prepareHere(CommandSender sender, int x, int z, Integer radius, String place) {
         if (place != null && !place.isBlank()) {
@@ -278,6 +311,18 @@ final class CityService {
             // Mit Ortsnamen baut /bm stadt hier jetzt diesen Ort mit seiner Mitte genau an die gewählte Stelle.
             LOG.info(() -> "stadt | hier | x=" + x + " z=" + z + " ort=" + place + " radius=" + radius);
             prepare(sender, place.strip(), radius, p -> startAt(sender, x, z));
+            return;
+        }
+        // Ohne Ortsnamen zuerst (2026-12-19): Schließt hier eine gebaute Stadt an, wird ihre echte Umgebung gebaut –
+        // im Rahmen dieser Stadt, nahtlos und maßstabgetreu (CityNeighbour). Erst ohne Nachbarn bis MAX_GAP gilt die
+        // Projektion der Erdwelt; die Städte der Stadtwelt stehen meist nicht an ihrer Erdwelt-Stelle, und daneben lag
+        // dann laut Erdwelt Wildnis statt der Nachbarstraßen.
+        int half = radius != null ? Math.max(30, Math.min(cfg("stadt.radius-max", 5000, 50, 20_000), radius))
+                : cfg("stadt.radius-standard", 150, 30, 20_000);
+        java.util.Optional<CityNeighbour.Match> next = CityNeighbour.find(cities.all(), BaumeisterPlugin.CITY_WORLD,
+                x, z, half);
+        if (next.isPresent()) {
+            prepareExtension(sender, next.get(), x, z, half);
             return;
         }
         EarthProjection projection = projection(sender);
@@ -298,8 +343,8 @@ final class CityService {
                 pending = null;
                 p.stages().close();
                 LOG.info(() -> "stadt | hier_leer | x=" + x + " z=" + z + " geo=" + query);
-                note("An x " + x + " z " + z + " (" + geoText(g) + ") steht auf der Erde kein Ort – nichts gebaut. "
-                        + "Mit Ortsnamen baue ich eine echte Stadt hierher.");
+                note("An x " + x + " z " + z + " (" + geoText(g) + ") schließt keine gebaute Stadt an, und auf der Erde "
+                        + "steht dort kein Ort – nichts gebaut. Mit Ortsnamen baue ich eine echte Stadt hierher.");
                 Texts.info(sender, "An dieser Stelle (" + geoText(g) + ") steht in Wirklichkeit kein Ort – ich baue "
                         + "nichts. Mit Ortsnamen setze ich eine echte Stadt genau hierher: /bm stadt hier " + x + " " + z
                         + " <radius> <Ort>");
@@ -331,6 +376,50 @@ final class CityService {
         }
     }
 
+    /**
+     * Anschluss an die Stadt m.city() planen und sofort bauen: Fläche um x/z mit halber Seite half, im Rahmen der
+     * Bezugsstadt (Mitte, Projektion, Etappenraster und Basis sind ihre). Kein Nominatim – die Erdposition folgt aus der
+     * Bezugsstadt; Overpass nur für die Kacheln der Fläche.
+     */
+    private void prepareExtension(CommandSender sender, CityNeighbour.Match m, int x, int z, int half) {
+        CityResume.State ref = m.city();
+        CityStages.Extension ext = new CityStages.Extension(x - ref.x(), z - ref.z(), half);
+        String name = CityNeighbour.name(ref, ext.x(), ext.z(), cities.all().stream().map(CityResume.State::place)
+                .toList());
+        double[] g = CityNeighbour.geo(ref, x, z);
+        if (!begin(sender, "Anschluss an " + ref.place() + " bei x " + x + " z " + z + " (" + geoText(g)
+                + "): lade die Karte (OpenStreetMap) …")) {
+            return;
+        }
+        LOG.info(() -> "stadt | anschluss | an=" + ref.place() + " name=" + name + " x=" + x + " z=" + z + " halb="
+                + half + " lücke=" + m.gap() + " geo=" + geoQuery(g));
+        Texts.info(sender, "Hier schließt " + ref.place() + " an" + (m.gap() > 0 ? " (Lücke " + m.gap() + " m)" : "")
+                + ". Ich baue " + 2 * half + " × " + 2 * half + " m als echte Fortsetzung – dieselbe Karte, "
+                + "maßstabgetreu 1:1, Mitte " + geoText(g) + ". Lade die Karte (OpenStreetMap) …");
+        long maxStageBlocks = plugin.getConfig().getLong("stadt.max-blöcke-je-etappe", 12_000_000L);
+        Path cache = plugin.getDataFolder().toPath().resolve("karten");
+        // Auslegen im Hintergrund: Bei 20 km Seite sind es über 20 000 Etappen – nichts für den Hauptthread.
+        plan(sender, name, java.util.concurrent.CompletableFuture.supplyAsync(() -> new CityStages(osm, cache, name,
+                ref.lat(), ref.lon(), half, maxStageBlocks, ext)), p -> startExtension(sender, ref, x, z));
+    }
+
+    /** Geplanten Anschluss auf der Basis der Bezugsstadt bauen – dort liegt deren Mitte, von der alles gerechnet ist. */
+    private void startExtension(CommandSender sender, CityResume.State ref, int x, int z) {
+        org.bukkit.World w = ref.world().equals(BaumeisterPlugin.CITY_WORLD) ? BaumeisterPlugin.loadCityWorld(true)
+                : Bukkit.getWorld(ref.world());
+        if (w == null) {
+            Texts.info(sender, "Die Welt „" + ref.world() + "“ von " + ref.place() + " ist nicht geladen.");
+            return;
+        }
+        String place = pending != null ? pending.stages().place() : "?";
+        start(sender, new Location(w, ref.x(), ref.y(), ref.z()));
+        if (running()) {
+            note(place + " entsteht als Anschluss an " + ref.place() + " bei x " + x + " z " + z + ".");
+            Texts.info(sender, place + " entsteht als Anschluss an " + ref.place() + " bei x " + x + " z " + z + ".");
+            LOG.info(() -> "stadt | anschluss_gebaut | ort=" + place + " an=" + ref.place() + " x=" + x + " z=" + z);
+        }
+    }
+
     /** „lat,lon“ mit 6 Nachkommastellen (~0,1 m) – genau genug, dass die Stadt im gewählten Rahmen landet. */
     static String geoQuery(double[] latLon) {
         return String.format(Locale.ROOT, "%.6f,%.6f", latLon[0], latLon[1]);
@@ -352,15 +441,7 @@ final class CityService {
 
     private void prepare(CommandSender sender, String query, Integer radiusArg,
             java.util.function.Consumer<Pending> afterPlan) {
-        if (loading) {
-            Texts.info(sender, "Ich lade gerade schon Kartendaten – einen Moment.");
-            return;
-        }
-        if (running()) {
-            Texts.info(sender, "Ich baue gerade eine Stadt. /bm fortschritt, /bm stop.");
-            return;
-        }
-        if (worldBuildBusy(sender)) {
+        if (!begin(sender, "Suche „" + query + "“ und lade die Karte (OpenStreetMap) …")) {
             return;
         }
         int maxRadius = cfg("stadt.radius-max", 5000, 50, 20_000);
@@ -371,28 +452,57 @@ final class CityService {
         Integer fixedRadius = radiusArg == null ? null : Math.max(30, Math.min(maxRadius, radiusArg));
         // Grenze je Etappe (256 × 256 m), nicht mehr für den ganzen Ort: Speicher hält nur noch zwei Etappen.
         long maxStageBlocks = plugin.getConfig().getLong("stadt.max-blöcke-je-etappe", 12_000_000L);
+        Texts.info(sender, "Suche „" + query + "“" + (fixedRadius != null ? " im Umkreis von " + fixedRadius + " m"
+                : " – den ganzen Ort") + " und lade die Karte (OpenStreetMap) …");
+        Path cache = plugin.getDataFolder().toPath().resolve("karten");
+        plan(sender, query, osm.resolve(query).thenApply(place -> {
+            int radius = fixedRadius != null ? fixedRadius
+                    : place.extent() > 0 ? Math.max(100, Math.min(wholeMax, place.extent())) : fallback;
+            return new CityStages(osm, cache, shortName(place.name()), place.lat(), place.lon(), radius,
+                    maxStageBlocks);
+        }), afterPlan);
+    }
+
+    /**
+     * Vor jedem Planen: nicht zweimal zugleich laden, nicht neben einem laufenden Bau; ein liegender Plan wird
+     * verworfen. false = Meldung ist schon raus. Eigene Methode seit dem Anschluss (2026-12-19), der ohne Ortssuche plant.
+     */
+    private boolean begin(CommandSender sender, String noteText) {
+        if (loading) {
+            Texts.info(sender, "Ich lade gerade schon Kartendaten – einen Moment.");
+            return false;
+        }
+        if (running()) {
+            Texts.info(sender, "Ich baue gerade eine Stadt. /bm fortschritt, /bm stop.");
+            return false;
+        }
+        if (worldBuildBusy(sender)) {
+            return false;
+        }
         if (pending != null) {
             pending.stages().close();
             pending = null;
         }
         loading = true;
-        note("Suche „" + query + "“ und lade die Karte (OpenStreetMap) …");
-        Texts.info(sender, "Suche „" + query + "“" + (fixedRadius != null ? " im Umkreis von " + fixedRadius + " m"
-                : " – den ganzen Ort") + " und lade die Karte (OpenStreetMap) …");
+        note(noteText);
+        return true;
+    }
+
+    /**
+     * Etappe 0 planen, sobald die Etappen stehen, dann auf dem Hauptthread melden und als Plan bereitlegen. label
+     * nennt den Auftrag in Log und Meldung. afterPlan == null: der Admin startet selbst (/bm stadt los); sonst startet
+     * afterPlan sofort – dann fehlt der Hinweis „Starten: /bm stadt los“, der dort nur verwirrte.
+     */
+    private void plan(CommandSender sender, String label, java.util.concurrent.CompletableFuture<CityStages> laidOut,
+            java.util.function.Consumer<Pending> afterPlan) {
         long t0 = System.nanoTime();
-        Path cache = plugin.getDataFolder().toPath().resolve("karten");
-        osm.resolve(query).thenCompose(place -> {
-            int radius = fixedRadius != null ? fixedRadius
-                    : place.extent() > 0 ? Math.max(100, Math.min(wholeMax, place.extent())) : fallback;
-            CityStages stages = new CityStages(osm, cache, shortName(place.name()), place.lat(), place.lon(), radius,
-                    maxStageBlocks);
-            return stages.plan(0).thenApply(first -> new Pending(sender, stages, first));
-        }).whenComplete((p, err) -> Bukkit.getScheduler().runTask(plugin, () -> {
+        laidOut.thenCompose(stages -> stages.plan(0).thenApply(first -> new Pending(sender, stages, first)))
+                .whenComplete((p, err) -> Bukkit.getScheduler().runTask(plugin, () -> {
             loading = false;
             if (err != null) {
                 Throwable cause = err.getCause() != null ? err.getCause() : err;
-                LOG.log(Level.WARNING, "stadt | laden_fehlgeschlagen | ort=" + query, cause);
-                note("„" + query + "“ ließ sich nicht laden: " + cause.getMessage());
+                LOG.log(Level.WARNING, "stadt | laden_fehlgeschlagen | ort=" + label, cause);
+                note("„" + label + "“ ließ sich nicht laden: " + cause.getMessage());
                 Texts.info(sender, "Das ging nicht: " + cause.getMessage());
                 return;
             }
@@ -413,9 +523,10 @@ final class CityService {
                         + (secs >= 7200 ? secs / 3600 + " h" : secs >= 120 ? secs / 60 + " min" : secs + " s")
                         + " – kleiner geht's mit /bm stadt <Ort> <radius>.");
             }
-            Texts.info(sender, "Mitte = dort, wo du stehst (Boden unter deinen Füßen). Achtung: Alles auf der Fläche wird "
-                    + "überbaut. Starten: /bm stadt los · an der echten Stelle (wie in der Erdwelt): /bm stadt los echt · "
-                    + "Verwerfen: /bm stadt abbrechen · Karte © OpenStreetMap-Mitwirkende");
+            Texts.info(sender, afterPlan == null ? "Mitte = dort, wo du stehst (Boden unter deinen Füßen). Achtung: Alles "
+                    + "auf der Fläche wird überbaut. Starten: /bm stadt los · an der echten Stelle (wie in der Erdwelt): "
+                    + "/bm stadt los echt · Verwerfen: /bm stadt abbrechen · Karte © OpenStreetMap-Mitwirkende"
+                    : "Achtung: Alles auf der Fläche wird überbaut. Karte © OpenStreetMap-Mitwirkende");
             LOG.info(() -> String.format("stadt | geplant | ort=%s radius=%d etappen=%d kacheln=%d erste_blöcke=%d "
                     + "dauer_ms=%d", st.place(), st.radius(), st.count(), st.tiles(), p.first().blocks(), ms));
             if (afterPlan != null) {
@@ -499,21 +610,30 @@ final class CityService {
         CityStages st = p.stages();
         CityResume.State s = new CityResume.State(st.place(), st.lat(), st.lon(), st.radius(), st.maxCells(),
                 base.getWorld().getName(), base.getBlockX(), base.getBlockY(), base.getBlockZ(), 0, st.count(), false,
-                owner, sender.getName(), 0);
+                owner, sender.getName(), 0, st.extension());
         launch(sender, owner, sender.getName(), base, st, p.first(), 0, s);
         // Sprungpunkt vorerst auf dem Boden der Mitte, Blick wie der Auftraggeber. Sobald eine Etappe mit Gebäuden
-        // dran ist, wandert er dorthin (TravelSpot) – die Mitte laut Nominatim kann im Feld liegen.
-        Location spot = base.clone().add(0.5, 1, 0.5);
+        // dran ist, wandert er dorthin (TravelSpot) – die Mitte laut Nominatim kann im Feld liegen. Beim Anschluss die
+        // Mitte der Fläche, nicht die der Bezugsstadt.
+        Location spot = focus(base, st.extension()).add(0.5, 1, 0.5);
         if (sender instanceof Player pl) {
             spot.setYaw(pl.getLocation().getYaw());
         }
         plugin.places().remember(st.place(), spot, PlaceRegistry.Kind.CITY);
     }
 
+    /**
+     * Wo der Bau wirklich stattfindet: die Basis, beim Anschluss die Mitte seiner Fläche (Basis + Versatz). Dort stehen
+     * Baumeister und Sprungpunkt, und dort zeigt ihn das Dashboard – nicht in der fertigen Bezugsstadt.
+     */
+    private static Location focus(Location base, CityStages.Extension e) {
+        return e == null ? base.clone() : base.clone().add(e.x(), 0, e.z());
+    }
+
     /** Stadtbau ab Etappe startStage starten und seinen Stand mitschreiben (neu und beim Fortsetzen). */
     private void launch(CommandSender sender, UUID owner, String ownerName, Location base, CityStages st,
             CityPlanner.Plan first, int startStage, CityResume.State s) {
-        npc.ensureNear(base.clone().add(0.5, 3, 0.5));
+        npc.ensureNear(focus(base, s.extension()).add(0.5, 3, 0.5));
         int helpers = cfg("stadt.helfer", 4, 0, 16);
         int budget = cfg("stadt.blöcke-pro-tick", 2000, 50, 50_000);
         int chunks = cfg("stadt.neue-chunks-pro-tick", 8, 1, 64);
@@ -523,7 +643,7 @@ final class CityService {
                 ? new UndoSpool(plugin.getDataFolder().toPath().resolve("rückgängig")
                         .resolve(String.valueOf(System.currentTimeMillis())))
                 : null;
-        buildAt = base;
+        buildAt = focus(base, s.extension());
         CityJob j0 = new CityJob(plugin, npc, sender, owner, ownerName, base, st, first, startStage, budget, helpers,
                 chunks, ms, lagMs, spool, null, j -> {
                     plugin.service().pushUndo(j.undoRecord());
@@ -593,7 +713,8 @@ final class CityService {
             return;
         }
         Path cache = plugin.getDataFolder().toPath().resolve("karten");
-        CityStages st = new CityStages(osm, cache, s.place(), s.lat(), s.lon(), s.radius(), s.maxStageBlocks());
+        CityStages st = new CityStages(osm, cache, s.place(), s.lat(), s.lon(), s.radius(), s.maxStageBlocks(),
+                s.extension());
         if (st.count() != s.stages()) {
             // Anderes Etappen-Raster (andere Fassung): Etappe k wäre eine andere Stelle – lieber nicht raten.
             st.close();

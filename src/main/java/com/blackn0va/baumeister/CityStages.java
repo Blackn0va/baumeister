@@ -50,6 +50,9 @@ import java.util.zip.GZIPOutputStream;
  * jede Kachel nur einmal geladen. Jede Kachel wird mit 64 m Rand abgefragt: Gebäude und Straßen an der Etappengrenze
  * sind so in beiden Nachbaretappen bekannt (CityPlanner ordnet sie eindeutig zu).
  *
+ * Anschluss (2026-12-19, {@link Extension}): statt eines Kreises um die Mitte die Quadrate desselben Rasters, die eine
+ * gewählte Fläche neben der Stadt berühren – Mitte, Projektion und Kacheln bleiben die der Bezugsstadt.
+ *
  * Threads: plan() vom Hauptthread; Abfragen asynchron (HttpClient), Einlesen und Planen nacheinander in einem eigenen
  * Thread. Fehler: als fehlgeschlagene CompletableFuture; „ausgelastet“ (429/504) wird bis zu dreimal nach 30 s
  * wiederholt.
@@ -71,6 +74,22 @@ final class CityStages implements StageSource {
     record Stage(int cx, int cz, CityPlanner.Clip clip, int tileX, int tileZ) {
     }
 
+    /**
+     * Anschluss an eine gebaute Stadt (2026-12-19, Wunsch aus dem Dashboard: in der Stadtwelt automatisch erkennen, was
+     * anschließt – die korrekte Karte, maßstabgetreu). Fläche um (x, z) mit halber Seite half, in Blöcken relativ zur
+     * Mitte der Bezugsstadt; lat/lon und Basis des Baus sind deren Mitte und Basis.
+     *
+     * Warum im Rahmen der Bezugsstadt statt mit eigener Mitte an der gewählten Stelle: Dieselbe Projektion um dieselbe
+     * Mitte setzt jeden Punkt der Erde auf genau den Block, den ein größerer Radius der Bezugsstadt auch getroffen hätte.
+     * Eine eigene Mitte kippt die Projektion um den neuen Breitengrad und verschiebt die Muster, die am lokalen Raster
+     * hängen – Platzfugen alle 4 Blöcke, Parkplatzlinien, Waldbäume (CityPlanner.forestTree). Gemessen 2026-12-19 mit
+     * den Kartendaten von Bad Kreuznach, dasselbe 256-m-Quadrat einmal so, einmal mit eigener Mitte geplant: bei 150 m
+     * Versatz 1 129, bei 1,45 km 9 021, bei 4,2 km 90 504 von 206 650 Blöcken anders; im Rahmen der Stadt 0
+     * (CityStagesTest). Wer das auf eine eigene Mitte umstellt, bekommt eine sichtbare Naht.
+     */
+    record Extension(int x, int z, int half) {
+    }
+
     private final OsmClient osm;
     private final Path cacheDir;
     private final String place;
@@ -78,7 +97,11 @@ final class CityStages implements StageSource {
     private final double lon;
     private final int radius;
     private final long maxCells;
+    /** null = Ort mit eigener Mitte (Kreis); sonst Anschluss an die Stadt mit dieser Mitte. */
+    private final Extension extension;
     private final List<Stage> stages;
+    /** Rechteck {x0, z0, x1, z1}, über das keine Kachelabfrage hinausgeht (siehe files). */
+    private final int[] reach;
     private final CityPlanner planner = new CityPlanner();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "Baumeister-Stadtplanung");
@@ -96,6 +119,12 @@ final class CityStages implements StageSource {
     };
 
     CityStages(OsmClient osm, Path cacheDir, String place, double lat, double lon, int radius, long maxCells) {
+        this(osm, cacheDir, place, lat, lon, radius, maxCells, null);
+    }
+
+    /** extension != null: Anschluss; lat/lon sind dann die Mitte der Bezugsstadt, radius die halbe Seite der Fläche. */
+    CityStages(OsmClient osm, Path cacheDir, String place, double lat, double lon, int radius, long maxCells,
+            Extension extension) {
         this.osm = osm;
         this.cacheDir = cacheDir;
         this.place = place;
@@ -103,7 +132,9 @@ final class CityStages implements StageSource {
         this.lon = lon;
         this.radius = radius;
         this.maxCells = maxCells;
-        this.stages = layout(radius);
+        this.extension = extension;
+        this.stages = extension == null ? layout(radius) : layout(extension);
+        this.reach = reach(stages, extension, radius);
     }
 
     @Override
@@ -125,6 +156,15 @@ final class CityStages implements StageSource {
 
     long maxCells() {
         return maxCells;
+    }
+
+    Extension extension() {
+        return extension;
+    }
+
+    /** Etappe k der Bau-Reihenfolge (für Tests: welches Quadrat ist k?). */
+    Stage stage(int k) {
+        return stages.get(k);
     }
 
     @Override
@@ -163,6 +203,60 @@ final class CityStages implements StageSource {
         return List.copyOf(out);
     }
 
+    /**
+     * Etappen eines Anschlusses: jedes Quadrat des Rasters der Bezugsstadt, das die gewählte Fläche berührt, und zwar
+     * ganz – ohne Kreis, wie im Weltbau. Ein Kreis um die gewählte Stelle ließe an den Ecken Lücken zur nächsten Fläche;
+     * ganze Quadrate stoßen an jede spätere Fläche desselben Rasters ohne Naht. Reihenfolge wie bei layout(radius),
+     * nur von der Mitte der Fläche aus. Rein, testbar.
+     */
+    static List<Stage> layout(Extension e) {
+        int far = Integer.MAX_VALUE / 2;
+        // Erstes und letztes Quadrat: die mit dem ersten und dem letzten Block der Fläche. Die Fläche hat 2·half Blöcke
+        // Seite (x − half … x + half − 1) wie das Vorab-Feld im Dashboard; Quadrat i reicht von i·256 − 128 bis
+        // i·256 + 127.
+        int i0 = Math.floorDiv(e.x() - e.half() + STAGE / 2, STAGE);
+        int i1 = Math.floorDiv(e.x() + e.half() - 1 + STAGE / 2, STAGE);
+        int j0 = Math.floorDiv(e.z() - e.half() + STAGE / 2, STAGE);
+        int j1 = Math.floorDiv(e.z() + e.half() - 1 + STAGE / 2, STAGE);
+        List<Stage> out = new ArrayList<>();
+        for (int i = i0; i <= i1; i++) {
+            for (int j = j0; j <= j1; j++) {
+                int x0 = i * STAGE - STAGE / 2;
+                int z0 = j * STAGE - STAGE / 2;
+                int tx = Math.floorDiv(i + PER_TILE / 2, PER_TILE);
+                int tz = Math.floorDiv(j + PER_TILE / 2, PER_TILE);
+                out.add(new Stage(i * STAGE, j * STAGE, new CityPlanner.Clip(x0, z0, x0 + STAGE, z0 + STAGE, far), tx,
+                        tz));
+            }
+        }
+        int ftx = Math.floorDiv(Math.floorDiv(e.x() + STAGE / 2, STAGE) + PER_TILE / 2, PER_TILE);
+        int ftz = Math.floorDiv(Math.floorDiv(e.z() + STAGE / 2, STAGE) + PER_TILE / 2, PER_TILE);
+        out.sort(Comparator.<Stage>comparingDouble(s -> Math.hypot(s.tileX() - ftx, s.tileZ() - ftz))
+                .thenComparingInt(s -> s.tileX()).thenComparingInt(s -> s.tileZ())
+                .thenComparingDouble(s -> Math.hypot(s.cx() - e.x(), s.cz() - e.z())));
+        return List.copyOf(out);
+    }
+
+    /**
+     * Grenze der Kachelabfragen. Ort mit eigener Mitte: Kreis plus Rand, wie bisher – ein kleiner Ort fragt so nicht
+     * 1 km² ab, und die Namen der Kacheln im Zwischenspeicher bleiben dieselben. Anschluss: alle seine Etappen plus Rand
+     * (die Quadrate reichen über die gewählte Fläche hinaus und werden ganz gebaut).
+     */
+    static int[] reach(List<Stage> stages, Extension e, int radius) {
+        if (e == null) {
+            int lim = radius + MARGIN;
+            return new int[] {-lim, -lim, lim, lim};
+        }
+        int[] r = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (Stage s : stages) {
+            r[0] = Math.min(r[0], s.clip().x0());
+            r[1] = Math.min(r[1], s.clip().z0());
+            r[2] = Math.max(r[2], s.clip().x1());
+            r[3] = Math.max(r[3], s.clip().z1());
+        }
+        return new int[] {r[0] - MARGIN, r[1] - MARGIN, r[2] + MARGIN, r[3] + MARGIN};
+    }
+
     /** Etappe k planen (lädt die Kachel, falls nötig – meist liegt sie dank downloadAll schon auf der Platte). */
     @Override
     public CompletableFuture<CityPlanner.Plan> plan(int k) {
@@ -187,13 +281,12 @@ final class CityStages implements StageSource {
     }
 
     private TileFiles files(int tx, int tz) {
-        // Kachel mit Rand, aber nicht weiter als der Kreis (+ Rand) – ein kleiner Ort fragt so nicht 1 km² ab.
-        int lim = radius + MARGIN;
+        // Kachel mit Rand, aber nicht weiter als der Ort (+ Rand) – ein kleiner Ort fragt so nicht 1 km² ab (reach).
         int[] box = tileBox(tx, tz);
-        int x0 = Math.max(-lim, box[0] - MARGIN);
-        int z0 = Math.max(-lim, box[1] - MARGIN);
-        int x1 = Math.min(lim, box[2] + MARGIN);
-        int z1 = Math.min(lim, box[3] + MARGIN);
+        int x0 = Math.max(reach[0], box[0] - MARGIN);
+        int z0 = Math.max(reach[1], box[1] - MARGIN);
+        int x1 = Math.min(reach[2], box[2] + MARGIN);
+        int z1 = Math.min(reach[3], box[3] + MARGIN);
         double cos = Math.cos(Math.toRadians(lat));
         double north = lat - z0 / M_PER_DEG_LAT;
         double south = lat - z1 / M_PER_DEG_LAT;
@@ -209,7 +302,8 @@ final class CityStages implements StageSource {
         Path file = cacheFile(cacheDir, south, west, north, east);
         List<Path> older = new ArrayList<>();
         older.add(cacheDir.resolve(cacheName(south, west, north, east)));
-        Path legacy = legacyCache();
+        // Nie für einen Anschluss: Der Altbestand ist ein Kreis um die Mitte der Stadt, nicht die Fläche daneben.
+        Path legacy = extension == null ? legacyCache() : null;
         if (legacy != null && tiles() == 1) {
             older.add(legacy);
         }
