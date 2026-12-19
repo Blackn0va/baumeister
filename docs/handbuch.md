@@ -115,7 +115,7 @@ Ein Plan braucht 1–3 Minuten (gemessen: 42–102 s), das Bauen danach ~7 Blöc
 | `/bm selbsttest blöcke\|daten\|stabil [liste] [<welt> <x> <y> <z>]` | `baumeister.admin` | jeden Blockzustand über den Weg eines Baus setzen und zurücklesen (Liste im Plugin-Ordner, z. B. aus `src/test/resources/blockstates/`), Datenbeispiele, Angleichung durch Minecraft – nur auf Testservern |
 | `/bm stadt <Ort\|PLZ\|lat,lon> [radius]` | `baumeister.admin` | echten Ort aus OpenStreetMap laden und planen, auch per Postleitzahl (`71735`, `8001 ch`), siehe [Städte](#städte-und-dörfer-11) |
 | `/bm stadt los [echt \| <welt> <x> <y> <z>]` · `stadt abbrechen` | `baumeister.admin` | geplanten Ort bauen (Mitte unter dir; `echt` = an seiner echten Stelle in der Stadtwelt) · verwerfen |
-| `/bm stadt hier <x> <z> [radius] [Ort]` | `baumeister.admin` | Stadt an dieser Stelle der Stadtwelt. Mit Ort: diesen Ort aus OpenStreetMap mit seiner Mitte genau hierher bauen. Ohne Ort: Stelle → Erdkoordinaten (Projektion der Erdwelt) und bauen, was dort wirklich steht – steht dort nichts (Wildnis, Meer), wird nichts gebaut und die Stelle auf der Erde genannt; geht auch von der Konsole und aus dem Dashboard (Leitstand → Rechtsklick → „Hier vorab erzeugen“ → „Echte Stadt hier bauen“) |
+| `/bm stadt hier <x> <z> [radius] [Ort]` | `baumeister.admin` | Stadt an dieser Stelle der Stadtwelt. Mit Ort: diesen Ort aus OpenStreetMap mit seiner Mitte genau hierher bauen. Ohne Ort und neben einer gebauten Stadt (Lücke bis 5 km): deren echte Umgebung als **Anschluss** bauen, Fläche 2·radius × 2·radius, nahtlos im Rahmen dieser Stadt, siehe [Städte](#städte-und-dörfer-11). Ohne Ort und ohne Nachbarn: Stelle → Erdkoordinaten (Projektion der Erdwelt) und bauen, was dort wirklich steht – steht dort nichts (Wildnis, Meer), wird nichts gebaut und die Stelle auf der Erde genannt; geht auch von der Konsole und aus dem Dashboard (Leitstand → Rechtsklick → „Hier vorab erzeugen“ → „Echte Stadt hier bauen“) |
 | `/bm pause` · `weiter` · `tempo <n>` | `baumeister.admin` | laufenden Stadtbau steuern |
 | `/bm helfer <0–16\|auto>` | `baumeister.bauen` (Stadtbau: `baumeister.admin`) | Helfer für den eigenen Bau – sofort und für die nächsten; auch „… mit 4 Helfern“ im Auftrag, „mehr helfer“ im Chat |
 | `/bm fortschritt` · `/bm komm` | `baumeister.bauen` | Stand mit Restzeit · Baumeister zu dir holen |
@@ -825,6 +825,17 @@ an **seine echte Stelle** in der Stadtwelt – dieselben x/z wie in der Erdwelt,
   Orts plant in 0,4 s statt 40 s und belastet den öffentlichen Dienst nicht erneut. Der Dateiname enthält eine Kennung
   des Abfrageinhalts: Ändert sich die Abfrage (2026-10-29: Gleise, Zäune, Parkplätze), wird jede Kachel einmal neu
   geholt, statt still ohne die neuen Elemente gebaut zu werden.
+- **Anschluss in der Stadtwelt:** Eine Fläche neben einer gebauten Stadt (Lücke zwischen den Rändern bis 5 km) wird
+  als ihre echte Umgebung gebaut – `/bm stadt hier <x> <z> <radius>` ohne Ort oder im Dashboard Leitstand →
+  Rechtsklick → „Hier vorab erzeugen …“ → „Anschluss an … bauen“. Das Vorab-Feld zeigt vorher, woran die Fläche
+  anschließt und wo ihre Mitte auf der Erde liegt. Die Stadt ist der Bezug: Ihre Mitte (lat/lon) liegt auf ihrer
+  Basis, geplant wird mit ihrer Projektion und in ihrem 256-m-Raster, in ganzen Etappen, die die Fläche berühren. So
+  setzt der Anschluss jeden Block dorthin, wo ihn ein größerer Radius der Stadt gesetzt hätte; was schon steht,
+  entsteht blockgleich neu. Bezug ist die Stadt mit der kleinsten Lücke (bei gleicher Lücke die nähere Mitte); auch
+  ein früherer Anschluss zählt, mit seinem Quadrat. Name: „<Stadt> Anschluss <Richtung>“ (eigener Eintrag für
+  `/bm ort`), fortgesetzt wird nach einem Neustart an derselben Stelle. Maßstab: wie beim Stadtbau 1 Block = 1 m mit
+  festen Gradlängen – Nord-Süd ist eine Stadt bei 49° N dadurch um etwa 0,6 % gestaucht; der Anschluss übernimmt
+  genau diesen Maßstab, damit die Naht stimmt.
 - **Achtung:** Alles auf der Fläche wird überbaut, ohne Rechteprüfung je Block (bei Hunderttausenden Blöcken nicht
   tragbar) – deshalb nur `baumeister.admin`.
 
@@ -1007,6 +1018,7 @@ Spieler geprüft.
 - ⏳ Minikarte: Bild und Lesezeit auf der Testkopie geprüft (Stadt und Plotwelt als PNG), die Karte in der Hand eines echten Spielers (Marker, Blickrichtung, Plotrahmen) noch nicht
 - ⏳ Gelände: Orte unter dem Meeresspiegel im Landesinneren laufen voll Wasser (die Senken-Regel gilt nur in der Erdwelt)
 - ⏳ Städte: Chat-Steuerwörter nur als Unit-Test geprüft, nicht mit echtem Spieler; Städte stehen auf flachem Boden; Bahnbrücken liegen flach auf Geländehöhe, Gleise am Hang ohne aufsteigende Schienen
+- ⏳ Anschluss in der Stadtwelt (2026-12-19): Erkennung, Erdposition, Raster und Naht per Unit-Test (dieselbe Etappe plant als Stadt und als Anschluss blockgleich, über CityStages mit Kartendaten von Bad Kreuznach); das Dashboard im Browser (Chromium, volle CSP) gegen einen RCON-Stellvertreter – erkannt, Rückfrage, Befehl `bm stadt hier 5402 387 1000`. Nicht live auf dev01 gebaut und nicht im Spiel angesehen
 - ⏳ Logik: Ausgänge nicht beschildert (nur Reihenfolge links → rechts), keine Rückführung von Ausgängen, Rechenwerke daher nur bis 5 Eingänge (2 Bit); mehrere Formeln über ein echtes LLM nicht geprüft; Stockwerke auf dem Server nur Richtung Norden und nicht im Spiel angesehen
 - ✅ Pyramide als Bauform ohne LLM (2026-11-08): Stufenpyramide mit Eingang, strenger Prüfer ohne Korrektur, live
   227/227 Aktionen auf Paper 26.2

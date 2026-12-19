@@ -55,6 +55,26 @@ class CityIndexTest {
         assertTrue(!idx.remove("Eberdingen"), "zweimal löschen: nichts mehr da");
     }
 
+    /**
+     * Anschluss (2026-12-19): eigener Eintrag mit eigenem Namen. Unter dem Namen der Bezugsstadt ersetzte er deren
+     * Eintrag, und „/bm ort Ingolstadt &lt;Straße&gt;“ suchte nur noch in den Kacheln der Fläche daneben.
+     */
+    @Test
+    void extensionGetsItsOwnEntryAndStreetsStillFindTheCity(@TempDir Path dir) {
+        Path f = dir.resolve("staedte.json");
+        CityIndex idx = new CityIndex(f);
+        idx.put(city("Ingolstadt", 4000));
+        idx.put(new CityResume.State("Ingolstadt Anschluss Ost", 48.88, 8.96, 1000, 12_000_000L, "stadtwelt", 4000, -61,
+                2476, 7, 64, false, null, "Admin", 0, new CityStages.Extension(1402, 387, 1000)));
+        CityIndex again = new CityIndex(f);
+        assertEquals(2, again.all().size());
+        assertEquals(new CityStages.Extension(1402, 387, 1000), again.all().get(1).extension());
+        assertEquals(0, again.all().get(1).stage(), "im Verzeichnis ohne Fortschritt");
+        assertEquals("Ingolstadt", again.prefix(List.of("Ingolstadt", "Hauptstraße")).orElseThrow().city().place());
+        assertEquals("Ingolstadt Anschluss Ost", again.prefix(List.of("Ingolstadt", "Anschluss", "Ost", "Ringstraße"))
+                .orElseThrow().city().place());
+    }
+
     @Test
     void survivesARestartAndANewBuildReplacesTheOldOne(@TempDir Path dir) {
         Path f = dir.resolve("staedte.json");

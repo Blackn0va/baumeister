@@ -51,6 +51,33 @@ class CityResumeTest {
         }
     }
 
+    /**
+     * Anschluss (2026-12-19): Ohne den Versatz setzte ein Neustart den Bau als Kreis um die Mitte der Bezugsstadt fort
+     * – mitten in der fertigen Stadt statt auf der gewählten Fläche daneben.
+     */
+    @Test
+    void extensionSurvivesARestartAndABrokenOneIsNeverGuessed(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("fortsetzen.json");
+        CityResume r = new CityResume(f);
+        CityResume.State east = new CityResume.State("Ingolstadt Anschluss Ost", 48.7665, 11.4258, 1000, 12_000_000L,
+                "stadtwelt", 4000, -61, 0, 12, 64, true, null, "Admin", 3, new CityStages.Extension(1402, 387, 1000));
+        r.save(east);
+        CityResume.State back = r.load().orElseThrow();
+        assertEquals(east, back);
+        assertEquals(new CityStages.Extension(1402, 387, 1000), back.at(13, false).withTravel(5).extension(),
+                "at und withTravel behalten den Anschluss");
+        String ok = "{\"v\":1,\"ort\":\"x\",\"lat\":48,\"lon\":9,\"radius\":500,\"welt\":\"w\",\"x\":0,\"y\":0,"
+                + "\"z\":0,\"etappe\":0,\"etappen\":5,";
+        for (String bad : new String[] {ok + "\"anschluss\":{\"x\":0,\"z\":0,\"halb\":5}}",
+            ok + "\"anschluss\":{\"x\":0,\"halb\":500}}", ok + "\"anschluss\":7}",
+            ok + "\"anschluss\":{\"x\":40000000,\"z\":0,\"halb\":500}}"}) {
+            Files.writeString(f, bad);
+            assertTrue(r.load().isEmpty(), bad);
+        }
+        Files.writeString(f, ok + "\"anschluss\":{\"x\":-300,\"z\":9,\"halb\":500}}");
+        assertEquals(new CityStages.Extension(-300, 9, 500), r.load().orElseThrow().extension());
+    }
+
     @Test
     void standFromBeforeTheTravelSpotStillLoads(@TempDir Path dir) throws Exception {
         // dev01 hatte am 2026-10-30 einen Stand ohne reise_gebäude – er muss weiter fortsetzbar sein.

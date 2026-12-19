@@ -284,7 +284,8 @@
             </div>
             <div id="kv-stadt" class="stapel" hidden>
               <small class="neben">Die Stadtwelt ist absichtlich flach – vorab erzeugen legt hier nur Boden an. Städte kommen aus OpenStreetMap (ohne KI); alles auf der Fläche wird überbaut.</small>
-              <label>Welche Stadt?<input id="kv-stadtname" type="text" maxlength="100" autocomplete="off" placeholder="z. B. Ingolstadt" required aria-label="Ortsname für die Stadt"></label>
+              <p id="kv-anschluss" class="ls-stadt" role="status"></p>
+              <label><span id="kv-stadtname-titel">Welche Stadt?</span><input id="kv-stadtname" type="text" maxlength="100" autocomplete="off" placeholder="z. B. Ingolstadt" aria-label="Ortsname für die Stadt"></label>
               <button type="button" id="kv-stadt-bauen" class="primär">Echte Stadt hier bauen</button>
             </div>
             <small class="neben">Ort ändern: einfach woanders auf die Karte klicken.</small>

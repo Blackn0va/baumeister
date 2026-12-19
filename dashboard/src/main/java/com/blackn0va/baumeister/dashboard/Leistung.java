@@ -378,33 +378,45 @@ final class Leistung {
 
     /**
      * Echte Stadt an einer Stelle der Stadtwelt bauen (2026-12-17): Vorab erzeugen ergibt dort nur flachen Boden – die
-     * Stadtwelt ist absichtlich flach, Städte kommen aus OpenStreetMap über /bm stadt. Das Plugin rechnet die Stelle über
-     * die Projektion der Erdwelt in lat/lon um und baut an genau dieser Stelle; kein LLM nötig.
+     * Stadtwelt ist absichtlich flach, Städte kommen aus OpenStreetMap über /bm stadt; kein LLM nötig. Mit Ortsnamen
+     * setzt das Plugin diesen Ort mit seiner Mitte hierher, ohne Namen baut es die echte Umgebung der Stadt, an die die
+     * Fläche anschließt (2026-12-19, StadtAnschluss).
      */
-    String city(String x, String z, String radius, String place, String by) throws Dashboard.UserError {
-        String command = cityCommand(x, z, radius, place);
+    String city(String x, String z, String radius, String place, List<StadtAnschluss.Stadt> cities, String by)
+            throws Dashboard.UserError {
+        String command = cityCommand(x, z, radius, place, cities);
         LOG.info("dashboard | stadt | von=" + by + " befehl=" + command);
         return console.run(command);
     }
 
-    static String cityCommand(String x, String z, String radius, String place) throws Dashboard.UserError {
+    /** cities: gebaute Städte aus der Statusdatei des Plugins (StadtAnschluss.städte) – nur für den Weg ohne Namen. */
+    static String cityCommand(String x, String z, String radius, String place, List<StadtAnschluss.Stadt> cities)
+            throws Dashboard.UserError {
         String p = place == null ? "" : place.strip().replaceAll(" {2,}", " ");
+        long xs = number(x, -29_000_000, 29_000_000, "Ungültige Stelle.");
+        long zs = number(z, -29_000_000, 29_000_000, "Ungültige Stelle.");
+        long r = number(radius, 30, 5_000, "Radius 30 bis 5 000 m.");
+        String at = "bm stadt hier " + xs + " " + zs + " " + r;
+        if (p.isEmpty()) {
+            // Ohne Namen seit 2026-12-19 wieder erlaubt – aber nur als Anschluss an eine gebaute Stadt (StadtAnschluss,
+            // im Plugin CityNeighbour): Dann baut das Plugin die echte Umgebung dieser Stadt, maßstabgetreu. Ohne
+            // Anschluss nähme es die Projektion der Erdwelt, und dort lag die Stelle zweimal in der Wildnis von
+            // Manitoba (2026-12-18) – gebaut wurde nichts. Deshalb dann weiter: Ortsname Pflicht.
+            if (StadtAnschluss.finde(cities, xs, zs, r).isEmpty()) {
+                throw new Dashboard.UserError(400, "Welche Stadt? Hier schließt keine gebaute Stadt an (bis "
+                        + StadtAnschluss.MAX_LÜCKE / 1000 + " km) – bitte einen Ortsnamen angeben.");
+            }
+            return at;
+        }
         // Ortsname seit 2026-12-18 („die Stadt wird nicht gebaut, nur grüne Fläche“: die Stelle lag in der Wildnis).
         // Er geht als Teil eines Konsolenbefehls hinaus – deshalb nur Buchstaben, Ziffern, Leerzeichen und . , ' ( ) -,
         // kein Zeilenumbruch, kein „;“ oder „/“. Wer das lockert, lässt über das Ortsfeld beliebige Befehle zu
         // (OWASP A03 Injection).
-        // Pflicht seit 2026-12-18: Ohne Namen baute der Server, was auf der Erde an der Stelle liegt – in der Stadtwelt
-        // fast immer Wildnis. Er baute dann richtig nichts, nur kam seine Meldung nie im Dashboard an.
-        if (p.isEmpty()) {
-            throw new Dashboard.UserError(400, "Welche Stadt? Bitte einen Ortsnamen angeben.");
-        }
         if (!CITY_NAME.matcher(p).matches()) {
             throw new Dashboard.UserError(400, "Ortsname: nur Buchstaben, Ziffern, Leerzeichen und . , ' ( ) -, "
                     + "höchstens 100 Zeichen.");
         }
-        return "bm stadt hier " + number(x, -29_000_000, 29_000_000, "Ungültige Stelle.") + " "
-                + number(z, -29_000_000, 29_000_000, "Ungültige Stelle.") + " "
-                + number(radius, 30, 5_000, "Radius 30 bis 5 000 m.") + " " + p;
+        return at + " " + p;
     }
 
     private static final Pattern CITY_NAME = Pattern.compile("[\\p{L}\\p{M}\\p{N}][\\p{L}\\p{M}\\p{N} .,'()-]{0,99}");

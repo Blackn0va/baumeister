@@ -459,6 +459,10 @@ final class WebServer {
                     m.put("warteschlange", dash.pregenQueue().view());
                     json(ex, 200, ok(m));
                 }
+                // Vorab-Feld in der Stadtwelt (2026-12-19): woran die gewählte Fläche anschließt – nur lesend.
+                case "leistung/stadt-anschluss" -> json(ex, 200, ok(StadtAnschluss.vorschau(städte(),
+                        bounded(q.get("x"), -29_000_000, 29_000_000, "x"), bounded(q.get("z"), -29_000_000, 29_000_000,
+                        "z"), bounded(q.get("radius"), 30, 5_000, "Radius"))));
                 case "schutz" -> json(ex, 200, ok(schutz()));
                 case "ausbau" -> json(ex, 200, ok(dash.ki().ausbau()));
                 case "ausbau/fassung" -> json(ex, 200, ok(dash.fassung()));
@@ -704,7 +708,7 @@ final class WebServer {
                     f.get("aktion"), f.get("welt"), f.get("radius"), f.get("x"), f.get("z"),
                     "ja".equals(f.get("mitspielern")), by)));
             case "leistung/stadt" -> json(ex, 200, Map.of("ok", true, "antwort", dash.leistung().city(f.get("x"),
-                    f.get("z"), f.get("radius"), f.get("ort"), by)));
+                    f.get("z"), f.get("radius"), f.get("ort"), städte(), by)));
             case "leistung/warteschlange" -> json(ex, 200, Map.of("ok", true, "antwort", switch (f.getOrDefault("aktion",
                     "")) {
                 case "hinzu" -> dash.pregenQueue().add(f.get("welt"), f.get("radius"), f.get("x"), f.get("z"),
@@ -871,6 +875,19 @@ final class WebServer {
         session.confirm(sessions.clock().instant().plus(Sessions.CONFIRM));
         anmeldungen.add(address, "bestätigung", true, "");
         json(ex, 200, ok(Map.of("bestätigt_bis_ms", session.confirmedUntil().toEpochMilli())));
+    }
+
+    /**
+     * Gebaute Städte aus der Statusdatei des Plugins (2026-12-19). Unlesbar = keine: Dann geht „ohne Ortsnamen bauen“
+     * nicht (fail-closed) – sonst baute das Plugin womöglich in der Wildnis der Erdwelt-Projektion statt eines Anschlusses.
+     */
+    private List<StadtAnschluss.Stadt> städte() {
+        try {
+            return StadtAnschluss.städte(dash.baumeister().status());
+        } catch (IOException e) {
+            LOG.warning("dashboard | städte_unlesbar | grund=" + e.getMessage());
+            return List.of();
+        }
     }
 
     /**

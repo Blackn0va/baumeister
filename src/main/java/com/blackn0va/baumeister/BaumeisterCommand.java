@@ -1134,7 +1134,8 @@ final class BaumeisterCommand implements CommandExecutor, TabCompleter {
             plugin.city().discard(sender);
             return;
         }
-        // /bm stadt hier <x> <z> [radius]: echte Stadt an dieser Stelle der Stadtwelt (Karte im Dashboard, 2026-12-17)
+        // /bm stadt hier <x> <z> [radius]: echte Stadt an dieser Stelle der Stadtwelt (Karte im Dashboard, 2026-12-17);
+        // ohne Ort seit 2026-12-19 als Anschluss an die nächste gebaute Stadt, wenn eine anschließt (CityNeighbour).
         if (verb.equals("hier") && args.length >= 4) {
             try {
                 int x = Integer.parseInt(args[2]);

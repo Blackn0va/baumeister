@@ -34,18 +34,30 @@ final class CityResume {
 
     private static final Logger LOG = Logger.getLogger("Baumeister");
 
-    /** travel: Gebäudeabschnitte des aktuellen Reisepunkts (TravelSpot), 0 = noch keiner. */
+    /**
+     * travel: Gebäudeabschnitte des aktuellen Reisepunkts (TravelSpot), 0 = noch keiner. extension: Anschluss an eine
+     * gebaute Stadt (2026-12-19) – dann sind lat/lon und x/y/z deren Mitte und Basis, radius die halbe Seite der
+     * Fläche; null = Ort mit eigener Mitte.
+     */
     record State(String place, double lat, double lon, int radius, long maxStageBlocks, String world, int x, int y,
-            int z, int stage, int stages, boolean paused, UUID owner, String ownerName, int travel) {
+            int z, int stage, int stages, boolean paused, UUID owner, String ownerName, int travel,
+            CityStages.Extension extension) {
+
+        /** Ort mit eigener Mitte (jeder Stand vor dem Anschluss). */
+        State(String place, double lat, double lon, int radius, long maxStageBlocks, String world, int x, int y,
+                int z, int stage, int stages, boolean paused, UUID owner, String ownerName, int travel) {
+            this(place, lat, lon, radius, maxStageBlocks, world, x, y, z, stage, stages, paused, owner, ownerName,
+                    travel, null);
+        }
 
         State at(int stage, boolean paused) {
             return new State(place, lat, lon, radius, maxStageBlocks, world, x, y, z, stage, stages, paused, owner,
-                    ownerName, travel);
+                    ownerName, travel, extension);
         }
 
         State withTravel(int travel) {
             return new State(place, lat, lon, radius, maxStageBlocks, world, x, y, z, stage, stages, paused, owner,
-                    ownerName, travel);
+                    ownerName, travel, extension);
         }
     }
 
@@ -96,6 +108,13 @@ final class CityResume {
         }
         o.addProperty("besitzer_name", s.ownerName());
         o.addProperty("reise_gebäude", s.travel());
+        if (s.extension() != null) {
+            JsonObject a = new JsonObject();
+            a.addProperty("x", s.extension().x());
+            a.addProperty("z", s.extension().z());
+            a.addProperty("halb", s.extension().half());
+            o.add("anschluss", a);
+        }
         return o;
     }
 
@@ -172,9 +191,25 @@ final class CityResume {
         if (travel < 0) {
             return null;
         }
+        // Anschluss (2026-12-19): fehlt in allen älteren Ständen. Ist er da, aber unplausibel, gilt der ganze Stand als
+        // kaputt – ohne ihn bauten die Etappen als Kreis um die Mitte der Bezugsstadt, also mitten in der fertigen Stadt.
+        CityStages.Extension extension = null;
+        if (o.has("anschluss")) {
+            if (!o.get("anschluss").isJsonObject()) {
+                return null;
+            }
+            JsonObject a = o.getAsJsonObject("anschluss");
+            int ax = num(a, "x");
+            int az = num(a, "z");
+            int half = num(a, "halb");
+            if (Math.abs((long) ax) > 30_000_000L || Math.abs((long) az) > 30_000_000L || half < 30 || half > 60_000) {
+                return null;
+            }
+            extension = new CityStages.Extension(ax, az, half);
+        }
         return new State(place, lat, lon, radius, maxBlocks, world, x, y, z, stage,
                 stages, o.has("pause") && o.get("pause").getAsBoolean(), owner, ownerName == null ? "?" : ownerName,
-                travel);
+                travel, extension);
     }
 
     private static String str(JsonObject o, String k) {
